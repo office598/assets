@@ -196,9 +196,10 @@
       ${gaps.length ? html`<${Note} tone="warn" icon="alert"><b>Fehlende Nummern:</b> ${gaps.join(', ')}</${Note}>` : null}
       ${(rowsBad.length || gaps.length) && read && !tour.sample && (s.import.pages || []).length ? html`<button type="button" class="btn block" onClick=${() => A.reread('complex')}><${Icon} n="search" />Genauer lesen</button>` : null}
 
+      ${tour.suggestError ? html`<${Note} tone="bad" icon="alert">${tour.suggestError}</${Note}>` : null}
       ${tour.suggestion ? html`<${SuggestPanel} tour=${tour} />` : null}
 
-      ${read ? html`<button type="button" class="btn block" id="suggest" disabled=${busy || tour.stops.length < 3} onClick=${suggest}><${Icon} n="route" />${busy ? 'Claude denkt …' : 'Reihenfolge vorschlagen'}</button>` : null}
+      ${read ? html`<button type="button" class="btn block" id="suggest" disabled=${busy || tour.suggesting || tour.stops.length < 3} onClick=${suggest}><${Icon} n="route" />${(busy || tour.suggesting) ? 'Claude denkt …' : 'Reihenfolge vorschlagen'}</button>` : null}
       <div class="row">
         <button type="button" class="btn grow small" aria-pressed=${moving ? 'true' : 'false'} style=${moving ? { borderColor: 'var(--accent)' } : null} onClick=${() => setMoving(!moving)}><${Icon} n="up" size=${20} />${moving ? 'Fertig' : 'Verschieben'}</button>
         <button type="button" class="btn grow small" onClick=${() => { A.resetOrder(); U.toast('Reihenfolge wie auf der Liste'); }}>Wie auf der Liste</button>
@@ -274,7 +275,7 @@
       ${probs.length ? html`<section class="stack-s"><h3 class="h3">Nicht zugestellt</h3><ul class="list">${probs.map(st => html`<li key=${st.id}><div class="item"><span class="sign bad">${st.no}</span><div class="grow"><div class="t">${st.address}</div><div class="s">${st.problem || 'Problem gemeldet'}</div></div></div>
         <button type="button" class="ib" style="align-self:center" aria-label=${'Stopp ' + st.no + ' wieder öffnen'} onClick=${() => { A.reopen(st.id); A.setPhase('fahren'); A.go('fahren'); }}><${Icon} n="undo" /></button></li>`)}</ul></section>` : null}
       <div class="stack-s">
-        ${homeUrl ? html`<${NavLink} href=${homeUrl} cls="btn primary block"><${Icon} n="home" size=${28} />Nach Hause navigieren</${NavLink}>` : html`<${Note} icon="info">Trag in den Einstellungen deine Heimadresse ein, dann navigierst du von hier nach Hause.</${Note}>`}
+        ${homeUrl ? html`<${NavLink} href=${homeUrl} cls="btn primary block">Nach Hause navigieren</${NavLink}>` : html`<${Note} icon="info">Trag in den Einstellungen deine Heimadresse ein, dann navigierst du von hier nach Hause.</${Note}>`}
         <button type="button" class="btn block" id="finish" onClick=${() => finish(false)}><${Icon} n="check" />Tour abschließen</button>
         <button type="button" class="btn block" onClick=${() => finish(true)}><${Icon} n="plus" />Neue Liste</button>
         <button type="button" class="btn quiet block" onClick=${() => { A.setPhase('fahren'); A.go('fahren'); }}>Zurück zur Tour</button>

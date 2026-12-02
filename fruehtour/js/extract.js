@@ -24,7 +24,7 @@
     'Aufbau der Liste:',
     '- Kopf: "* AUSFAHRLISTE *", "Seite N", "Tour: …", "Logistikpartner: …", Datum (TT.MM.JJ), "Kommissionierzone: …" (das ist die Bäckerei bzw. das Lager) und km.',
     '- Nur auf Seite 1: eine Summenliste in mehreren Spalten mit Zeilen "Menge Artikel" (Gesamtstück je Artikel für die ganze Tour).',
-    '- Danach die Stopps, jeder zwischen gestrichelten Linien. Links: Stoppnummer, daneben Straße und Hausnummer. Darunter steht optional ein Ablage- oder Weghinweis über ein bis zwei Zeilen (z. B. "Sackerl an Tür"). Rechts: "Nachname, Vorname", darunter "A-PLZ Ort" (kann umbrechen). Steht neben dem Namen ein umrahmtes "NEU", ist der Stopp neu.',
+    '- Danach die Stopps, jeder zwischen gestrichelten Linien. Links: Stoppnummer, daneben Straße und Hausnummer. Darunter steht optional ein Ablage- oder Weghinweis über ein bis zwei Zeilen (z. B. "Sackerl an Tür"). Rechts: "Nachname, Vorname", darunter "A-PLZ Ort" (kann umbrechen). Steht rechts beim Stopp der Vermerk "NEU" (fett, mit oder ohne Rahmen), ist der Stopp neu.',
     '- Unter jedem Stopp stehen die Artikel als "Menge Artikel" in mehreren Spalten. Lies sie zeilenweise von links nach rechts. Ein Artikelname kann über zwei Zeilen umbrechen: "Salz-" und darunter "Stangerl" ist ein Artikel, "Salz-Stangerl".',
     '',
     'Regeln:',
