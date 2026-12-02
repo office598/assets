@@ -1,0 +1,247 @@
+/* Frühtour – mock-claude.js
+ * Ersatz für window.claude NUR FÜR TESTS. Wird vom Test-Werkzeug vor den Seitenskripten eingespielt,
+ * nie von index.html geladen. Alle Daten sind erfunden.
+ *
+ * Browser: Skript einbinden -> globalThis.claude ist gesetzt. Vorher optional:
+ *   globalThis.__mockClaudeConfig = { off:['db','tts'], failNext:'rate_limited', delay:8 }
+ * Test-Hebel danach: globalThis.__mockClaude = { calls, spoken, db, reset(), config }
+ * Node: const m = require('./mock-claude.js') -> { DATA, pageAnswer(n), install(config) }
+ */
+(function () {
+  'use strict';
+
+  // ---------- erfundene Test-Liste (so, wie Claude sie aus den Bildern lesen soll) ----------
+  var HEAD = { tour: '4412 Nordrunde Wallersee', datum: '04.12.26', partner: 'Mustermann Zustellservice', depot: 'Backstube Eugendorf Zone 2', km: 63 };
+  // [nr, adresse, hinweis, name, plz, ort, neu, [[menge, artikel], ...]]
+  var STOPS = [
+    [1, 'Birkenstraße 4', 'Sackerl an Tür', 'Hofer, Maria', '5201', 'Seekirchen am Wallersee', false, [[9, 'Semmel'], [4, 'Salzstangerl'], [2, 'Breze']]],
+    [2, 'Gartengasse 11a', 'Vor die Eingangstüre in Schachtel stellen, nicht klingeln', 'Winkler-Obermoser, Ingrid', '5201', 'Seekirchen am Wallersee', true, [[12, 'Semmel'], [6, 'Handsemmerl'], [4, 'Mohnweckerl'], [3, 'Vitalweckerl']]],
+    [3, 'Römerweg 9', '', 'Eder, Johann', '5202', 'Neumarkt am Wallersee', false, [[2, 'Steinofenbrot 500 g'], [5, 'Kornweckerl'], [6, 'Salzstangerl']]],
+    [4, 'Bachweg 3', 'Garageneinfahrt unten, auf Tonne mit rotem Deckel', 'Schwaiger, Anna Maria', '5203', 'Köstendorf', false, [[3, 'Buttercroissant'], [2, 'Krapfen'], [6, 'Semmel']]],
+    [5, 'Pfarrgasse 15', '', 'Leitner, Franz', '5303', 'Thalgau', false, [[1, 'Kartoffelbrot 500 g'], [8, 'Semmel'], [2, 'Topfentascherl']]],
+    [6, 'Ortsstraße 8', 'Sackerl an Tür', 'Kreuzberger, Veronika', '5303', 'Thalgau', false, [[14, 'Semmel'], [3, 'Breze'], [4, 'Handsemmerl'], [2, 'Mohnweckerl'], [3, 'Krapfen']]],
+    [7, 'Haslacher Straße 30', '', 'Steiner, Peter', '5303', 'Thalgau', false, [[4, 'Kornweckerl'], [7, 'Semmel'], [2, 'Buttercroissant']]],
+    [8, 'Sonnenweg 6', 'Sackerl an Tür', 'Buchner, Ludwig', '5321', 'Koppl', false, [[10, 'Semmel'], [5, 'Salzstangerl'], [4, 'Vitalweckerl']]],
+    [9, 'Almweg 14', '', 'Schober, Renate', '5321', 'Koppl', false, [[1, 'Steinofenbrot 500 g'], [6, 'Handsemmerl']]],
+    [10, 'Alte Poststraße 2', 'Hinter dem Haus links an der Hecke abstellen', 'Kofler, Gabriele', '5102', 'Anthering', false, [[6, 'Semmel'], [4, 'Breze'], [2, 'Krapfen'], [4, 'Mohnweckerl']]],
+    [11, 'Weidenweg 21', '', 'Ruttensteiner, Georg', '5102', 'Anthering', false, [[6, 'Vitalweckerl'], [1, 'Kartoffelbrot 500 g']]]
+  ];
+  var ORDER = ['Semmel', 'Handsemmerl', 'Salzstangerl', 'Mohnweckerl', 'Vitalweckerl', 'Kornweckerl', 'Breze',
+    'Buttercroissant', 'Krapfen', 'Steinofenbrot 500 g', 'Kartoffelbrot 500 g', 'Topfentascherl'];
+
+  function stopObj(r, cut) {
+    return {
+      nr: r[0], adresse: r[1], hinweis: r[2], name: r[3], plz: r[4], ort: r[5], neu: r[6],
+      artikel: cut ? [] : r[7].map(function (a) { return { menge: a[0], artikel: a[1] }; }),
+      unsicher: '', abgeschnitten: !!cut
+    };
+  }
+  function summen() {
+    var sums = {};
+    STOPS.forEach(function (r) { r[7].forEach(function (a) { sums[a[1]] = (sums[a[1]] || 0) + a[0]; }); });
+    return ORDER.filter(function (n) { return sums[n]; }).map(function (n) { return { menge: sums[n], artikel: n }; });
+  }
+  // Seite 1: Stopps 1-7 (7 unten abgeschnitten) + Summenliste; Seite 2: Stopps 7-11
+  function pageAnswer(n) {
+    var a = { seite: n, tour: HEAD.tour, datum: HEAD.datum, partner: HEAD.partner, depot: HEAD.depot, km: HEAD.km };
+    if (n === 1) {
+      a.summen = summen();
+      a.stopps = STOPS.slice(0, 7).map(function (r) { return stopObj(r, r[0] === 7); });
+    } else {
+      a.summen = [];
+      a.stopps = STOPS.slice(6).map(function (r) { return stopObj(r, false); });
+    }
+    return a;
+  }
+
+  // ---------- Hilfsfunktionen ----------
+  function clone(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function hex32() { var s = ''; while (s.length < 32) s += Math.floor(Math.random() * 16).toString(16); return s; }
+
+  function makeDb(state) {
+    var docs = new Map();
+    var listeners = [];
+    function colOf(p) { return p.split('/').slice(0, -1).join('/'); }
+    function idOf(p) { return p.split('/').pop(); }
+    function snapDoc(path) {
+      var data = docs.get(path);
+      var frozen = data ? Object.freeze(clone(data)) : undefined;
+      return { id: idOf(path), exists: !!data, data: function () { return frozen; }, metadata: { fromCache: false, hasPendingWrites: false } };
+    }
+    function colSnap(col, last) {
+      var paths = Array.from(docs.keys()).filter(function (p) { return colOf(p) === col; }).sort();
+      var ds = paths.map(snapDoc);
+      var changes = [];
+      var seen = {};
+      ds.forEach(function (d, i) {
+        seen[d.id] = true;
+        var old = last && last[d.id];
+        var now = JSON.stringify(d.data());
+        if (!old) changes.push({ type: 'added', doc: d, oldIndex: -1, newIndex: i });
+        else if (old !== now) changes.push({ type: 'modified', doc: d, oldIndex: i, newIndex: i });
+      });
+      if (last) Object.keys(last).forEach(function (id) {
+        if (!seen[id]) changes.push({ type: 'removed', doc: { id: id, exists: true, data: function () { return {}; }, metadata: {} }, oldIndex: 0, newIndex: -1 });
+      });
+      var map = {};
+      ds.forEach(function (d) { map[d.id] = JSON.stringify(d.data()); });
+      return { snap: { docs: ds, size: ds.length, empty: !ds.length, docChanges: function () { return changes; }, metadata: { fromCache: false, hasPendingWrites: false } }, map: map };
+    }
+    function notify(path) {
+      listeners.forEach(function (l) {
+        if (l.type === 'doc' && l.path === path) setTimeout(function () { if (!l.dead) l.next(snapDoc(path)); }, 0);
+        if (l.type === 'col' && l.col === colOf(path)) setTimeout(function () {
+          if (l.dead) return;
+          var r = colSnap(l.col, l.last); l.last = r.map; l.next(r.snap);
+        }, 0);
+      });
+    }
+    function docRef(path) {
+      return {
+        id: idOf(path), path: path,
+        get: function () { return Promise.resolve(snapDoc(path)); },
+        set: function (data) { return wait(2).then(function () { docs.set(path, clone(data)); notify(path); }); },
+        update: function (data) {
+          return wait(2).then(function () {
+            if (!docs.has(path)) throw { code: 'invalid_argument', message: 'fehlt' };
+            docs.set(path, Object.assign({}, docs.get(path), clone(data))); notify(path);
+          });
+        },
+        delete: function () { return wait(2).then(function () { docs.delete(path); notify(path); }); },
+        acquire: function (o) { return Promise.resolve({ acquired: true, holder: o.holder }); },
+        onSnapshot: function (next) {
+          var l = { type: 'doc', path: path, next: next };
+          listeners.push(l); setTimeout(function () { if (!l.dead) next(snapDoc(path)); }, 0);
+          return function () { l.dead = true; };
+        },
+        collection: function (p) { return colRef(path + '/' + p); }
+      };
+    }
+    function colRef(col) {
+      var ref = {
+        path: col,
+        doc: function (id) { return docRef(col + '/' + (id || hex32())); },
+        add: function (data) { var d = ref.doc(); return d.set(data).then(function () { return d; }); },
+        get: function () { return Promise.resolve(colSnap(col, null).snap); },
+        where: function () { return ref; }, orderBy: function () { return ref; }, limit: function () { return ref; },
+        onSnapshot: function (next, err) {
+          state.snapshotCount = (state.snapshotCount || 0) + 1;
+          var l = { type: 'col', col: col, next: next, last: null };
+          listeners.push(l);
+          setTimeout(function () { if (l.dead) return; var r = colSnap(col, null); l.last = r.map; next(r.snap); }, 0);
+          return function () { l.dead = true; };
+        }
+      };
+      return ref;
+    }
+    return { doc: docRef, collection: colRef, _docs: docs };
+  }
+
+  // ---------- Ersatz bauen ----------
+  function install(config) {
+    config = config || globalThis.__mockClaudeConfig || {};
+    var delay = config.delay == null ? 6 : config.delay;
+    var state = { calls: [], spoken: [], uploads: [], imageCalls: 0, config: config, snapshotCount: 0 };
+
+    function off(name) { return (config.off || []).indexOf(name) >= 0; }
+
+    function replyFor(prompt, opts) {
+      var images = opts && opts.images ? [].concat(opts.images) : [];
+      if (images.length) {
+        state.imageCalls += 1;
+        return pageAnswer(Math.min(state.imageCalls, 2));
+      }
+      // Reihenfolge-Vorschlag: Stopps nach PLZ gruppieren
+      var re = /^(\d+) \| (.*) \| (\d{4}) \| (.*)$/gm, m, rows = [];
+      while ((m = re.exec(prompt))) rows.push({ nr: +m[1], plz: m[3], ort: m[4] });
+      var groups = [];
+      rows.forEach(function (r) {
+        var g = groups.filter(function (x) { return x.ort === r.ort; })[0];
+        if (!g) { g = { ort: r.ort, plz: r.plz, nrs: [] }; groups.push(g); }
+        g.nrs.push(r.nr);
+      });
+      groups.sort(function (a, b) { return a.plz < b.plz ? -1 : a.plz > b.plz ? 1 : 0; });
+      var order = []; groups.forEach(function (g) { order = order.concat(g.nrs); });
+      return { reihenfolge: order, grund: 'Orte zusammengefasst, nach Postleitzahl geordnet.' };
+    }
+
+    function call(kind, prompt, opts) {
+      opts = opts || {};
+      state.calls.push({ kind: kind, prompt: typeof prompt === 'string' ? prompt : JSON.stringify(prompt), options: opts, imageCount: opts.images ? [].concat(opts.images).length : 0 });
+      var signal = opts.signal;
+      return new Promise(function (resolve, reject) {
+        function fail(e) { reject(e); }
+        if (signal && signal.aborted) return fail({ code: 'cancelled', message: 'abgebrochen' });
+        if (config.failNext) {
+          var code = config.failNext; config.failNext = null;
+          return setTimeout(function () { fail({ code: code, message: 'Test: ' + code }); }, delay);
+        }
+        var answer = replyFor(String(prompt), opts);
+        var text = JSON.stringify(answer);
+        var pos = 0, step = Math.max(40, Math.ceil(text.length / 12));
+        function tick() {
+          if (signal && signal.aborted) return fail({ code: 'cancelled', message: 'abgebrochen', text: text.slice(0, pos) });
+          if (pos >= text.length) return resolve(kind === 'json' ? JSON.parse(text) : { text: text, truncated: false, modelTierApplied: 'default' });
+          var d = text.slice(pos, pos + step); pos += step;
+          if (opts.onText) { try { opts.onText({ text: text.slice(0, pos), delta: d }); } catch (e) { /* egal */ } }
+          setTimeout(tick, delay);
+        }
+        setTimeout(tick, delay);
+      });
+    }
+    function sample(input, opts) { return call('text', input, opts); }
+    sample.json = function (input, opts) { return call('json', input, opts); };
+    sample.limits = function () {
+      return Promise.resolve({
+        maxPromptBytes: 262144, modelTiers: ['default', 'complex', 'quick'],
+        images: config.noImages ? undefined : { maxCount: config.maxImages || 4, maxInputBytes: 20971520, mediaTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] }
+      });
+    };
+
+    var db = makeDb(state);
+    var assetsNs = {
+      upload: function (blob, o) {
+        var id = hex32();
+        var url = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(blob) : '/_blob/' + id;
+        state.uploads.push({ id: id, size: blob && blob.size, type: (o && o.type) || (blob && blob.type) });
+        return Promise.resolve({ id: id, url: url, sizeBytes: blob && blob.size || 0, contentType: (o && o.type) || (blob && blob.type) || 'image/jpeg' });
+      },
+      list: function () { return Promise.resolve({ assets: [], usage: { files: 0, bytes: 0, maxFiles: 100, maxBytes: 1e9 } }); },
+      delete: function (ref) { return Promise.resolve({ deleted: true }); }
+    };
+    var ttsNs = {
+      speak: function (what) { state.spoken.push(typeof what === 'string' ? what : JSON.stringify(what)); return wait(delay).then(function () { return { playedMs: 100 }; }); },
+      stop: function () { return Promise.resolve(); }, pause: function () { return Promise.resolve(); }, resume: function () { return Promise.resolve(); },
+      active: function () { return false; }
+    };
+    var userNs = {
+      isOwner: function () { return Promise.resolve(true); }, canEdit: function () { return Promise.resolve(true); },
+      can: function () { return Promise.resolve(true); }, id: function () { return Promise.resolve('u_mock'); },
+      me: function () { return Promise.resolve({ id: 'u_mock', name: '', avatarUrl: '', color: '#888', email: null, isOwner: true, canEdit: true }); },
+      name: function () { return Promise.resolve(''); }, email: function () { return Promise.resolve(null); },
+      profiles: function (ids) { var o = {}; [].concat(ids).forEach(function (i) { o[i] = { id: i, name: '', avatarUrl: '', color: '#888', email: null, isMe: i === 'u_mock', guest: false, roles: null }; }); return Promise.resolve(o); },
+      search: function () { return Promise.resolve([]); }
+    };
+    var namespaces = { sample: sample, db: db, assets: assetsNs, tts: ttsNs, user: userNs };
+
+    var api = {
+      use: function (name) {
+        // nie synchron, wie die echte Plattform
+        return wait(config.useDelay == null ? 4 : config.useDelay).then(function () {
+          return off(name) ? null : (namespaces[name] || null);
+        });
+      }
+    };
+    state.reset = function () { state.calls.length = 0; state.spoken.length = 0; state.uploads.length = 0; state.imageCalls = 0; };
+    state.db = db;
+    globalThis.__mockClaude = state;
+    if (!config.noGlobal) globalThis.claude = api;
+    return api;
+  }
+
+  var exported = { DATA: { HEAD: HEAD, STOPS: STOPS, ORDER: ORDER }, pageAnswer: pageAnswer, summen: summen, install: install };
+  if (typeof module !== 'undefined' && module.exports) module.exports = exported;
+  if (!globalThis.__mockClaudeNoInstall && (typeof window !== 'undefined' || globalThis.__mockClaudeAutoInstall)) install();
+  globalThis.__mockClaudeApi = exported;
+})();
