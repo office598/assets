@@ -32,7 +32,11 @@
     menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.2"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
-    spin: '<path d="M12 3.5a8.5 8.5 0 108.5 8.5"/>'
+    spin: '<path d="M12 3.5a8.5 8.5 0 108.5 8.5"/>',
+    book: '<path d="M5 4.5h11a3 3 0 013 3v12H8a3 3 0 01-3-3z"/><path d="M5 16.5a3 3 0 013-3h11M9 8h6"/>',
+    shield: '<path d="M12 3.5l7 2.8v5.2c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6.3z"/><path d="M9 12l2.2 2.2L15.5 10"/>',
+    msg: '<path d="M4 5.5h16v11H11l-4.5 3.5v-3.5H4z"/><path d="M8 10h8M8 13h5"/>',
+    box: '<path d="M3.5 7.5L12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5L12 11.5l8.5-4M12 11.5v9"/>'
   };
   function Icon({ n, size = 24, cls = '' }) {
     return html`<svg class=${cls} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" dangerouslySetInnerHTML=${{ __html: P[n] || '' }}></svg>`;
@@ -52,8 +56,22 @@
   function Field({ id, label, hint, children }) {
     return html`<div class="field"><label for=${id}>${label}</label>${children}${hint ? html`<div class="hint">${hint}</div>` : null}</div>`;
   }
-  function Seg({ value, options, onChange, label }) {
-    return html`<div class="seg" role="group" aria-label=${label}>${options.map(o => html`<button type="button" key=${o.value} aria-pressed=${value === o.value ? 'true' : 'false'} onClick=${() => onChange(o.value)}>${o.label}</button>`)}</div>`;
+  function Seg({ value, options, onChange, label, cls = '' }) {
+    return html`<div class=${'seg ' + cls} role="group" aria-label=${label}>${options.map(o => html`<button type="button" key=${o.value} aria-pressed=${value === o.value ? 'true' : 'false'} onClick=${() => onChange(o.value)}>${o.label}</button>`)}</div>`;
+  }
+  // Zahl-Eingabe: der Text bleibt lokal, erst beim Verlassen des Feldes wird übernommen (onCommit bekommt Zahl oder null)
+  function NumInput({ id, value, placeholder, onCommit, label }) {
+    const [t, setT] = useState(numIn(value));
+    const focus = useRef(false);
+    useEffect(() => { if (!focus.current) setT(numIn(value)); }, [value]);
+    const commit = () => {
+      focus.current = false;
+      const n = App.model.parseMoney(t);
+      setT(numIn(n));
+      onCommit(n);
+    };
+    return html`<input class="input" id=${id} inputmode="decimal" autocomplete="off" aria-label=${label} placeholder=${placeholder || ''} value=${t}
+      onFocus=${() => { focus.current = true; }} onInput=${e => setT(e.target.value)} onBlur=${commit} onKeyDown=${e => { if (e.key === 'Enter') e.target.blur(); }} />`;
   }
   function CheckRow({ checked, onToggle, qty, children, id }) {
     return html`<button type="button" id=${id} class="check" role="checkbox" aria-checked=${checked ? 'true' : 'false'} onClick=${onToggle}>
@@ -159,7 +177,12 @@
     const min = Math.max(0, Math.round(ms / 60000));
     return min >= 60 ? Math.floor(min / 60) + ' Std. ' + String(min % 60).padStart(2, '0') + ' Min.' : min + ' Min.';
   }
+  const MONTHS = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  function fmtMonth(ym) { const m = /^(\d{4})-(\d{2})$/.exec(ym || ''); return m ? (MONTHS[+m[2] - 1] || m[2]) + ' ' + m[1] : (ym || ''); }
+  function fmtHM(min) { if (typeof min !== 'number' || !isFinite(min)) return '–'; const m = Math.max(0, Math.round(min)); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ' h'; }
+  // Zahl für ein Eingabefeld: 0.5 -> "0,5"
+  function numIn(n) { return typeof n === 'number' && isFinite(n) ? String(n).replace('.', ',') : ''; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
-  App.ui = { Icon, Chip, Note, Progress, Field, Seg, CheckRow, Sheet, showSheet, confirm, SheetHost, toast, ToastHost, Boundary, fmtDate, fmtDateShort, fmtTime, fmtDur, plural };
+  App.ui = { Icon, Chip, Note, Progress, Field, Seg, NumInput, CheckRow, Sheet, showSheet, confirm, SheetHost, toast, ToastHost, Boundary, fmtDate, fmtDateShort, fmtTime, fmtDur, fmtMonth, fmtHM, numIn, plural };
 })(typeof window !== 'undefined' ? window : globalThis);

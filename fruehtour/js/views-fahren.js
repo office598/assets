@@ -30,6 +30,9 @@
     const h = (s.helps && s.helps[helpKey]) || {};
     const [text, setText] = useState(h.text || '');
     const [code, setCode] = useState(h.code || '');
+    const [kname, setKname] = useState(h.name || '');
+    const admin = !!(s.caps && s.caps.isAdmin);
+    const extra = () => (admin ? { name: kname.trim() } : {});
     const [nav, setNav] = useState(h.navPoint ? h.navPoint.lat + ', ' + h.navPoint.lng : '');
     const [busy, setBusy] = useState(false);
     const photos = h.photos || [];
@@ -41,21 +44,23 @@
       try {
         for (const f of files) {
           // erst Text sichern, damit die Hilfe existiert
-          await A.saveHelp(helpKey, { text, code, navPoint: parseNav(nav), label: title });
+          await A.saveHelp(helpKey, { text, code, navPoint: parseNav(nav), label: title, ...extra() });
           const r = await A.addHelpPhoto(helpKey, f, '');
           if (r && r.ok === false) U.toast(r.reason === 'max' ? 'Mehr als 4 Fotos gehen nicht.' : 'Das Foto konnte nicht gelesen werden.', { bad: true });
         }
       } finally { setBusy(false); }
     };
     const save = async () => {
-      await A.saveHelp(helpKey, { text: text.trim(), code: code.trim(), navPoint: parseNav(nav), label: title });
-      U.toast('Zugangshilfe gespeichert'); close();
+      await A.saveHelp(helpKey, { text: text.trim(), code: code.trim(), navPoint: parseNav(nav), label: title, ...extra() });
+      U.toast(SEL.mayWrite(getState()) ? 'Gespeichert' : 'Gespeichert – nur auf diesem Gerät'); close();
     };
-    return html`<${Sheet} title="Zugangshilfe" onClose=${close}
+    return html`<${Sheet} title="Kundenkartei" onClose=${close}
       foot=${html`<button type="button" class="btn" onClick=${close}>Abbrechen</button><button type="button" class="btn primary" style=${{ minHeight: '56px', fontSize: '20px' }} disabled=${navBad} onClick=${save}>Speichern</button>`}>
       <div class="stack-s">
         <p class="muted" style="margin:0">${title}</p>
-        <${Note} icon="info">Alle, die diese Seite nutzen dürfen, sehen diese Hilfe. Keine privaten Daten eintragen.</${Note}>
+        <${Note} icon="info">${SEL.mayWrite(s) ? 'Alle, die diese Seite nutzen dürfen, sehen diese Hilfe. Keine privaten Daten eintragen.' : 'Du kannst hier nur lesen. Deine Änderungen bleiben auf diesem Gerät.'}</${Note}>
+        ${h.unsynced ? html`<div><${Chip} tone="warn">nur auf diesem Gerät</${Chip}></div>` : null}
+        ${admin ? html`<${Field} id="help-kname" label="Name (optional)"><input class="input" id="help-kname" autocomplete="off" value=${kname} onInput=${e => setKname(e.target.value)} /></${Field}>` : null}
         <${Field} id="help-text" label="Kurze Beschreibung"><textarea class="textarea" id="help-text" placeholder="z. B. Hintere Tür beim Hof, Klingel links" value=${text} onInput=${e => setText(e.target.value)}></textarea></${Field}>
         <${Field} id="help-code" label="Code"><input class="input" id="help-code" autocomplete="off" value=${code} onInput=${e => setCode(e.target.value)} /></${Field}>
         <${Field} id="help-nav" label="Navigationspunkt (Breite, Länge)" hint=${navBad ? 'So nicht lesbar. Beispiel: 47.8095, 13.0550' : 'Optional. Maps führt dich dann genau dorthin.'}><input class="input" id="help-nav" inputmode="decimal" placeholder="47.8095, 13.0550" value=${nav} onInput=${e => setNav(e.target.value)} /></${Field}>
@@ -109,6 +114,17 @@
   }
   function timeOf(v) { if (!v) return ''; if (typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v)) return v; return U.fmtTime(v); }
 
+  // Doppeltipp-Schutz: gemeinsame Sperre für alles, was einen Stopp verbucht oder die Etappe wechselt
+  let lastBook = 0;
+  function booking(fn) {
+    return e => {
+      const t = Date.now();
+      if (t - lastBook < 1000) { if (e && e.preventDefault) e.preventDefault(); return; }
+      lastBook = t;
+      fn(e);
+    };
+  }
+
   function Fahren({ s }) {
     if (!s.tour) return html`<${V.Empty} />`;
     return html`<${FahrenInner} s=${s} />`;
@@ -132,18 +148,44 @@
     const undoToast = (msg) => U.toast(msg, { label: 'Rückgängig', run: () => { A.undo(); } });
 
     const finishIfDone = () => { const t = getState().tour; if (t && !SEL.currentStop(t)) A.finishTour(); };
-    const onDone = () => { A.markDone(cur.id); undoToast(`Stopp ${cur.no} erledigt`); finishIfDone(); };
-    const onProblem = () => U.showSheet(ProblemSheet, { stop: cur, onDone: r => { A.markProblem(cur.id, r); undoToast(`Stopp ${cur.no}: Problem gemeldet`); finishIfDone(); } });
+    const onDone = booking(() => { A.markDone(cur.id); undoToast(`Stopp ${cur.no} erledigt`); finishIfDone(); });
+    const onDoneNav = booking(() => { A.markDoneNav(cur.id); undoToast(`Stopp ${cur.no} erledigt`); finishIfDone(); });
+    const onProblem = () => U.showSheet(ProblemSheet, { stop: cur, onDone: async r => {
+      const no = cur.no, pr = A.markProblem(cur.id, r);
+      finishIfDone();
+      let res = null;
+      try { res = await pr; } catch (e) { res = null; }
+      undoToast(res && res.sent ? `Stopp ${no}: Problem gemeldet` : `Stopp ${no}: Problem gespeichert – noch nicht gesendet`);
+    } });
     const speak = () => A.speak(SEL.speakText(s, cur));
+    const NavIcon = n => html`<${Icon} n=${n} size=${30} />`;
 
-    let main;
-    if (isLastOpen) main = html`<button type="button" class="btn primary block" data-role="done" id="done" onClick=${onDone}><${Icon} n="check" size=${30} />Zugestellt · Tour fertig</button>`;
-    else if (etappen) {
-      main = html`<button type="button" class="btn primary block" data-role="done" id="done" onClick=${onDone}><${Icon} n="check" size=${30} />Zugestellt</button>`;
-    } else main = html`<a class="btn primary block" data-role="done" id="done" href=${nextUrl} target="_blank" rel="noopener" onClick=${onDone}><${Icon} n="check" size=${30} />Zugestellt & weiter</a>`;
-
-    const etappeDone = !!(et && et.finished);
-    if (etappeDone && !isLastOpen) main = html`<button type="button" class="btn primary block" data-role="done" id="next-etappe" onClick=${() => { A.startEtappe(); U.toast('Nächste Etappe gestartet. Öffne sie in Google Maps.'); }}><${Icon} n="route" size=${30} />Nächste Etappe starten</button>`;
+    // Hauptknopf: sagt immer, was als Nächstes zu tun ist
+    let main; let second = null; // second: erster Knopf der zweiten Reihe
+    const doneLink = (cls, label, icon) => isLastOpen
+      ? html`<button type="button" class=${cls} data-role="done" id="done" onClick=${onDone}>${icon}${label}</button>`
+      : html`<a class=${cls} data-role="done" id="done" href=${nextUrl} target="_blank" rel="noopener" onClick=${onDoneNav}>${icon}${label}</a>`;
+    const navNow = html`<a class="btn" href=${curUrl} target="_blank" rel="noopener" id="nav-now" onClick=${() => A.markNav(cur.id)}><${Icon} n="nav" size=${24} />Navigation</a>`;
+    if (et) {
+      if (et.finished) {
+        main = et.nextUrl
+          ? html`<a class="btn primary block" data-role="etappe" id="next-etappe" href=${et.nextUrl} target="_blank" rel="noopener" onClick=${booking(() => { A.startEtappe(); A.markEtappeNav(); })}>${NavIcon('route')}Nächste Etappe öffnen</a>`
+          : html`<button type="button" class="btn primary block" data-role="etappe" id="next-etappe" onClick=${booking(() => { A.startEtappe(); U.toast('Nächste Etappe gestartet.'); })}>${NavIcon('route')}Nächste Etappe starten</button>`;
+      } else if (!et.opened && et.url) {
+        main = html`<a class="btn primary block" data-role="etappe" id="etappe-main" href=${et.url} target="_blank" rel="noopener" onClick=${() => A.markEtappeNav()}>${NavIcon('route')}Etappe in Google Maps öffnen</a>`;
+      } else {
+        main = html`<button type="button" class="btn primary block" data-role="done" id="done" onClick=${onDone}>${NavIcon('check')}${isLastOpen ? 'Zugestellt · Tour fertig' : 'Zugestellt'}</button>`;
+      }
+      second = navNow;
+    } else if (!cur.navAt && curUrl) {
+      main = html`<a class="btn primary block" data-role="nav" id="nav-start" href=${curUrl} target="_blank" rel="noopener" onClick=${() => A.markNav(cur.id)}>${NavIcon('nav')}Navigation starten</a>`;
+      second = doneLink('btn', 'Zugestellt', html`<${Icon} n="check" size=${24} />`);
+    } else {
+      main = isLastOpen
+        ? html`<button type="button" class="btn primary block" data-role="done" id="done" onClick=${onDone}>${NavIcon('check')}Zugestellt · Tour fertig</button>`
+        : doneLink('btn primary block', 'Zugestellt & weiter', NavIcon('check'));
+      second = curUrl ? navNow : null;
+    }
 
     return html`<div class="wrap page has-bar stack drive">
       <div class="stack-s">
@@ -178,7 +220,7 @@
       <${V.Bar} cls="drive-bar">
         ${main}
         <div class="pair">
-          <a class="btn" href=${curUrl} target="_blank" rel="noopener" id="nav-now"><${Icon} n="nav" size=${24} />Navigation</a>
+          ${second}
           <button type="button" class="btn" id="problem" onClick=${onProblem}><${Icon} n="alert" size=${24} />Problem</button>
           ${hasSpeech(s) ? html`<button type="button" class="btn" id="speak" onClick=${speak}><${Icon} n="speaker" size=${24} />Vorlesen</button>` : null}
         </div>
@@ -186,25 +228,8 @@
     </div>`;
   }
 
-  // ---------- Zugangshilfen (Liste) ----------
-  function Hilfen({ s }) {
-    const [q, setQ] = useState('');
-    const names = Object.assign({}, readNames());
-    if (s.tour) s.tour.stops.forEach(st => { if (st.helpKey) names[st.helpKey] = [st.address, [st.plz, st.city].filter(Boolean).join(' ')].filter(Boolean).join(', '); });
-    const rows = Object.keys(s.helps || {}).map(k => { const h = s.helps[k] || {}; return { key: k, h, name: h.label || names[k] || 'Adresse ' + k }; })
-      .filter(r => !q.trim() || (r.name + ' ' + (r.h.text || '')).toLowerCase().includes(q.trim().toLowerCase()))
-      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    const del = async r => { if (await U.confirm({ title: 'Zugangshilfe löschen?', text: `${r.name}: Beschreibung, Code und Fotos werden für alle gelöscht.`, ok: 'Löschen', danger: true })) { A.removeHelp(r.key); U.toast('Gelöscht'); } };
-    return html`<div class="wrap page stack">
-      <${Note} icon="info">Zugangshilfen sind für alle sichtbar, die diese Seite nutzen dürfen. Neue legst du beim Fahren an: beim Stopp auf „Hilfe ergänzen“ tippen.</${Note}>
-      <${Field} id="help-search" label="Suchen"><input class="input" id="help-search" type="search" placeholder="Straße oder Stichwort" value=${q} onInput=${e => setQ(e.target.value)} /></${Field}>
-      ${rows.length ? html`<ul class="list">${rows.map(r => html`<li key=${r.key}>
-        <button type="button" class="item" onClick=${() => openHelp(r.key, r.name)}><span class="grow"><span class="t" style="display:block">${r.name}</span>
-          <span class="s" style="display:block">${[r.h.text, r.h.code ? 'Code ' + r.h.code : '', (r.h.photos || []).length ? U.plural(r.h.photos.length, 'Foto', 'Fotos') : '', r.h.navPoint ? 'Navigationspunkt' : ''].filter(Boolean).join(' · ') || 'Leer'}</span></span><${Icon} n="edit" /></button>
-        <button type="button" class="ib" style="align-self:center" aria-label=${'Hilfe ' + r.name + ' löschen'} onClick=${() => del(r)}><${Icon} n="trash" /></button></li>`)}</ul>`
-        : html`<p class="muted">${q ? 'Nichts gefunden.' : 'Noch keine Zugangshilfen gespeichert.'}</p>`}
-    </div>`;
-  }
+  // Menüpunkt „Kundenkartei“: die Liste selbst steckt in views-admin.js
+  function Hilfen({ s }) { return html`<div class="wrap page stack"><${V.Kartei} s=${s} /></div>`; }
 
-  Object.assign(V, { Fahren, Hilfen, HelpEditor, openHelp });
+  Object.assign(V, { Fahren, Hilfen, HelpEditor, openHelp, readNames });
 })(typeof window !== 'undefined' ? window : globalThis);
