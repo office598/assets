@@ -333,7 +333,8 @@
           var kind = p.kind === 'local' ? 'local' : 'asset';
           return { id: p.id, caption: String(p.caption || ''), kind: kind, url: kind === 'asset' ? '/_blob/' + p.id : (p.url || '') };
         }),
-      updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : 0, by: String(h.by || '')
+      updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : 0, by: String(h.by || ''),
+      label: String(h.label || '').slice(0, 120)
     };
     if (h.sample) out.sample = true;
     if (h.unsynced) out.unsynced = true;
@@ -366,7 +367,7 @@
     return {
       text: h.text, code: h.code, navPoint: h.navPoint,
       photos: h.photos.filter(function (p) { return p.kind !== 'local'; }).map(function (p) { return { id: p.id, caption: p.caption }; }),
-      updatedAt: h.updatedAt, by: h.by
+      updatedAt: h.updatedAt, by: h.by, label: h.label || ''
     };
   }
   function writeRemote(key, fn) {

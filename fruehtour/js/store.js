@@ -620,6 +620,7 @@
       if ('code' in patch) next.code = String(patch.code == null ? '' : patch.code);
       if ('navPoint' in patch) next.navPoint = cleanNavPoint(patch.navPoint);
       if (Array.isArray(patch.photos)) next.photos = patch.photos;
+      if ('label' in patch && patch.label) next.label = String(patch.label).slice(0, 120);
       next.updatedAt = Date.now();
       next.by = state.settings.name || '';
       return P.helps.save(key, next);

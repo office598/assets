@@ -466,7 +466,7 @@ await t('Zugangshilfen: db, ein onSnapshot, Beispiel nie in db', async () => {
   await st.actions.saveHelp('realkey', { text: 'Tor hinten', code: '99', navPoint: { lat: '47,5', lng: 13.1 } });
   const doc = globalThis.__mockClaude.db._docs.get('hilfen/realkey');
   eq([doc.text, doc.code, doc.navPoint], ['Tor hinten', '99', { lat: 47.5, lng: 13.1 }]);
-  eq(Object.keys(doc).sort(), ['by', 'code', 'navPoint', 'photos', 'text', 'updatedAt']);
+  eq(Object.keys(doc).sort(), ['by', 'code', 'label', 'navPoint', 'photos', 'text', 'updatedAt']);
   await wait(30);
   eq(st.getState().helps.realkey.text, 'Tor hinten');
   // andere Betrachter schreiben -> Snapshot

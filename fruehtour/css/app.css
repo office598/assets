@@ -69,7 +69,7 @@ svg { flex: none; }
 .num { font-family: var(--font-head); font-weight: 600; }
 
 /* ---------- Gerüst ---------- */
-.shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.shell { display: flex; flex-direction: column; }
 .wrap { width: 100%; max-width: 520px; margin: 0 auto; padding-left: var(--gut-l); padding-right: var(--gut-r); }
 .topbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 40; background: var(--bg); border-bottom: 1px solid var(--line); }
 .topbar .wrap { display: flex; align-items: center; gap: 4px; height: 56px; }

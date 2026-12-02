@@ -106,8 +106,8 @@ for (const [w, h] of sizes) {
     if (tag === 'A' && !/^https?:\/\//.test(href || '')) errs.push('Hauptknopf ohne Link bei Stopp ' + i + ': ' + href);
     if (tag === 'A' && tgt !== '_blank') errs.push('target fehlt');
     if (i === 2) { // Etappen-Umschalter einmal berühren
-      await click('Etappe', '.seg button:has-text("10er")'); sawEtappe = !!(await page.locator('.etappe-band').count());
-      await click('Einzeln', '.seg button:has-text("Einzeln")');
+      await step('Etappe', async () => { await page.evaluate(() => [...document.querySelectorAll('.seg button')].find(b => /10er/.test(b.textContent)).click()); await page.waitForTimeout(200); }); sawEtappe = !!(await page.locator('.etappe-band').count());
+      await step('Einzeln', async () => { await page.evaluate(() => [...document.querySelectorAll('.seg button')].find(b => /Einzeln/.test(b.textContent)).click()); await page.waitForTimeout(200); });
     }
     await a.click({ timeout: 4000, noWaitAfter: true }).catch(e => errs.push('Klick: ' + e.message.split('\n')[0]));
     await page.waitForTimeout(120);

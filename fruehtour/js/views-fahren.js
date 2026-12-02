@@ -41,14 +41,14 @@
       try {
         for (const f of files) {
           // erst Text sichern, damit die Hilfe existiert
-          await A.saveHelp(helpKey, { text, code, navPoint: parseNav(nav) });
+          await A.saveHelp(helpKey, { text, code, navPoint: parseNav(nav), label: title });
           const r = await A.addHelpPhoto(helpKey, f, '');
           if (r && r.ok === false) U.toast(r.reason === 'max' ? 'Mehr als 4 Fotos gehen nicht.' : 'Das Foto konnte nicht gelesen werden.', { bad: true });
         }
       } finally { setBusy(false); }
     };
     const save = async () => {
-      await A.saveHelp(helpKey, { text: text.trim(), code: code.trim(), navPoint: parseNav(nav) });
+      await A.saveHelp(helpKey, { text: text.trim(), code: code.trim(), navPoint: parseNav(nav), label: title });
       U.toast('Zugangshilfe gespeichert'); close();
     };
     return html`<${Sheet} title="Zugangshilfe" onClose=${close}
@@ -191,7 +191,7 @@
     const [q, setQ] = useState('');
     const names = Object.assign({}, readNames());
     if (s.tour) s.tour.stops.forEach(st => { if (st.helpKey) names[st.helpKey] = [st.address, [st.plz, st.city].filter(Boolean).join(' ')].filter(Boolean).join(', '); });
-    const rows = Object.keys(s.helps || {}).map(k => { const h = s.helps[k] || {}; return { key: k, h, name: names[k] || 'Adresse ' + k }; })
+    const rows = Object.keys(s.helps || {}).map(k => { const h = s.helps[k] || {}; return { key: k, h, name: h.label || names[k] || 'Adresse ' + k }; })
       .filter(r => !q.trim() || (r.name + ' ' + (r.h.text || '')).toLowerCase().includes(q.trim().toLowerCase()))
       .sort((a, b) => a.name.localeCompare(b.name, 'de'));
     const del = async r => { if (await U.confirm({ title: 'Zugangshilfe löschen?', text: `${r.name}: Beschreibung, Code und Fotos werden für alle gelöscht.`, ok: 'Löschen', danger: true })) { A.removeHelp(r.key); U.toast('Gelöscht'); } };
