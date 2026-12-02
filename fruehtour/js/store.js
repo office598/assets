@@ -6,10 +6,13 @@
   var M = App.model, P = App.platform, X = App.extract, MAPS = App.maps;
 
   var LS_KEY = 'fruehtour-v1';
-  var SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen'];
+  var SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'admin', 'produkte', 'fahrtenbuch'];
+  var ADMIN_TABS = ['meldungen', 'kartei', 'produkte', 'zentral'];
   var TOUR_SCREENS = ['pruefen', 'packen', 'fahren', 'fertig'];
   var PHASES = ['pruefen', 'packen', 'fahren', 'fertig'];
   var HISTORY_MAX = 20;
+  var LOGBOOK_MAX = 120;
+  var PRODUCT_PHOTOS_MAX = 3;
   var MAX_PAGES = 20;
   var BLOCK = 10;
 
@@ -29,10 +32,28 @@
   function navUrl(state, stop) {
     return MAPS.navUrl(state.settings.navApp, stop, helpFor(state, stop));
   }
+  function validMoney(v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? v : null; }
+  // eigene Einstellung gewinnt, sonst zentrale Vorgabe, sonst leer/null
+  function eff(state) {
+    var s = (state && state.settings) || M.defaultSettings();
+    var c = (state && state.central) || null;
+    var own = s.start || {}, cs = (c && c.start) || {};
+    var start = own.address ? { label: own.label || '', address: own.address } : { label: cs.label || '', address: cs.address || '' };
+    var pay = s.pay || {}, cp = (c && c.pay) || {};
+    var perPiece = validMoney(pay.perPiece);
+    if (perPiece == null) perPiece = validMoney(cp.perPiece);
+    var minPerTour = validMoney(pay.minPerTour);
+    if (minPerTour == null) minPerTour = validMoney(cp.minPerTour);
+    return { start: start, perPiece: perPiece, minPerTour: minPerTour, whatsapp: String((c && c.contact && c.contact.whatsapp) || '') };
+  }
   function navUrlTo(state, which) {
     var s = state.settings;
-    var addr = which === 'home' ? (s.home && s.home.address) : (s.start && s.start.address);
+    var addr = which === 'home' ? (s.home && s.home.address) : eff(state).start.address;
     return MAPS.navUrlAddress(s.navApp, addr);
+  }
+  function mayWrite(state) {
+    var c = (state && state.caps) || {};
+    return !!c.db && c.canWrite !== false && !c.writeRefused;
   }
   function etappe(state) {
     var t = state && state.tour;
@@ -44,12 +65,29 @@
     base = Math.max(0, Math.min(n - 1, base));
     var index = Math.floor(base / BLOCK), from0 = index * BLOCK, to0 = Math.min(n, from0 + BLOCK);
     var stops = t.stops.slice(from0, to0), open = stops.filter(isOpen);
+    var helpOf = function (s) { return helpFor(state, s); };
+    // Etappe, die startEtappe() jetzt beginnen würde (nur wenn die laufende fertig ist)
+    var nextUrl = '';
+    if (!open.length && fo >= 0) {
+      var nf = Math.floor(fo / BLOCK) * BLOCK;
+      var nopen = t.stops.slice(nf, Math.min(n, nf + BLOCK)).filter(isOpen);
+      nextUrl = nopen.length ? MAPS.etappeUrl(nopen, helpOf) : '';
+    }
     return {
       index: index, count: count, from: from0 + 1, to: to0, stops: stops,
-      url: open.length ? MAPS.etappeUrl(open, function (s) { return helpFor(state, s); }) : '',
+      url: open.length ? MAPS.etappeUrl(open, helpOf) : '',
       done: stops.filter(function (s) { return s.status !== 'open'; }).length,
-      nextFrom: to0 < n ? to0 + 1 : null, total: stops.length, finished: open.length === 0
+      nextFrom: to0 < n ? to0 + 1 : null, total: stops.length, finished: open.length === 0,
+      opened: !!t.etappeNav && t.etappeNav === stops[0].id, nextUrl: nextUrl
     };
+  }
+  // Link, den „Tour starten“ öffnet: erster offener Stopp bzw. die Etappe; '' ohne Ziel
+  function startUrl(state) {
+    var t = state && state.tour;
+    if (!t) return '';
+    if (t.mode === 'etappen') { var e = etappe(state); return e ? e.url : ''; }
+    var cur = currentStop(t);
+    return cur ? navUrl(state, cur) : '';
   }
   function deadlineFor(state, now) {
     var t = state.tour, d = null;
@@ -136,11 +174,147 @@
     });
   }
 
+  // ---------- Produkte ----------
+  function productInfo(state, name) {
+    var key = M.productKey(name);
+    var p = (state && state.products && state.products[key]) || null;
+    var photos = p && Array.isArray(p.photos) ? p.photos : [];
+    var info = {
+      key: key, name: (p && p.name) || M.str(name), text: (p && p.text) || '', thumb: (p && p.thumb) || '', photos: photos, has: false
+    };
+    info.has = !!(photos.length || info.text || info.thumb);
+    return info;
+  }
+  function byName(a, b) { return String(a.name).localeCompare(String(b.name), 'de'); }
+  function productList(state) {
+    var out = {}, order = [];
+    Object.keys((state && state.products) || {}).forEach(function (k) {
+      var info = productInfo(state, state.products[k].name || k);
+      info.key = k; info.inTour = false; info.qty = 0;
+      out[k] = info; order.push(k);
+    });
+    var t = state && state.tour;
+    ((t && t.stops) || []).forEach(function (s) {
+      (s.items || []).forEach(function (it) {
+        var k = M.productKey(it.name);
+        if (!k) return;
+        if (!out[k]) { out[k] = productInfo(state, it.name); out[k].inTour = false; out[k].qty = 0; order.push(k); }
+        out[k].inTour = true; out[k].qty += M.toInt(it.qty, 0);
+      });
+    });
+    return order.map(function (k) { return out[k]; }).sort(byName);
+  }
+
+  // ---------- Kundenkartei ----------
+  function stopLabel(s) { return M.helpLabel(s.address, s.plz, s.city); }
+  function kartei(state, query) {
+    var helps = (state && state.helps) || {};
+    var inTour = {};
+    ((state && state.tour && state.tour.stops) || []).forEach(function (s) { if (s.helpKey && !inTour[s.helpKey]) inTour[s.helpKey] = s; });
+    var q = M.normKey(query || '');
+    var rows = Object.keys(helps).map(function (k) {
+      var h = helps[k], st = inTour[k] || null;
+      return {
+        key: k, help: h, inTour: !!st, stopNo: st ? st.no : null,
+        name: h.name || '', label: h.label || M.helpLabel(h.address, h.plz, h.city) || (st ? stopLabel(st) : '') || k
+      };
+    });
+    if (q) rows = rows.filter(function (r) {
+      var h = r.help;
+      return M.normKey([r.label, h.address, h.plz, h.city, r.name, h.text].join(' ')).indexOf(q) >= 0;
+    });
+    return rows.sort(function (a, b) { return String(a.label).localeCompare(String(b.label), 'de'); });
+  }
+  function tourAddresses(state) {
+    var helps = (state && state.helps) || {};
+    return ((state && state.tour && state.tour.stops) || []).map(function (s) {
+      return { key: s.helpKey, label: stopLabel(s), no: s.no, has: !!helps[s.helpKey] };
+    });
+  }
+
+  // ---------- Kilometer, Verdienst, Fahrtenbuch ----------
+  function earnings(state, tour) {
+    tour = tour || (state && state.tour);
+    var e = eff(state);
+    var pieces = M.tourPieces(tour);
+    var known = e.perPiece != null;
+    var raw = known ? Math.round(pieces * e.perPiece * 100) / 100 : 0;
+    var min = e.minPerTour == null ? 0 : e.minPerTour;
+    var total = Math.max(raw, min);
+    return { pieces: pieces, perPiece: e.perPiece, raw: raw, min: min, total: total, minApplied: known && raw < min, known: known };
+  }
+  function distance(tour) {
+    if (tour && typeof tour.kmDriven === 'number' && isFinite(tour.kmDriven)) return { km: tour.kmDriven, source: 'eingabe' };
+    if (tour && tour.km > 0) return { km: tour.km, source: 'liste' };
+    return { km: null, source: null };
+  }
+  // Minuten von Tourstart bis Ende (fertig-Zeit, sonst letzter Stopp) oder null
+  function duration(tour) {
+    if (!tour || !tour.startedAt) return null;
+    var end = tour.finishedAt || 0;
+    if (!end) (tour.stops || []).forEach(function (s) { if (s.doneAt && s.doneAt > end) end = s.doneAt; });
+    if (!end || end < tour.startedAt) return null;
+    return Math.round((end - tour.startedAt) / 60000);
+  }
+  function monthOf(h) {
+    if (/^\d{4}-\d{2}/.test(h.date || '')) return h.date.slice(0, 7);
+    var ts = h.finishedAt || h.startedAt;
+    return ts ? M.todayISO(new Date(ts)).slice(0, 7) : '';
+  }
+  function months(state) {
+    var seen = {}, out = [];
+    ((state && state.history) || []).forEach(function (h) { var m = monthOf(h); if (m && !seen[m]) { seen[m] = true; out.push(m); } });
+    return out.sort().reverse();
+  }
+  function monthStats(state, ym) {
+    var r = { tours: 0, stops: 0, pieces: 0, km: 0, minutes: 0, earned: 0 };
+    ((state && state.history) || []).forEach(function (h) {
+      if (monthOf(h) !== ym) return;
+      r.tours += 1; r.stops += M.toInt(h.stops, 0); r.pieces += M.toInt(h.pieces, 0);
+      r.km += typeof h.km === 'number' ? h.km : 0;
+      r.minutes += typeof h.minutes === 'number' ? h.minutes : 0;
+      r.earned += typeof h.earned === 'number' ? h.earned : 0;
+    });
+    r.earned = Math.round(r.earned * 100) / 100;
+    r.km = Math.round(r.km * 10) / 10;
+    return r;
+  }
+
+  // ---------- Meldungen ----------
+  function openReports(state) {
+    return ((state && state.reports) || []).filter(function (r) { return r.status !== 'erledigt'; }).length;
+  }
+  function unsentReports(tour) {
+    return ((tour && tour.stops) || []).filter(function (s) { return s.status === 'problem' && !(s.report && s.report.sent); });
+  }
+  function dateDE(iso) {
+    var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? m[3] + '.' + m[2] + '.' + m[1] : '';
+  }
+  function problemShare(state) {
+    var t = state && state.tour;
+    var probs = ((t && t.stops) || []).filter(function (s) { return s.status === 'problem'; });
+    if (!probs.length) return { text: '', url: '' };
+    var head = ['Probleme', t.title, dateDE(t.date)].filter(Boolean).join(' · ');
+    var lines = [head];
+    probs.forEach(function (s) {
+      lines.push(['Stopp ' + s.no, stopLabel(s), s.name, s.problem].filter(Boolean).join(' · '));
+    });
+    var by = M.str(state.settings && state.settings.name);
+    if (by) lines.push('Fahrer: ' + by);
+    var text = lines.join('\n');
+    var digits = eff(state).whatsapp.replace(/\D/g, '');
+    return { text: text, url: 'https://wa.me/' + digits + '?text=' + encodeURIComponent(text) };
+  }
+
   App.sel = {
     currentStop: currentStop, nextStop: nextStop, progress: progress,
     pieces: M.pieces, tourPieces: M.tourPieces, totalsCheck: M.totalsCheck, gaps: M.gaps,
     fullAddress: M.fullAddress, navUrl: navUrl, navUrlTo: navUrlTo, etappe: etappe, eta: eta,
-    helpFor: helpFor, speakText: speakText, packProgress: packProgress, loadList: loadList, itemsText: M.itemsText
+    helpFor: helpFor, speakText: speakText, packProgress: packProgress, loadList: loadList, itemsText: M.itemsText,
+    eff: eff, mayWrite: mayWrite, startUrl: startUrl, productInfo: productInfo, productList: productList,
+    kartei: kartei, tourAddresses: tourAddresses, earnings: earnings, distance: distance, duration: duration,
+    months: months, monthStats: monthStats, openReports: openReports, unsentReports: unsentReports, problemShare: problemShare
   };
 
   // =====================================================================
@@ -151,7 +325,7 @@
     var storage = opts.storage || P.ls;
     var listeners = [];
     var persistTimer = null;
-    var mem = { blobs: {}, results: {}, ctl: null, token: 0 };
+    var mem = { blobs: {}, results: {}, ctl: null, token: 0, wantAdmin: false, retriedOnReady: false, inflight: {}, retrying: false };
 
     // ---------- Wiederherstellen ----------
     function restore() {
@@ -165,7 +339,8 @@
       var d = M.defaultSettings();
       var st = o.settings || {};
       s.settings = Object.assign(d, st, {
-        start: Object.assign(d.start, st.start), home: Object.assign(d.home, st.home), deadline: Object.assign(d.deadline, st.deadline)
+        start: Object.assign(d.start, st.start), home: Object.assign(d.home, st.home), deadline: Object.assign(d.deadline, st.deadline),
+        pay: { perPiece: M.parseMoney(st.pay && st.pay.perPiece), minPerTour: M.parseMoney(st.pay && st.pay.minPerTour) }
       });
       if (['google', 'apple', 'waze'].indexOf(s.settings.navApp) < 0) s.settings.navApp = 'google';
       if (o.tour && Array.isArray(o.tour.stops)) {
@@ -176,12 +351,31 @@
         t.suggesting = false; t.suggestError = '';
         t.mode = t.mode === 'etappen' ? 'etappen' : 'einzeln';
         if (PHASES.indexOf(t.phase) < 0) t.phase = 'pruefen';
+        t.kmDriven = typeof t.kmDriven === 'number' && isFinite(t.kmDriven) ? t.kmDriven : null;
+        t.etappeNav = t.etappeNav || null;
+        t.stops.forEach(function (x) {
+          x.navAt = typeof x.navAt === 'number' ? x.navAt : null;
+          x.report = x.report && x.report.id ? { id: String(x.report.id), sent: !!x.report.sent } : null;
+        });
         s.tour = t;
       }
       s.lastTour = o.lastTour || null;
+      if (Array.isArray(o.history)) s.history = o.history.filter(function (h) { return h && h.id; }).slice(0, LOGBOOK_MAX);
+      else if (s.lastTour) s.history = [historyFromLast(s.lastTour)];
+      if (ADMIN_TABS.indexOf(o.adminTab) >= 0) s.adminTab = o.adminTab;
       s.screen = SCREENS.indexOf(o.screen) >= 0 ? o.screen : 'start';
       if (TOUR_SCREENS.indexOf(s.screen) >= 0 && !s.tour) s.screen = 'start';
+      // der Admin-Bereich wird erst geöffnet, wenn die Plattform bestätigt, dass es ein Admin ist
+      if (s.screen === 'admin') { s.screen = 'start'; mem.wantAdmin = true; }
       return s;
+    }
+
+    function historyFromLast(l) {
+      var mins = l.startedAt && l.finishedAt ? Math.max(0, Math.round((l.finishedAt - l.startedAt) / 60000)) : null;
+      return {
+        id: M.uid('h'), date: l.date || '', title: l.title || '', stops: l.stops || 0, done: l.done || 0, problems: l.problems || 0,
+        pieces: 0, km: null, minutes: mins, earned: null, startedAt: l.startedAt || null, finishedAt: l.finishedAt || null
+      };
     }
 
     var state = restore();
@@ -189,6 +383,11 @@
       try { P.helps.init(); } catch (e) { /* egal */ }
     }
     state.helps = P.helps.get();
+    if (opts.platform !== false) {
+      try { P.products.init(); P.central.init(); } catch (e) { /* egal */ }
+    }
+    state.products = P.products.get();
+    state.central = P.central.get();
     state.caps = Object.assign(M.defaultCaps(), P.caps());
 
     // ---------- Grundfunktionen ----------
@@ -201,7 +400,10 @@
     function serialize() {
       var t = state.tour ? M.clone(state.tour) : null;
       if (t) { delete t.suggesting; delete t.suggestError; }
-      return JSON.stringify({ v: 1, settings: state.settings, screen: state.screen, tour: t, lastTour: state.lastTour, savedAt: Date.now() });
+      return JSON.stringify({
+        v: 1, settings: state.settings, screen: state.screen, tour: t, lastTour: state.lastTour,
+        history: state.history, adminTab: state.adminTab, savedAt: Date.now()
+      });
     }
     function flush() {
       if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
@@ -248,7 +450,12 @@
         Object.keys(patch).forEach(function (k) {
           var v = patch[k];
           if ((k === 'start' || k === 'home' || k === 'deadline') && v && typeof v === 'object') cur[k] = Object.assign({}, cur[k], v);
-          else cur[k] = v;
+          else if (k === 'pay' && v && typeof v === 'object') {
+            var pay = Object.assign({ perPiece: null, minPerTour: null }, cur.pay);
+            if ('perPiece' in v) pay.perPiece = M.parseMoney(v.perPiece);
+            if ('minPerTour' in v) pay.minPerTour = M.parseMoney(v.minPerTour);
+            cur.pay = pay;
+          } else cur[k] = v;
         });
         if (['google', 'apple', 'waze'].indexOf(cur.navApp) < 0) cur.navApp = 'google';
         if (['auto', 'light', 'dark'].indexOf(cur.theme) < 0) cur.theme = 'auto';
@@ -257,7 +464,12 @@
     function go(screen) {
       if (SCREENS.indexOf(screen) < 0) return;
       if (TOUR_SCREENS.indexOf(screen) >= 0 && !state.tour) screen = 'start';
+      if (screen === 'admin' && !state.caps.isAdmin) screen = 'start';
       commit([], function (s) { s.screen = screen; });
+    }
+    function setAdminTab(tab) {
+      if (ADMIN_TABS.indexOf(tab) < 0) return;
+      commit([], function (s) { s.adminTab = tab; });
     }
 
     // ---------- Einlesen ----------
@@ -507,17 +719,37 @@
     }
 
     // ---------- Packen ----------
+    function enterPhase(t, s, phase) {
+      t.phase = phase;
+      s.screen = phase;
+      if (phase === 'fahren') {
+        if (!t.startedAt) t.startedAt = Date.now();
+        if (t.mode === 'etappen' && t.etappeStart == null) t.etappeStart = firstOpenIndex(t);
+      }
+    }
     function setPhase(phase) {
       if (PHASES.indexOf(phase) < 0) return;
+      tourCommit(function (t, s) { enterPhase(t, s, phase); });
+    }
+    // erster Stopp der Etappe, in der gerade gefahren wird
+    function etappeFirstId(t) {
+      if (!t.stops.length) return null;
+      var fo = firstOpenIndex(t);
+      var base = t.etappeStart != null ? t.etappeStart : (fo != null ? fo : t.stops.length - 1);
+      base = Math.max(0, Math.min(t.stops.length - 1, base));
+      return t.stops[Math.floor(base / BLOCK) * BLOCK].id;
+    }
+    // „Tour starten“: Phase und Bildschirm fahren; die Navigation zum ersten Stopp bzw. der ersten Etappe läuft schon
+    function startDriving(now) {
       tourCommit(function (t, s) {
-        t.phase = phase;
-        s.screen = phase;
-        if (phase === 'fahren') {
-          if (!t.startedAt) t.startedAt = Date.now();
-          if (t.mode === 'etappen' && t.etappeStart == null) t.etappeStart = firstOpenIndex(t);
-        }
+        enterPhase(t, s, 'fahren');
+        now = now || Date.now();
+        if (t.mode === 'etappen') { t.etappeNav = etappeFirstId(t); return; }
+        var i = firstOpenIndex(t);
+        if (i != null && !t.stops[i].navAt) t.stops[i].navAt = now;
       });
     }
+
     function togglePacked(stopId, index) {
       tourCommit(function (t) {
         var s = findStop(t, stopId), it = s && s.items[index];
@@ -536,47 +768,89 @@
 
     // ---------- Fahren ----------
     function pushHistory(t, s, extra) {
-      t.history.push(Object.assign({ stopId: s.id, status: s.status, doneAt: s.doneAt, problem: s.problem, etappeStart: t.etappeStart }, extra || {}));
+      t.history.push(Object.assign({
+        stopId: s.id, status: s.status, doneAt: s.doneAt, problem: s.problem, etappeStart: t.etappeStart,
+        navAt: s.navAt == null ? null : s.navAt, report: s.report ? { id: s.report.id, sent: !!s.report.sent } : null
+      }, extra || {}));
       if (t.history.length > HISTORY_MAX) t.history.splice(0, t.history.length - HISTORY_MAX);
     }
-    function markDone(stopId, now) {
+    function markNav(stopId, now) {
+      tourCommit(function (t) {
+        var s = findStop(t, stopId);
+        if (s && isOpen(s)) s.navAt = now || Date.now();
+      });
+    }
+    function doMarkDone(stopId, now, nav) {
+      var withdraw = null;
       tourCommit(function (t) {
         var s = findStop(t, stopId);
         if (!s || s.status === 'done') return;
         var started = !t.startedAt;
-        pushHistory(t, s, { startedAtSet: started });
-        s.status = 'done'; s.doneAt = now || Date.now(); s.problem = '';
+        var extra = { startedAtSet: started };
+        if (s.report) withdraw = s.report.id;
+        pushHistory(t, s, extra);
+        s.status = 'done'; s.doneAt = now || Date.now(); s.problem = ''; s.report = null;
         if (started) t.startedAt = s.doneAt;
+        if (nav) {
+          var i = firstOpenIndex(t), nx = i == null ? null : t.stops[i];
+          if (nx && !nx.navAt) { nx.navAt = s.doneAt; t.history[t.history.length - 1].navStop = nx.id; }
+        }
       });
+      if (withdraw) withdrawReport(withdraw);
+    }
+    function markDone(stopId, now) { doMarkDone(stopId, now, false); }
+    // wie markDone, dazu läuft die Navigation zum dann nächsten Stopp
+    function markDoneNav(stopId, now) { doMarkDone(stopId, now, true); }
+    function markEtappeNav() {
+      tourCommit(function (t) { t.etappeNav = etappeFirstId(t); });
     }
     function markProblem(stopId, reason, now) {
+      var rid = null, withdraw = null;
       tourCommit(function (t) {
         var s = findStop(t, stopId);
         if (!s) return;
+        if (s.report) withdraw = s.report.id;
         pushHistory(t, s, {});
         s.status = 'problem'; s.doneAt = now || Date.now(); s.problem = M.str(reason);
+        rid = M.uid('m');
+        s.report = { id: rid, sent: false };
       });
+      if (withdraw) withdrawReport(withdraw);
+      if (!rid) return Promise.resolve({ sent: false });
+      return sendReport(state.tour.id, stopId, rid);
     }
     function reopen(stopId) {
+      var withdraw = null;
       tourCommit(function (t) {
         var s = findStop(t, stopId);
         if (!s || s.status === 'open') return;
+        if (s.report) withdraw = s.report.id;
         pushHistory(t, s, {});
-        s.status = 'open'; s.doneAt = null; s.problem = '';
+        s.status = 'open'; s.doneAt = null; s.problem = ''; s.navAt = null; s.report = null;
       });
+      if (withdraw) withdrawReport(withdraw);
     }
     function undo() {
-      var restored = null;
+      var restored = null, withdraw = null, resend = null, tourId = null;
       tourCommit(function (t) {
         var h = t.history.pop();
         if (!h) return;
         var s = findStop(t, h.stopId);
         if (!s) return;
+        var cur = s.report, hr = h.report;
+        if (cur && !(hr && hr.id === cur.id)) withdraw = cur.id;
         s.status = h.status; s.doneAt = h.doneAt; s.problem = h.problem;
+        s.navAt = h.navAt == null ? null : h.navAt;
+        // eine zurückgezogene Meldung wird wieder aufgenommen und einmal neu gesendet
+        s.report = hr ? { id: hr.id, sent: !!(cur && cur.id === hr.id && cur.sent) } : null;
+        if (s.report && s.status === 'problem' && !s.report.sent) { resend = s.report.id; tourId = t.id; }
+        if (h.navStop) { var nx = findStop(t, h.navStop); if (nx && nx.id !== s.id) nx.navAt = null; }
         t.etappeStart = h.etappeStart;
         if (h.startedAtSet) t.startedAt = null;
         restored = s.id;
       });
+      if (withdraw) withdrawReport(withdraw);
+      if (resend) sendReport(tourId, restored, resend);
       return restored;
     }
     function setMode(mode) {
@@ -589,18 +863,99 @@
     function startEtappe() { tourCommit(function (t) { t.etappeStart = firstOpenIndex(t); }); }
     function finishTour() {
       tourCommit(function (t, s) { t.phase = 'fertig'; t.finishedAt = Date.now(); s.screen = 'fertig'; });
+      retryReports();
+    }
+    function setKm(km) {
+      var v = km == null || km === '' ? null : M.parseMoney(km);
+      tourCommit(function (t) { t.kmDriven = v == null ? null : Math.round(v * 10) / 10; });
     }
     function discardTour() {
       var t = state.tour;
+      var snapState = state;
       commit(['import'], function (s) {
         if (t && !t.sample) {
           var p = progress(t);
           s.lastTour = { date: t.date, title: t.title, stops: p.total, done: p.done, problems: p.problems, startedAt: t.startedAt, finishedAt: t.finishedAt || Date.now() };
         }
+        if (t && !t.sample && t.startedAt) {
+          var p2 = progress(t), fin = t.finishedAt || Date.now();
+          var tt = Object.assign({}, t, { finishedAt: fin });
+          var er = earnings(snapState, tt);
+          var entry = {
+            id: M.uid('h'), date: t.date, title: t.title, stops: p2.total, done: p2.done, problems: p2.problems,
+            pieces: M.tourPieces(t), km: distance(t).km, minutes: duration(tt),
+            earned: er.known ? er.total : null, startedAt: t.startedAt, finishedAt: fin
+          };
+          s.history = [entry].concat(s.history || []).slice(0, LOGBOOK_MAX);
+        }
         s.tour = null; s.screen = 'start';
         resetImport(s);
       });
       if (t && t.sample) P.helps.dropSample();
+    }
+    function removeHistory(id) {
+      commit([], function (s) {
+        s.history = (s.history || []).filter(function (h) { return h.id !== id; });
+        var h0 = s.history[0];
+        s.lastTour = h0 ? { date: h0.date, title: h0.title, stops: h0.stops, done: h0.done, problems: h0.problems, startedAt: h0.startedAt, finishedAt: h0.finishedAt } : null;
+      });
+    }
+
+    // ---------- Meldungen ----------
+    function reportItem(t, st) {
+      return {
+        id: st.report.id, at: st.doneAt || Date.now(), date: t.date, tour: t.title, no: st.no, label: stopLabel(st), name: st.name,
+        helpKey: st.helpKey, reason: st.problem, by: M.str(state.settings.name), sample: !!t.sample
+      };
+    }
+    // ein Versuch; Ergebnis setzt report.sent. Wurde der Stopp inzwischen wieder geöffnet, wird die Meldung zurückgezogen.
+    async function sendReport(tourId, stopId, rid) {
+      var t = state.tour, st = t && t.id === tourId ? findStop(t, stopId) : null;
+      if (!st || !st.report || st.report.id !== rid || st.status !== 'problem') return { sent: false };
+      if (mem.inflight[rid]) return { sent: false };
+      mem.inflight[rid] = true;
+      var res;
+      try { res = await P.reports.add(reportItem(t, st)); } catch (e) { res = { ok: false }; }
+      delete mem.inflight[rid];
+      var t2 = state.tour, st2 = t2 && t2.id === tourId ? findStop(t2, stopId) : null;
+      if (!st2 || !st2.report || st2.report.id !== rid || st2.status !== 'problem') {
+        if (res.ok) P.reports.remove(rid).catch(function () { /* egal */ });
+        return { sent: false };
+      }
+      if (res.ok) tourCommit(function (tt) { var x = findStop(tt, stopId); if (x && x.report && x.report.id === rid) x.report.sent = true; });
+      return { sent: !!res.ok };
+    }
+    function withdrawReport(rid) {
+      if (mem.inflight[rid]) return Promise.resolve(); // sendReport zieht selbst zurück
+      return P.reports.remove(rid).catch(function () { /* egal */ });
+    }
+    // ein weiterer Versuch für alle nicht gesendeten Meldungen der Tour
+    async function retryReports() {
+      var out = { sent: 0, failed: 0 };
+      var t = state.tour;
+      if (!t || mem.retrying) return out;
+      mem.retrying = true;
+      try {
+        var todo = t.stops.filter(function (x) { return x.status === 'problem' && !(x.report && x.report.sent); });
+        for (var i = 0; i < todo.length; i++) {
+          var cur = state.tour && state.tour.id === t.id ? findStop(state.tour, todo[i].id) : null;
+          if (!cur || cur.status !== 'problem') continue;
+          if (!cur.report) {
+            tourCommit(function (tt) { var x = findStop(tt, cur.id); if (x && !x.report) x.report = { id: M.uid('m'), sent: false }; });
+          }
+          var r = await sendReport(t.id, todo[i].id, findStop(state.tour, todo[i].id).report.id);
+          if (r.sent) out.sent += 1; else out.failed += 1;
+        }
+      } finally { mem.retrying = false; }
+      return out;
+    }
+    function resolveReport(owner, id, done) {
+      if (!state.caps.isAdmin) return Promise.resolve(false);
+      return P.reports.setStatus(owner, id, !!done).then(function (r) { return !!r.ok; }, function () { return false; });
+    }
+    function removeReport(owner, id) {
+      if (!state.caps.isAdmin) return Promise.resolve(false);
+      return P.reports.removeAs(owner, id).then(function (r) { return !!r.ok; }, function () { return false; });
     }
 
     // ---------- Zugangshilfen ----------
@@ -620,10 +975,27 @@
       if ('code' in patch) next.code = String(patch.code == null ? '' : patch.code);
       if ('navPoint' in patch) next.navPoint = cleanNavPoint(patch.navPoint);
       if (Array.isArray(patch.photos)) next.photos = patch.photos;
+      ['address', 'plz', 'city'].forEach(function (f) { if (f in patch) next[f] = M.str(patch[f]).slice(0, 120); });
+      // der Name des Kunden kommt nur von einem Admin
+      if ('name' in patch && state.caps.isAdmin) next.name = M.str(patch.name).slice(0, 120);
       if ('label' in patch && patch.label) next.label = String(patch.label).slice(0, 120);
+      else if (('address' in patch || 'plz' in patch || 'city' in patch) && !patch.label) {
+        var lb = M.helpLabel(next.address, next.plz, next.city);
+        if (lb) next.label = lb.slice(0, 120);
+      }
       next.updatedAt = Date.now();
       next.by = state.settings.name || '';
       return P.helps.save(key, next);
+    }
+    // neuer Karteieintrag (Admin-Ansicht) -> { ok, key, existed }
+    function createHelp(p) {
+      p = p || {};
+      var address = M.str(p.address), plz = M.str(p.plz), city = M.str(p.city), name = M.str(p.name);
+      var key = M.helpKey(address, plz);
+      if (!address || !key) return { ok: false, key: '', existed: false, reason: 'empty' };
+      if (state.helps[key]) return { ok: true, key: key, existed: true };
+      saveHelp(key, { address: address, plz: plz, city: city, name: name, text: '', code: '' });
+      return { ok: true, key: key, existed: false };
     }
     async function addHelpPhoto(key, file, caption) {
       var cur = state.helps[key];
@@ -651,6 +1023,100 @@
       for (var i = 0; i < ps.length; i++) await P.photos.remove(ps[i]);
     }
 
+    // ---------- Produktkatalog (nur Admin) ----------
+    function forbidden() { return Promise.resolve({ ok: false, reason: 'forbidden' }); }
+    function productName(key) {
+      var found = '';
+      ((state.tour && state.tour.stops) || []).some(function (s) {
+        return (s.items || []).some(function (it) { if (M.productKey(it.name) === key) { found = it.name; return true; } return false; });
+      });
+      return found;
+    }
+    function writeProduct(key, entry) {
+      entry.updatedAt = Date.now();
+      entry.by = state.settings.name || '';
+      entry.thumb = entry.thumb || '';
+      return P.products.save(key, entry);
+    }
+    function firstThumb(photos) { return (photos[0] && photos[0].thumb) || ''; }
+    async function saveProduct(key, patch) {
+      if (!state.caps.isAdmin) return forbidden();
+      patch = patch || {};
+      var cur = state.products[key] || null;
+      var name = 'name' in patch ? M.str(patch.name) : (cur ? cur.name : productName(key));
+      key = key || M.productKey(name);
+      if (!key || !name) return { ok: false, reason: 'empty' };
+      cur = state.products[key] || null;
+      var next = Object.assign({ photos: [], thumb: '', text: '' }, cur);
+      next.name = name.slice(0, 120);
+      if ('text' in patch) next.text = String(patch.text == null ? '' : patch.text).slice(0, 2000);
+      await writeProduct(key, next);
+      return { ok: true };
+    }
+    // file: Foto (lange Kante höchstens 1000 px); name nur nötig, wenn es den Eintrag noch nicht gibt und der Artikel nicht in der Tour steht
+    async function addProductPhoto(key, file, name) {
+      if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
+      if (!key) return { ok: false, reason: 'empty' };
+      var cur = state.products[key];
+      if (cur && cur.photos.length >= PRODUCT_PHOTOS_MAX) return { ok: false, reason: 'max' };
+      var r = await P.photos.add(file, '', { maxSide: P.PRODUCT_PHOTO_MAX_SIDE || 1000 });
+      if (!r.ok) return { ok: false, reason: r.reason || 'unreadable' };
+      var thumb = '';
+      try { thumb = (await P.photos.thumb(file)) || ''; } catch (e) { thumb = ''; }
+      var again = state.products[key];
+      if (again && again.photos.length >= PRODUCT_PHOTOS_MAX) { P.photos.remove(r.photo); return { ok: false, reason: 'max' }; }
+      var next = Object.assign({ name: M.str(name) || productName(key) || key, text: '', thumb: '', photos: [] }, again);
+      var photo = Object.assign({}, r.photo); if (thumb) photo.thumb = thumb;
+      next.photos = next.photos.concat([photo]);
+      next.thumb = firstThumb(next.photos) || next.thumb;
+      await writeProduct(key, next);
+      return { ok: true };
+    }
+    async function removeProductPhoto(key, photoId) {
+      if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
+      var cur = state.products[key];
+      if (!cur) return { ok: false, reason: 'missing' };
+      var photo = cur.photos.filter(function (p) { return p.id === photoId; })[0];
+      if (!photo) return { ok: false, reason: 'missing' };
+      var next = Object.assign({}, cur);
+      next.photos = cur.photos.filter(function (p) { return p.id !== photoId; });
+      next.thumb = firstThumb(next.photos);
+      await writeProduct(key, next);
+      await P.photos.remove(photo);
+      return { ok: true };
+    }
+    async function removeProduct(key) {
+      if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
+      var cur = state.products[key];
+      if (!cur) return { ok: false, reason: 'missing' };
+      var ps = cur.photos.slice();
+      await P.products.remove(key);
+      for (var i = 0; i < ps.length; i++) await P.photos.remove(ps[i]);
+      return { ok: true };
+    }
+
+    // ---------- Zentrale Vorgaben (nur Admin) ----------
+    // patch: { start:{label,address}, pay:{perPiece,minPerTour}, contact:{whatsapp} } -> Promise<boolean> (true = in der Datenbank)
+    async function saveCentral(patch) {
+      if (!state.caps.isAdmin) return false;
+      patch = patch || {};
+      var cur = state.central || { start: { label: '', address: '' }, pay: { perPiece: null, minPerTour: null }, contact: { whatsapp: '' } };
+      var next = {
+        start: Object.assign({}, cur.start), pay: Object.assign({}, cur.pay), contact: Object.assign({}, cur.contact),
+        updatedAt: Date.now(), by: state.settings.name || ''
+      };
+      if (patch.start && typeof patch.start === 'object') {
+        if ('label' in patch.start) next.start.label = M.str(patch.start.label);
+        if ('address' in patch.start) next.start.address = M.str(patch.start.address);
+      }
+      if (patch.pay && typeof patch.pay === 'object') {
+        if ('perPiece' in patch.pay) next.pay.perPiece = M.parseMoney(patch.pay.perPiece);
+        if ('minPerTour' in patch.pay) next.pay.minPerTour = M.parseMoney(patch.pay.minPerTour);
+      }
+      if (patch.contact && typeof patch.contact === 'object' && 'whatsapp' in patch.contact) next.contact.whatsapp = M.str(patch.contact.whatsapp);
+      return P.central.save(next);
+    }
+
     function speak(text) { return P.speak(text); }
     function stopSpeaking() { return P.stopSpeaking(); }
 
@@ -659,7 +1125,7 @@
       mem.token += 1;
       commit(['import'], function (s) { resetImport(s); });
       try { storage.del && storage.del(LS_KEY); } catch (e) { /* egal */ }
-      P.helps.clearLocal();
+      P.helps.clearLocal(); P.products.clearLocal(); P.central.clearLocal();
       try { if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase('fruehtour'); } catch (e) { /* egal */ }
       if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
       var fresh = M.defaultState();
@@ -678,14 +1144,30 @@
       setPhase: setPhase, togglePacked: togglePacked, packAll: packAll, toggleLoad: toggleLoad,
       markDone: markDone, markProblem: markProblem, reopen: reopen, undo: undo, setMode: setMode,
       startEtappe: startEtappe, finishTour: finishTour, discardTour: discardTour,
-      saveHelp: saveHelp, addHelpPhoto: addHelpPhoto, removeHelpPhoto: removeHelpPhoto, removeHelp: removeHelp,
+      markNav: markNav, startDriving: startDriving, markDoneNav: markDoneNav, markEtappeNav: markEtappeNav,
+      retryReports: retryReports, resolveReport: resolveReport, removeReport: removeReport,
+      setKm: setKm, removeHistory: removeHistory, setAdminTab: setAdminTab,
+      saveHelp: saveHelp, createHelp: createHelp, addHelpPhoto: addHelpPhoto, removeHelpPhoto: removeHelpPhoto, removeHelp: removeHelp,
+      saveProduct: saveProduct, addProductPhoto: addProductPhoto, removeProductPhoto: removeProductPhoto, removeProduct: removeProduct,
+      saveCentral: saveCentral,
       speak: speak, stopSpeaking: stopSpeaking, resetAll: resetAll
     };
 
     // ---------- Plattform anbinden ----------
     if (opts.platform !== false) {
-      P.onCaps(function (c) { commit([], function (s) { s.caps = Object.assign({}, M.defaultCaps(), c); }, true); });
+      P.onCaps(function (c) {
+        commit([], function (s) { s.caps = Object.assign({}, M.defaultCaps(), c); }, true);
+        // Admin-Bereich: nur für Admins; nach dem Neuladen dorthin zurück, sobald bestätigt
+        if (state.screen === 'admin' && !state.caps.isAdmin) go('start');
+        else if (mem.wantAdmin && state.caps.isAdmin) { mem.wantAdmin = false; if (state.screen === 'start') go('admin'); }
+        else if (mem.wantAdmin && c.ready) mem.wantAdmin = false;
+        // einmal automatisch: nicht gesendete Meldungen nachreichen
+        if (c.ready && !mem.retriedOnReady) { mem.retriedOnReady = true; retryReports(); }
+      });
       P.helps.onChange(function (map) { commit([], function (s) { s.helps = map; }, true); });
+      P.products.onChange(function (map) { commit([], function (s) { s.products = map; }, true); });
+      P.central.onChange(function (c) { commit([], function (s) { s.central = c; }, true); });
+      P.reports.watch(function (r) { commit([], function (s) { s.reports = r.list; s.reportsState = r.state; }, true); });
       Promise.resolve().then(function () { return P.probe(); }).catch(function () { /* egal */ });
     }
     if (opts.listeners !== false && typeof document !== 'undefined' && document.addEventListener) {

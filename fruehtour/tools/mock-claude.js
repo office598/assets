@@ -3,8 +3,14 @@
  * nie von index.html geladen. Alle Daten sind erfunden.
  *
  * Browser: Skript einbinden -> globalThis.claude ist gesetzt. Vorher optional:
- *   globalThis.__mockClaudeConfig = { off:['db','tts'], failNext:'rate_limited', delay:8 }
- * Test-Hebel danach: globalThis.__mockClaude = { calls, spoken, db, reset(), config }
+ *   globalThis.__mockClaudeConfig = { off:['db','tts'], failNext:'rate_limited', delay:8,
+ *     level:'owner'|'admin'|'interact'|'view', seed:{ 'produkte/kornspitz':{...}, 'config/app':{...}, 'meldungen/u_test':{...} },
+ *     userId:'u_mock', can:true|false|null (überschreibt can('data.write')) }
+ * Stufen: owner (Besitzer), admin (Bearbeiter), interact (Mitwirkende), view (von außen / nur lesen).
+ * Regeln wie in PLAN 8.1: hilfen schreiben ab interact; produkte und config nur ab admin;
+ * meldungen lesen/schreiben ab admin, das eigene Dokument meldungen/<userId> ab interact.
+ * Abgelehntes Schreiben: { code:'invalid_argument' }; nicht lesbare Dokumente erscheinen als nicht vorhanden.
+ * Test-Hebel danach: globalThis.__mockClaude = { calls, spoken, db, rejected, writes, reset(), config, snapshots }
  * Node: const m = require('./mock-claude.js') -> { DATA, pageAnswer(n), install(config) }
  */
 (function () {
@@ -59,18 +65,53 @@
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function hex32() { var s = ''; while (s.length < 32) s += Math.floor(Math.random() * 16).toString(16); return s; }
 
+  var RANK = { view: 1, interact: 2, admin: 3, owner: 4 };
+  function deepMerge(base, patch) {
+    var out = Object.assign({}, base);
+    Object.keys(patch).forEach(function (k) {
+      var v = patch[k];
+      if (v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) out[k] = deepMerge(out[k], v);
+      else out[k] = v;
+    });
+    return out;
+  }
+
   function makeDb(state) {
+    var config = state.config;
     var docs = new Map();
     var listeners = [];
     function colOf(p) { return p.split('/').slice(0, -1).join('/'); }
     function idOf(p) { return p.split('/').pop(); }
+    function level() { return RANK[config.level] ? config.level : 'owner'; }
+    function me() { return config.userId == null ? 'u_mock' : config.userId; }
+    // Regeln aus PLAN 8.1: { read, write } als Mindeststufe
+    function rule(path) {
+      var seg = path.split('/');
+      var top = seg[0];
+      if (top === 'produkte' || top === 'config') return { read: 1, write: 3 };
+      if (top === 'meldungen') {
+        if (seg[1] && seg[1] === me()) return { read: 2, write: 2 };
+        return { read: 3, write: 3 };
+      }
+      return { read: 1, write: 2 };
+    }
+    // wie auf der echten Plattform: Admins (Besitzer, Bearbeiter) lesen und schreiben alle Meldungen,
+    // Mitwirkende nur das eigene Dokument (Regel meldungen/{self})
+    function mayRead(path) { return RANK[level()] >= rule(path).read; }
+    function mayWrite(path) { return RANK[level()] >= rule(path).write; }
+    function reject(kind, path) {
+      state.rejected.push({ kind: kind, path: path });
+      return { code: 'invalid_argument', message: 'abgelehnt: ' + path };
+    }
+    function accepted(kind, path) { state.writes.push({ kind: kind, path: path }); }
+    function dataOf(path) { return mayRead(path) ? docs.get(path) : undefined; }
     function snapDoc(path) {
-      var data = docs.get(path);
+      var data = dataOf(path);
       var frozen = data ? Object.freeze(clone(data)) : undefined;
       return { id: idOf(path), exists: !!data, data: function () { return frozen; }, metadata: { fromCache: false, hasPendingWrites: false } };
     }
     function colSnap(col, last) {
-      var paths = Array.from(docs.keys()).filter(function (p) { return colOf(p) === col; }).sort();
+      var paths = Array.from(docs.keys()).filter(function (p) { return colOf(p) === col && mayRead(p); }).sort();
       var ds = paths.map(snapDoc);
       var changes = [];
       var seen = {};
@@ -97,20 +138,32 @@
         }, 0);
       });
     }
+    function count(path) { state.snapshots[path] = (state.snapshots[path] || 0) + 1; state.snapshotCount += 1; }
     function docRef(path) {
       return {
         id: idOf(path), path: path,
         get: function () { return Promise.resolve(snapDoc(path)); },
-        set: function (data) { return wait(2).then(function () { docs.set(path, clone(data)); notify(path); }); },
-        update: function (data) {
+        set: function (data) {
           return wait(2).then(function () {
-            if (!docs.has(path)) throw { code: 'invalid_argument', message: 'fehlt' };
-            docs.set(path, Object.assign({}, docs.get(path), clone(data))); notify(path);
+            if (!mayWrite(path)) throw reject('set', path);
+            docs.set(path, clone(data)); accepted('set', path); notify(path);
           });
         },
-        delete: function () { return wait(2).then(function () { docs.delete(path); notify(path); }); },
+        update: function (data) {
+          return wait(2).then(function () {
+            if (!mayWrite(path) || !docs.has(path)) throw reject('update', path);
+            docs.set(path, deepMerge(docs.get(path), clone(data))); accepted('update', path); notify(path);
+          });
+        },
+        delete: function () {
+          return wait(2).then(function () {
+            if (!mayWrite(path)) throw reject('delete', path);
+            docs.delete(path); accepted('delete', path); notify(path);
+          });
+        },
         acquire: function (o) { return Promise.resolve({ acquired: true, holder: o.holder }); },
         onSnapshot: function (next) {
+          count(path);
           var l = { type: 'doc', path: path, next: next };
           listeners.push(l); setTimeout(function () { if (!l.dead) next(snapDoc(path)); }, 0);
           return function () { l.dead = true; };
@@ -126,7 +179,7 @@
         get: function () { return Promise.resolve(colSnap(col, null).snap); },
         where: function () { return ref; }, orderBy: function () { return ref; }, limit: function () { return ref; },
         onSnapshot: function (next, err) {
-          state.snapshotCount = (state.snapshotCount || 0) + 1;
+          count(col);
           var l = { type: 'col', col: col, next: next, last: null };
           listeners.push(l);
           setTimeout(function () { if (l.dead) return; var r = colSnap(col, null); l.last = r.map; next(r.snap); }, 0);
@@ -135,6 +188,8 @@
       };
       return ref;
     }
+    // Vorbefüllen, ohne Regeln
+    Object.keys(config.seed || {}).forEach(function (p) { docs.set(p, clone(config.seed[p])); });
     return { doc: docRef, collection: colRef, _docs: docs };
   }
 
@@ -142,7 +197,7 @@
   function install(config) {
     config = config || globalThis.__mockClaudeConfig || {};
     var delay = config.delay == null ? 6 : config.delay;
-    var state = { calls: [], spoken: [], uploads: [], imageCalls: 0, config: config, snapshotCount: 0 };
+    var state = { calls: [], spoken: [], uploads: [], imageCalls: 0, config: config, snapshotCount: 0, snapshots: {}, rejected: [], writes: [] };
 
     function off(name) { return (config.off || []).indexOf(name) >= 0; }
 
@@ -215,12 +270,21 @@
       stop: function () { return Promise.resolve(); }, pause: function () { return Promise.resolve(); }, resume: function () { return Promise.resolve(); },
       active: function () { return false; }
     };
+    function lvl() { return RANK[config.level] ? config.level : 'owner'; }
+    function myId() { return config.userId == null ? 'u_mock' : config.userId; }
+    function isOwnerNow() { return lvl() === 'owner'; }
+    function canEditNow() { return RANK[lvl()] >= RANK.admin; }
+    function canNow(name) {
+      if (name !== 'data.write') return null;
+      if (config.can !== undefined) return config.can;
+      return lvl() === 'view' ? null : true; // von außen: die Plattform sagt nichts
+    }
     var userNs = {
-      isOwner: function () { return Promise.resolve(true); }, canEdit: function () { return Promise.resolve(true); },
-      can: function () { return Promise.resolve(true); }, id: function () { return Promise.resolve('u_mock'); },
-      me: function () { return Promise.resolve({ id: 'u_mock', name: '', avatarUrl: '', color: '#888', email: null, isOwner: true, canEdit: true }); },
+      isOwner: function () { return Promise.resolve(isOwnerNow()); }, canEdit: function () { return Promise.resolve(canEditNow()); },
+      can: function (n) { return Promise.resolve(canNow(n)); }, id: function () { return Promise.resolve(myId()); },
+      me: function () { return Promise.resolve({ id: myId(), name: '', avatarUrl: '', color: '#888', email: null, isOwner: isOwnerNow(), canEdit: canEditNow() }); },
       name: function () { return Promise.resolve(''); }, email: function () { return Promise.resolve(null); },
-      profiles: function (ids) { var o = {}; [].concat(ids).forEach(function (i) { o[i] = { id: i, name: '', avatarUrl: '', color: '#888', email: null, isMe: i === 'u_mock', guest: false, roles: null }; }); return Promise.resolve(o); },
+      profiles: function (ids) { var o = {}; [].concat(ids).forEach(function (i) { o[i] = { id: i, name: '', avatarUrl: '', color: '#888', email: null, isMe: i === myId(), guest: false, roles: null }; }); return Promise.resolve(o); },
       search: function () { return Promise.resolve([]); }
     };
     var namespaces = { sample: sample, db: db, assets: assetsNs, tts: ttsNs, user: userNs };
@@ -233,7 +297,10 @@
         });
       }
     };
-    state.reset = function () { state.calls.length = 0; state.spoken.length = 0; state.uploads.length = 0; state.imageCalls = 0; };
+    state.reset = function () {
+      state.calls.length = 0; state.spoken.length = 0; state.uploads.length = 0; state.imageCalls = 0;
+      state.rejected.length = 0; state.writes.length = 0;
+    };
     state.db = db;
     globalThis.__mockClaude = state;
     if (!config.noGlobal) globalThis.claude = api;

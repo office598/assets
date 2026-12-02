@@ -322,6 +322,239 @@ await t('Beispiel-Tour: Hilfen, Abschluss ohne Spuren', () => {
   eq(st.getState().lastTour, null);
 });
 
+// =====================================================================
+console.log('\nRunde 2: Navigation ab Stopp 1');
+const idsOf = (st) => st.getState().tour.stops.map((s) => s.id);
+await t('navAt: Start, markDoneNav, Problem, reopen, undo', async () => {
+  const st = storeWith(tourWith(4)), a = st.actions, id = idsOf(st);
+  const stop = (i) => st.getState().tour.stops[i];
+  a.startDriving(1000);
+  eq([st.getState().screen, st.getState().tour.phase], ['fahren', 'fahren']);
+  eq(stop(0).navAt, 1000); eq(stop(1).navAt, null); ok(st.getState().tour.startedAt > 0);
+  a.markDoneNav(id[0], 2000);
+  eq([stop(0).status, stop(1).navAt], ['done', 2000]);
+  const p = a.markProblem(id[1], 'Hund', 3000);
+  eq([stop(1).status, stop(1).report.sent], ['problem', false]);
+  eq(S.currentStop(st.getState().tour).no, 3);
+  eq(S.currentStop(st.getState().tour).navAt, null, 'nach einem Problem: wieder „Navigation starten“');
+  await p;
+  a.markNav(id[2], 4000); eq(stop(2).navAt, 4000);
+  a.markNav(id[0], 5000); eq(stop(0).navAt, 1000, 'erledigte Stopps bekommen kein navAt');
+  a.reopen(id[1]);
+  eq([stop(1).status, stop(1).navAt, stop(1).report], ['open', null, null]);
+  a.undo();
+  eq([stop(1).status, stop(1).navAt, stop(1).report.sent], ['problem', 2000, false], 'undo stellt navAt und report wieder her');
+  a.undo();
+  eq([stop(1).status, stop(1).navAt, stop(1).report], ['open', 2000, null]);
+  a.undo();
+  eq([stop(0).status, stop(0).navAt, stop(1).navAt], ['open', 1000, null], 'undo von markDoneNav nimmt auch das navAt des nächsten zurück');
+  // markDoneNav am letzten Stopp
+  const st2 = storeWith(tourWith(1)); st2.actions.startDriving();
+  st2.actions.markDoneNav(idsOf(st2)[0]);
+  eq(st2.getState().tour.stops[0].status, 'done');
+});
+await t('startUrl einzeln und Etappe', () => {
+  const st = storeWith(tourWith(12));
+  const s = () => st.getState();
+  const u = S.startUrl(s());
+  eq(u, S.navUrl(s(), s().tour.stops[0]));
+  ok(u.indexOf('destination=Testweg%201%2C') > 0, u);
+  st.actions.markDone(idsOf(st)[0]);
+  ok(S.startUrl(s()).indexOf('Testweg%202%2C') > 0, 'erster offener Stopp');
+  st.actions.setMode('etappen');
+  const e = S.startUrl(s());
+  ok(e.indexOf('waypoints=') > 0 && e === S.etappe(s()).url, e);
+  eq(S.startUrl({ tour: null, settings: M.defaultSettings(), helps: {} }), '');
+  const noAddr = storeWith(M.newTour({ stops: [{ no: 1, name: 'x' }] }));
+  eq(S.startUrl(noAddr.getState()), '', 'ohne Ziel kein Link');
+});
+await t('etappe(): opened und nextUrl', () => {
+  const st = storeWith(tourWith(13)), a = st.actions, s = () => st.getState();
+  a.setMode('etappen');
+  let e = S.etappe(s());
+  eq([e.opened, e.nextUrl], [false, '']);
+  a.startDriving();
+  e = S.etappe(s()); eq([e.opened, e.nextUrl], [true, '']);
+  idsOf(st).slice(0, 9).forEach((id) => a.markDone(id));
+  eq(S.etappe(s()).nextUrl, '', 'Etappe noch nicht zu Ende');
+  a.markDone(idsOf(st)[9]);
+  e = S.etappe(s());
+  eq([e.finished, e.opened], [true, true]);
+  ok(e.nextUrl.indexOf('destination=Testweg%2013%2C') > 0 && e.nextUrl.indexOf('waypoints=') > 0, e.nextUrl);
+  a.startEtappe(); a.markEtappeNav();
+  e = S.etappe(s());
+  eq([e.index, e.opened, e.nextUrl], [1, true, '']);
+  a.startEtappe();
+  eq(S.etappe(s()).opened, true, 'gleiche Etappe bleibt geöffnet');
+  idsOf(st).slice(10).forEach((id) => a.markDone(id));
+  eq(S.etappe(s()).nextUrl, '', 'keine weitere Etappe');
+});
+
+console.log('Kilometer, Verdienst, Fahrtenbuch');
+await t('Beträge: parseMoney, fmtMoney, fmtKm', () => {
+  eq([M.parseMoney('0,5'), M.parseMoney('0.50'), M.parseMoney(' 40 € '), M.parseMoney('1.234,50'), M.parseMoney(''), M.parseMoney('abc'), M.parseMoney(-3)], [0.5, 0.5, 40, 1234.5, null, null, null]);
+  eq([M.fmtMoney(12.5), M.fmtMoney(0), M.fmtMoney(1234.5), M.fmtMoney(null)], ['12,50 €', '0,00 €', '1.234,50 €', '']);
+  eq([M.fmtKm(74), M.fmtKm(74.5), M.fmtKm(null)], ['74 km', '74,5 km', '']);
+});
+await t('earnings: unter/über dem Mindestbetrag und ohne Satz', () => {
+  const st = storeWith(tourWith(10)); // 20 Stück
+  const s = () => st.getState();
+  eq(S.earnings(s()).known, false);
+  eq(S.earnings(s()).pieces, 20);
+  st.actions.setSettings({ pay: { perPiece: '0,50', minPerTour: '40' } });
+  eq(s().settings.pay, { perPiece: 0.5, minPerTour: 40 });
+  eq(S.earnings(s()), { pieces: 20, perPiece: 0.5, raw: 10, min: 40, total: 40, minApplied: true, known: true });
+  const big = storeWith(tourWith(100)); big.actions.setSettings({ pay: { perPiece: 0.5, minPerTour: 40 } });
+  eq(S.earnings(big.getState()), { pieces: 200, perPiece: 0.5, raw: 100, min: 40, total: 100, minApplied: false, known: true });
+  big.actions.setSettings({ pay: { perPiece: 0.33 } });
+  eq(S.earnings(big.getState()).raw, 66, 'auf Cent gerundet');
+  eq(S.earnings(big.getState(), tourWith(1)).pieces, 2, 'andere Tour');
+  big.actions.setSettings({ pay: { perPiece: '' } });
+  eq(S.earnings(big.getState()).known, false);
+});
+await t('eff: eigene Einstellung vor zentraler Vorgabe', () => {
+  mem.clear();
+  const st = fresh();
+  const central = { start: { label: 'Zentrale Backstube', address: 'Zentralweg 1, 5301 Eugendorf' }, pay: { perPiece: 0.4, minPerTour: 30 }, contact: { whatsapp: '+43 660 000000' } };
+  st.setState({ central });
+  const s = () => st.getState();
+  eq(S.eff(s()), { start: central.start, perPiece: 0.4, minPerTour: 30, whatsapp: '+43 660 000000' });
+  ok(S.navUrlTo(s(), 'start').indexOf('Zentralweg') > 0, 'zentrale Startadresse');
+  st.actions.setSettings({ start: { label: 'Meine', address: 'Eigenweg 2' }, pay: { perPiece: 0.55 } });
+  eq(S.eff(s()), { start: { label: 'Meine', address: 'Eigenweg 2' }, perPiece: 0.55, minPerTour: 30, whatsapp: '+43 660 000000' });
+  ok(S.navUrlTo(s(), 'start').indexOf('Eigenweg') > 0);
+  eq(S.eff({ settings: M.defaultSettings(), central: null }), { start: { label: '', address: '' }, perPiece: null, minPerTour: null, whatsapp: '' });
+  eq(S.navUrlTo({ settings: M.defaultSettings(), central: null }, 'start'), '');
+});
+await t('distance und duration', () => {
+  const tr = tourWith(2); tr.km = 63;
+  eq(S.distance(tr), { km: 63, source: 'liste' });
+  tr.kmDriven = 70.5; eq(S.distance(tr), { km: 70.5, source: 'eingabe' });
+  eq(S.distance(M.newTour({})), { km: null, source: null });
+  eq(S.duration(tr), null);
+  tr.startedAt = 1000; tr.finishedAt = 1000 + 95 * 60000; eq(S.duration(tr), 95);
+  tr.finishedAt = null; tr.stops[0].doneAt = 1000 + 30 * 60000; eq(S.duration(tr), 30);
+  const st = storeWith(tourWith(2)); st.actions.setKm('74,5'); eq(st.getState().tour.kmDriven, 74.5);
+  st.actions.setKm(null); eq(st.getState().tour.kmDriven, null);
+});
+await t('history: Abschluss, Beispiel nicht, monthStats, removeHistory', () => {
+  mem.clear();
+  const st = fresh(), a = st.actions, s = () => st.getState();
+  a.setSettings({ pay: { perPiece: 0.5, minPerTour: 40 } });
+  a.newEmptyTour();
+  const id1 = a.addStop(null), id2 = a.addStop(id1);
+  a.updateStop(id1, { address: 'Probeweg 2', plz: '5201', city: 'Seekirchen', name: 'Muster, Ida' });
+  a.setItem(id1, 0, {}); const i1 = a.addItem(id1); a.setItem(id1, i1, { name: 'Semmel', qty: 90 });
+  a.setPhase('fahren'); a.markDone(id1); a.markProblem(id2, 'zu'); a.setKm('71'); a.finishTour();
+  const t = s().tour; t.startedAt = t.finishedAt - 50 * 60000; st.setState({ tour: t });
+  a.discardTour(); st.flush();
+  eq(s().history.length, 1);
+  const h = s().history[0];
+  eq([h.stops, h.done, h.problems, h.pieces, h.km, h.minutes, h.earned], [2, 1, 1, 90, 71, 50, 45]);
+  ok(h.id && h.date && h.finishedAt);
+  eq(s().lastTour.stops, 2);
+  const raw = mem.get('fruehtour-v1');
+  ok(raw.indexOf('Probeweg') < 0 && raw.indexOf('Muster') < 0, 'keine Kundendaten im Fahrtenbuch');
+  eq(fresh().getState().history.length, 1, 'bleibt nach dem Neuladen');
+  // Beispiel-Tour und nie gestartete Tour: kein Eintrag
+  a.loadSampleTour(); a.setPhase('fahren'); a.discardTour(); eq(s().history.length, 1);
+  a.newEmptyTour(); a.discardTour(); eq(s().history.length, 1);
+  // Monate
+  st.setState({ history: [
+    { id: 'a', date: '2026-12-04', title: 'x', stops: 11, done: 10, problems: 1, pieces: 100, km: 60, minutes: 80, earned: 50, startedAt: 1, finishedAt: 2 },
+    { id: 'b', date: '2026-12-05', title: 'y', stops: 5, done: 5, problems: 0, pieces: 20, km: 10.5, minutes: 30, earned: 40, startedAt: 1, finishedAt: 2 },
+    { id: 'c', date: '2026-11-30', title: 'z', stops: 3, done: 3, problems: 0, pieces: 9, km: null, minutes: null, earned: null, startedAt: 1, finishedAt: 2 }] });
+  eq(S.months(s()), ['2026-12', '2026-11']);
+  eq(S.monthStats(s(), '2026-12'), { tours: 2, stops: 16, pieces: 120, km: 70.5, minutes: 110, earned: 90 });
+  eq(S.monthStats(s(), '2026-11'), { tours: 1, stops: 3, pieces: 9, km: 0, minutes: 0, earned: 0 });
+  eq(S.monthStats(s(), '2026-10').tours, 0);
+  a.removeHistory('a'); eq(s().history.map((x) => x.id), ['b', 'c']);
+  eq(s().lastTour.title, 'y');
+});
+await t('Laden eines alten Speicherstands', () => {
+  mem.clear();
+  const old = {
+    v: 1, screen: 'fahren', savedAt: 1,
+    settings: { name: 'Alt', start: { label: 'B', address: 'Altweg 1' }, home: { address: '' }, navApp: 'waze', speak: true, theme: 'dark', deadline: { weekday: '06:00', weekend: '08:00' }, setupDone: true },
+    lastTour: { date: '2026-11-20', title: 'Alte Tour', stops: 12, done: 11, problems: 1, startedAt: 1000000, finishedAt: 1000000 + 70 * 60000 },
+    tour: { id: 't1', title: 'Alt', date: '2026-11-21', depot: '', km: 50, partner: '', sample: false, totals: [], phase: 'fahren', mode: 'einzeln', etappeStart: null, load: {}, startedAt: 5, finishedAt: null, suggestion: null, readTier: 'default', history: [],
+      stops: [{ id: 's1', no: 1, address: 'Altweg 3', plz: '5201', city: 'Ort', name: 'A, B', note: '', isNew: false, items: [{ name: 'Semmel', qty: 2, packed: false }], unsure: '', cut: false, status: 'problem', doneAt: 7, problem: 'zu', helpKey: 'altweg35201' },
+        { id: 's2', no: 2, address: 'Altweg 5', plz: '5201', city: 'Ort', name: 'C, D', note: '', isNew: false, items: [], unsure: '', cut: false, status: 'open', doneAt: null, problem: '', helpKey: 'altweg55201' }] }
+  };
+  mem.set('fruehtour-v1', JSON.stringify(old));
+  const s = fresh().getState();
+  eq(s.settings.pay, { perPiece: null, minPerTour: null }); eq(s.settings.navApp, 'waze');
+  eq([s.tour.kmDriven, s.tour.etappeNav], [null, null]);
+  eq(s.tour.stops.map((x) => [x.navAt, x.report]), [[null, null], [null, null]]);
+  eq(s.history.length, 1); eq([s.history[0].title, s.history[0].minutes, s.history[0].km, s.history[0].earned], ['Alte Tour', 70, null, null]);
+  eq([s.products, s.central, s.reports, s.reportsState, s.adminTab], [{}, null, [], 'aus', 'meldungen']);
+  eq(s.caps.isAdmin, false); eq(s.screen, 'fahren');
+  eq(S.unsentReports(s.tour).map((x) => x.id), ['s1'], 'alter Problem-Stopp ohne Meldung gilt als nicht gesendet');
+  eq(S.openReports(s), 0);
+  const st = fresh(); st.actions.retryReports(); // ohne db: kein Absturz
+});
+await t('Bildschirme: admin nur für Admins, neue Bildschirme', () => {
+  mem.clear();
+  const st = fresh(), a = st.actions, s = () => st.getState();
+  a.go('produkte'); eq(s().screen, 'produkte');
+  a.go('fahrtenbuch'); eq(s().screen, 'fahrtenbuch');
+  a.go('admin'); eq(s().screen, 'start', 'kein Admin');
+  st.setState({ caps: Object.assign(M.defaultCaps(), { isAdmin: true }) });
+  a.go('admin'); eq(s().screen, 'admin');
+  a.setAdminTab('kartei'); a.setAdminTab('quatsch'); eq(s().adminTab, 'kartei');
+  st.flush();
+  const again = fresh().getState();
+  eq([again.screen, again.adminTab], ['start', 'kartei'], 'Admin-Bildschirm wird nicht ungeprüft wiederhergestellt');
+});
+await t('productInfo, productList, kartei, tourAddresses, problemShare, createHelp', () => {
+  mem.clear();
+  const st = fresh({ platform: true }), a = st.actions, s = () => st.getState();
+  const tr = tourWith(3); tr.stops[1].items.push({ name: 'Kornspitz', qty: 4, packed: false });
+  st.setState({ tour: tr, products: { kornspitz: { name: 'Kornspitz', text: 'Mit Körnern', thumb: 'data:image/jpeg;base64,AA', photos: [{ id: 'f1', url: '/_blob/f1', caption: '', kind: 'asset' }], updatedAt: 1, by: '' }, brezn: { name: 'Brezn', text: '', thumb: '', photos: [], updatedAt: 1, by: '' } } });
+  eq(S.productInfo(s(), 'Korn-Spitz').has, true);
+  eq(S.productInfo(s(), 'Korn-Spitz').key, 'kornspitz');
+  eq(S.productInfo(s(), 'Unbekannt'), { key: 'unbekannt', name: 'Unbekannt', text: '', thumb: '', photos: [], has: false });
+  eq(S.productInfo(s(), 'Brezn').has, false);
+  const pl = S.productList(s());
+  eq(pl.map((p) => p.name), ['Brezn', 'Kornspitz', 'Semmel']);
+  eq(pl.map((p) => [p.inTour, p.qty]), [[false, 0], [true, 4], [true, 6]]);
+  eq(pl[1].has, true);
+  // Kartei
+  st.setState({ caps: Object.assign(M.defaultCaps(), { isAdmin: true }) });
+  const r = a.createHelp({ address: 'Probeweg 2', plz: '5201', city: 'Seekirchen', name: 'Muster, Ida' });
+  eq([r.ok, r.key, r.existed], [true, 'probeweg25201', false]);
+  eq(s().helps.probeweg25201.label, 'Probeweg 2, 5201 Seekirchen');
+  eq([s().helps.probeweg25201.name, s().helps.probeweg25201.city], ['Muster, Ida', 'Seekirchen']);
+  eq(a.createHelp({ address: 'Probe-Weg 2', plz: '5201' }).existed, true);
+  eq(a.createHelp({ address: '', plz: '5201' }).ok, false);
+  a.saveHelp('testweg25201', { text: 'Tür hinten', code: '1234' });
+  eq(S.kartei(s(), '').map((k) => k.key), ['probeweg25201', 'testweg25201']);
+  eq(S.kartei(s(), 'hinten').map((k) => [k.key, k.inTour, k.stopNo]), [['testweg25201', true, 2]]);
+  eq(S.kartei(s(), 'ida').length, 1); eq(S.kartei(s(), 'Seekirchen')[0].key, 'probeweg25201');
+  eq(S.kartei(s(), 'nichtda'), []);
+  eq(S.tourAddresses(s()).map((x) => [x.no, x.has]), [[1, false], [2, true], [3, false]]);
+  eq(S.tourAddresses(s())[0].label, 'Testweg 1, 5201 Seekirchen');
+  // Fahrer dürfen den Namen nicht setzen
+  st.setState({ caps: M.defaultCaps() });
+  a.saveHelp('probeweg25201', { name: 'Anders', text: 'neu' });
+  eq([s().helps.probeweg25201.name, s().helps.probeweg25201.text], ['Muster, Ida', 'neu']);
+  // Problem teilen
+  a.setSettings({ name: 'Tester' });
+  eq(S.problemShare(s()), { text: '', url: '' });
+  const st2 = storeWith(tourWith(3), { name: 'Tester' });
+  st2.setState({ central: { start: { label: '', address: '' }, pay: { perPiece: null, minPerTour: null }, contact: { whatsapp: '+43 660 000000' } } });
+  st2.actions.markProblem(idsOf(st2)[1], 'Hund im Garten'); st2.actions.markProblem(idsOf(st2)[2], 'Tor zu');
+  const ps = S.problemShare(st2.getState());
+  const lines = ps.text.split('\n');
+  ok(/^Probleme · t · /.test(lines[0]), lines[0]);
+  eq(lines[1], 'Stopp 2 · Testweg 2, 5201 Seekirchen · Test, 2 · Hund im Garten');
+  eq(lines[3], 'Fahrer: Tester');
+  eq(ps.url, 'https://wa.me/43660000000?text=' + encodeURIComponent(ps.text));
+  st2.setState({ central: null });
+  ok(S.problemShare(st2.getState()).url.startsWith('https://wa.me/?text='));
+});
+
+
 console.log('Claude (Mock)');
 mock.install({});
 P._reset();
@@ -456,7 +689,8 @@ await t('Zugangshilfen: db, ein onSnapshot, Beispiel nie in db', async () => {
   const st = fresh({ platform: true });
   await until(() => st.getState().caps.db);
   await wait(30);
-  eq(globalThis.__mockClaude.snapshotCount, 1);
+  const snaps = globalThis.__mockClaude.snapshots;
+  eq([snaps.hilfen, snaps.produkte, snaps['config/app'], snaps.meldungen], [1, 1, 1, 1], 'je Sammlung/Dokument genau ein onSnapshot');
   st.actions.loadSampleTour();
   const key = M.helpKey('Gartenweg 5', '5203');
   await wait(10);
@@ -466,7 +700,7 @@ await t('Zugangshilfen: db, ein onSnapshot, Beispiel nie in db', async () => {
   await st.actions.saveHelp('realkey', { text: 'Tor hinten', code: '99', navPoint: { lat: '47,5', lng: 13.1 } });
   const doc = globalThis.__mockClaude.db._docs.get('hilfen/realkey');
   eq([doc.text, doc.code, doc.navPoint], ['Tor hinten', '99', { lat: 47.5, lng: 13.1 }]);
-  eq(Object.keys(doc).sort(), ['by', 'code', 'label', 'navPoint', 'photos', 'text', 'updatedAt']);
+  eq(Object.keys(doc).sort(), ['address', 'by', 'city', 'code', 'label', 'name', 'navPoint', 'photos', 'plz', 'text', 'updatedAt']);
   await wait(30);
   eq(st.getState().helps.realkey.text, 'Tor hinten');
   // andere Betrachter schreiben -> Snapshot
@@ -516,6 +750,260 @@ await t('Beispiel-Tour: nichts Echtes, 14 Orte/Stopps, zwei Hilfen', () => {
   ok(new Set(tr.stops.map((s) => s.city)).size >= 8);
   eq(Object.keys(M.sampleHelps()).length, 2);
   ok(tr.stops.every((s) => s.helpKey));
+});
+
+// =====================================================================
+console.log('\nRunde 2: Rollen, Katalog, Meldungen (Mock)');
+async function mockStore(cfg) {
+  mock.install(Object.assign({ delay: 2 }, cfg || {})); P._reset(); mem.clear();
+  const st = fresh({ platform: true });
+  await until(() => st.getState().caps.ready);
+  await wait(40);
+  return st;
+}
+const mdb = () => globalThis.__mockClaude.db._docs;
+let photoSeq = 0;
+const stubPhotos = {
+  add: async (file, cap, o) => { photoSeq++; stubPhotos.lastOpts = o; return { ok: true, photo: { id: 'ph' + photoSeq, url: '/_blob/ph' + photoSeq, caption: cap || '', kind: 'asset' } }; },
+  remove: async (p) => { stubPhotos.removed.push(p.id); },
+  thumb: async () => 'data:image/jpeg;base64,THUMB', removed: []
+};
+await t('Rollen je Stufe', async () => {
+  const exp = { owner: [true, true, true], admin: [false, true, true], interact: [false, false, true], view: [false, false, null] };
+  for (const lvl of Object.keys(exp)) {
+    const st = await mockStore({ level: lvl });
+    const c = st.getState().caps;
+    eq([c.isOwner, c.isAdmin, c.canWrite], exp[lvl], lvl);
+    eq([S.mayWrite(st.getState()), c.writeRefused], [true, false], lvl);
+  }
+  const st = await mockStore({ level: 'owner', can: false });
+  eq(S.mayWrite(st.getState()), false, 'can(data.write) === false');
+  const ohne = await mockStore({ off: ['user'] });
+  eq([ohne.getState().caps.isAdmin, ohne.getState().caps.canWrite, S.mayWrite(ohne.getState())], [false, null, true]);
+  eq(S.mayWrite({ caps: { db: false, canWrite: null, writeRefused: false } }), false);
+});
+await t('Produkte: Admin speichert, Foto, Vorschaubild, höchstens 3, entfernen', async () => {
+  const real = P.photos; P.photos = stubPhotos;
+  try {
+    const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState();
+    ok(s().caps.isAdmin);
+    eq(await a.saveProduct('kornspitz', { name: 'Kornspitz', text: 'Mit Körnern' }), { ok: true });
+    await wait(20);
+    eq([mdb().get('produkte/kornspitz').name, mdb().get('produkte/kornspitz').text], ['Kornspitz', 'Mit Körnern']);
+    eq((await a.addProductPhoto('kornspitz', new Blob(['x']))).ok, true);
+    eq(stubPhotos.lastOpts.maxSide, 1000);
+    const e = s().products.kornspitz;
+    eq([e.photos.length, e.thumb, e.photos[0].url], [1, 'data:image/jpeg;base64,THUMB', '/_blob/ph' + photoSeq]);
+    await a.addProductPhoto('kornspitz', new Blob(['y'])); await a.addProductPhoto('kornspitz', new Blob(['z']));
+    eq((await a.addProductPhoto('kornspitz', new Blob(['w']))).reason, 'max');
+    await wait(20);
+    eq(mdb().get('produkte/kornspitz').photos.length, 3);
+    eq(S.productInfo(s(), 'Kornspitz').photos.length, 3);
+    const first = s().products.kornspitz.photos[0].id;
+    await a.removeProductPhoto('kornspitz', first);
+    eq([s().products.kornspitz.photos.length, stubPhotos.removed.includes(first)], [2, true]);
+    // Foto zu einem Artikel ohne Eintrag: Eintrag entsteht
+    eq((await a.addProductPhoto('neu', new Blob(['n']), 'Neu-Ding')).ok, true);
+    eq(s().products.neu.name, 'Neu-Ding');
+    eq((await a.saveProduct('x', {})).ok, false);
+    await a.removeProduct('kornspitz'); await wait(20);
+    eq([mdb().has('produkte/kornspitz'), s().products.kornspitz], [false, undefined]);
+    eq(JSON.parse(mem.get('fruehtour-produkte-v1')).neu.name, 'Neu-Ding', 'lokaler Zwischenspeicher');
+  } finally { P.photos = real; }
+});
+await t('Produkte: Fahrer bekommt forbidden und schreibt nichts', async () => {
+  const real = P.photos; P.photos = stubPhotos;
+  try {
+    const st = await mockStore({ level: 'interact' }), a = st.actions;
+    eq(st.getState().caps.isAdmin, false);
+    eq(await a.saveProduct('k', { name: 'K' }), { ok: false, reason: 'forbidden' });
+    eq(await a.addProductPhoto('k', new Blob(['x'])), { ok: false, reason: 'forbidden' });
+    eq(await a.removeProductPhoto('k', 'p'), { ok: false, reason: 'forbidden' });
+    eq(await a.removeProduct('k'), { ok: false, reason: 'forbidden' });
+    eq(await a.saveCentral({ pay: { perPiece: 1 } }), false);
+    eq([mdb().size, globalThis.__mockClaude.writes.length, globalThis.__mockClaude.rejected.length], [0, 0, 0]);
+  } finally { P.photos = real; }
+});
+await t('Produkte und Vorgaben kommen aus der db (Seed), Admin nicht nötig zum Lesen', async () => {
+  const seed = {
+    'produkte/kornspitz': { name: 'Kornspitz', text: 'Körner', thumb: 'data:image/jpeg;base64,AAA', photos: [{ id: 'abc', caption: '' }], updatedAt: 5, by: 'x' },
+    'config/app': { start: { label: 'Backstube', address: 'Backweg 1' }, pay: { perPiece: 0.5, minPerTour: 40 }, contact: { whatsapp: '+43 660 000000' }, updatedAt: 5, by: 'x' }
+  };
+  const st = await mockStore({ level: 'view', seed });
+  const s = st.getState();
+  eq([s.products.kornspitz.name, s.products.kornspitz.photos[0].url, s.products.kornspitz.thumb], ['Kornspitz', '/_blob/abc', 'data:image/jpeg;base64,AAA']);
+  eq(s.central.start.address, 'Backweg 1');
+  eq(S.eff(s), { start: { label: 'Backstube', address: 'Backweg 1' }, perPiece: 0.5, minPerTour: 40, whatsapp: '+43 660 000000' });
+  ok(S.navUrlTo(s, 'start').indexOf('Backweg') > 0);
+  eq(S.earnings(Object.assign({}, s, { tour: tourWith(10) })).total, 40);
+  eq(JSON.parse(mem.get('fruehtour-central-v1')).app.pay.minPerTour, 40, 'Zwischenspeicher');
+  eq(s.reportsState, 'aus');
+});
+await t('Zentrale Vorgaben: Admin speichert, doc config/app', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions;
+  st.actions.setSettings({ name: 'Chef' });
+  eq(await a.saveCentral({ start: { label: 'Backstube', address: 'Backweg 1' }, pay: { perPiece: '0,5', minPerTour: '40' }, contact: { whatsapp: '+43 660 000000' } }), true);
+  const d = mdb().get('config/app');
+  eq([d.start.address, d.pay, d.contact.whatsapp, d.by], ['Backweg 1', { perPiece: 0.5, minPerTour: 40 }, '+43 660 000000', 'Chef']);
+  eq(await a.saveCentral({ pay: { minPerTour: '' } }), true);
+  eq(mdb().get('config/app').pay, { perPiece: 0.5, minPerTour: null });
+  eq(mdb().get('config/app').start.address, 'Backweg 1', 'Rest bleibt');
+  await wait(30);
+  eq(st.getState().central.pay.minPerTour, null);
+});
+await t('Meldung: senden, zurückziehen, Admin erledigt und löscht', async () => {
+  const st = await mockStore({ level: 'owner', seed: { 'meldungen/u_test': { uid: 'u_test', by: 'Anderer', updatedAt: 1, items: { r1: { at: 5, date: '2026-12-01', tour: 'Alt', no: 3, label: 'Altweg 3, 5201 Ort', name: 'X, Y', helpKey: 'altweg35201', reason: 'Tor zu', by: 'Anderer', status: 'offen', doneAt: null } } } } });
+  const a = st.actions, s = () => st.getState(), id = () => idsOf(st);
+  eq(s().reportsState, 'bereit'); eq(s().reports.map((r) => r.id), ['r1']); eq(S.openReports(s()), 1);
+  a.setSettings({ name: 'Franz' });
+  a.loadSampleTour(); a.setPhase('fahren');
+  const r = await a.markProblem(id()[2], 'Tonne fehlt', Date.now());
+  eq(r, { sent: true });
+  eq(s().tour.stops[2].report.sent, true);
+  const doc = mdb().get('meldungen/u_mock');
+  const rid = s().tour.stops[2].report.id;
+  eq([doc.uid, doc.by, Object.keys(doc.items)], ['u_mock', 'Franz', [rid]]);
+  const it = doc.items[rid];
+  eq([it.no, it.label, it.name, it.reason, it.by, it.status, it.doneAt, it.tour, it.helpKey], [3, 'Gartenweg 5, 5203 Köstendorf', 'Pichler, Werner', 'Tonne fehlt', 'Franz', 'offen', null, 'Beispiel-Tour Wallersee', 'gartenweg55203']);
+  await wait(30);
+  eq(s().reports.map((x) => x.id).sort(), [rid, 'r1'].sort());
+  eq(S.openReports(s()), 2);
+  eq(s().reports[0].id, rid, 'neueste zuerst');
+  // zweites Problem: update() fügt zum vorhandenen Dokument hinzu
+  const r2 = await a.markProblem(id()[3], 'Hund'); eq(r2.sent, true);
+  eq(Object.keys(mdb().get('meldungen/u_mock').items).length, 2);
+  eq(globalThis.__mockClaude.writes.filter((w) => w.path === 'meldungen/u_mock').map((w) => w.kind), ['set', 'update']);
+  // zurückziehen
+  a.reopen(id()[3]); await wait(30);
+  eq(Object.keys(mdb().get('meldungen/u_mock').items), [rid]);
+  a.undo(); await wait(40);
+  eq(Object.keys(mdb().get('meldungen/u_mock').items).length, 2, 'undo nimmt die Meldung wieder auf');
+  eq(s().tour.stops[3].report.sent, true);
+  a.undo(); await wait(30); // markProblem rückgängig
+  eq(Object.keys(mdb().get('meldungen/u_mock').items), [rid]);
+  eq(s().tour.stops[3].report, null);
+  // Admin: erledigt umschalten, löschen
+  eq(await a.resolveReport('u_test', 'r1', true), true); await wait(30);
+  eq(mdb().get('meldungen/u_test').items.r1.status, 'erledigt');
+  ok(mdb().get('meldungen/u_test').items.r1.doneAt > 0);
+  eq(mdb().get('meldungen/u_test').items.r1.reason, 'Tor zu', 'update führt verschachtelt zusammen');
+  eq(S.openReports(s()), 1);
+  eq(await a.resolveReport('u_test', 'r1', false), true); await wait(30);
+  eq(s().reports.find((x) => x.id === 'r1').status, 'offen');
+  eq(await a.removeReport('u_test', 'r1'), true); await wait(30);
+  eq(s().reports.map((x) => x.id), [rid]);
+  eq(await a.removeReport('u_test', 'gibtsnicht'), true);
+  // Problem-Stopp erledigen zieht die Meldung zurück
+  a.markDone(id()[2]); await wait(30);
+  eq(Object.keys(mdb().get('meldungen/u_mock').items), []);
+});
+await t('Meldung: nicht gesendet bleibt erhalten, retryReports, finishTour, einmal bei bereit', async () => {
+  const st = await mockStore({ off: ['db'] });
+  const a = st.actions, s = () => st.getState(), id = () => idsOf(st);
+  a.loadSampleTour(); a.setPhase('fahren');
+  eq(await a.markProblem(id()[0], 'a'), { sent: false });
+  await a.markProblem(id()[1], 'b');
+  eq(S.unsentReports(s().tour).length, 2);
+  eq(await a.retryReports(), { sent: 0, failed: 2 });
+  // db kommt später: neuer Besuch mit db, gleicher Speicherstand -> automatisch einmal beim Bereitwerden
+  st.flush();
+  mock.install({ delay: 2 }); P._reset();
+  const st2 = fresh({ platform: true });
+  eq(S.unsentReports(st2.getState().tour).length, 2, 'Meldungen überleben das Neuladen');
+  await until(() => st2.getState().caps.ready); await wait(80);
+  eq(S.unsentReports(st2.getState().tour).length, 0, 'automatischer Versuch bei bereit');
+  eq(Object.keys(mdb().get('meldungen/u_mock').items).length, 2);
+  const before = globalThis.__mockClaude.writes.length;
+  eq(await st2.actions.retryReports(), { sent: 0, failed: 0 });
+  eq(globalThis.__mockClaude.writes.length, before, 'nichts erneut gesendet');
+  // finishTour versucht noch einmal
+  st2.actions.markProblem(idsOf(st2)[2], 'c');
+  await wait(30);
+  globalThis.__mockClaude.config.level = 'view'; // jetzt abgelehnt
+  const p3 = await st2.actions.markProblem(idsOf(st2)[3], 'd');
+  eq(p3.sent, false);
+  eq(st2.getState().caps.writeRefused, true);
+  globalThis.__mockClaude.config.level = 'owner';
+  st2.actions.finishTour(); await wait(30);
+  eq(S.unsentReports(st2.getState().tour).length, 1, 'writeRefused: in diesem Besuch kein weiterer Versuch');
+});
+await t('Stufe interact: Hilfe und Meldung ja, Produkt nein; Admin-Liste leer', async () => {
+  const st = await mockStore({ level: 'interact', seed: { 'meldungen/u_test': { uid: 'u_test', by: 'x', updatedAt: 1, items: { r1: { at: 1, status: 'offen' } } } } });
+  const a = st.actions, s = () => st.getState();
+  eq([s().caps.isAdmin, s().reportsState, s().reports], [false, 'aus', []]);
+  await a.saveHelp('musterweg15201', { text: 'Tor links', label: 'Musterweg 1, 5201 Ort' }); await wait(20);
+  eq(mdb().get('hilfen/musterweg15201').text, 'Tor links');
+  eq(s().helps.musterweg15201.unsynced, undefined);
+  a.loadSampleTour(); a.setPhase('fahren');
+  eq((await a.markProblem(idsOf(st)[0], 'x')).sent, true);
+  eq(mdb().get('meldungen/u_mock').items[s().tour.stops[0].report.id].reason, 'x');
+  eq((await a.saveProduct('k', { name: 'K' })).reason, 'forbidden');
+  eq(globalThis.__mockClaude.rejected.length, 0);
+  eq(s().caps.writeRefused, false);
+});
+await t('Stufe view: nichts wird geschrieben, writeRefused, Eintrag bleibt auf dem Gerät', async () => {
+  const st = await mockStore({ level: 'view' });
+  const a = st.actions, s = () => st.getState(), m = globalThis.__mockClaude;
+  eq([s().caps.canWrite, s().caps.isAdmin, S.mayWrite(s())], [null, false, true]);
+  a.go('admin'); eq(s().screen, 'start');
+  await a.saveHelp('musterweg15201', { text: 'Tor links', label: 'Musterweg 1, 5201 Ort' });
+  eq(m.writes, []); eq(m.rejected.length, 1);
+  eq([s().caps.writeRefused, S.mayWrite(s())], [true, false]);
+  eq([s().helps.musterweg15201.text, s().helps.musterweg15201.unsynced], ['Tor links', true]);
+  // Snapshots schieben den Eintrag nicht wieder hoch und löschen ihn nicht
+  m.config.level = 'owner';
+  await m.db.doc('hilfen/fremd').set({ text: 'andere', code: '', navPoint: null, photos: [], updatedAt: 1, by: 'a', label: 'Fremd 1' });
+  m.config.level = 'view';
+  await wait(40);
+  eq(m.rejected.length, 1, 'kein Wiederholen bei jedem Snapshot');
+  eq([s().helps.fremd.text, s().helps.musterweg15201.text, s().helps.musterweg15201.unsynced], ['andere', 'Tor links', true]);
+  eq(JSON.parse(mem.get('fruehtour-hilfen-v1')).musterweg15201.unsynced, true);
+  // Meldung: bleibt lokal, kein weiterer Versuch
+  a.loadSampleTour(); a.setPhase('fahren');
+  const r = await a.markProblem(idsOf(st)[0], 'x');
+  eq(r, { sent: false }); eq(s().tour.stops[0].report.sent, false);
+  eq(m.rejected.length, 1, 'writeRefused: kein neuer Schreibversuch');
+  eq(await a.retryReports(), { sent: 0, failed: 1 });
+  eq(m.rejected.length, 1);
+  eq(S.unsentReports(s().tour).length, 1);
+  // Produkt: kein Admin
+  eq((await a.saveProduct('k', { name: 'K' })).reason, 'forbidden');
+  // App bleibt benutzbar
+  a.markDone(idsOf(st)[1]); eq(s().tour.stops[1].status, 'done');
+  eq(m.writes.map((w) => w.path), ['hilfen/fremd'], 'nur mein eigener Test-Eintrag (als Besitzer) ist in der db');
+});
+await t('can(data.write) === false: es wird gar nicht erst geschrieben', async () => {
+  const st = await mockStore({ level: 'view', can: false });
+  const m = globalThis.__mockClaude;
+  await st.actions.saveHelp('k1', { text: 'x' });
+  st.actions.loadSampleTour(); st.actions.setPhase('fahren');
+  await st.actions.markProblem(idsOf(st)[0], 'x');
+  eq([m.writes.length, m.rejected.length, st.getState().caps.writeRefused], [0, 0, false]);
+  eq([st.getState().helps.k1.unsynced, st.getState().tour.stops[0].report.sent], [true, false]);
+});
+await t('Karteieintrag: lokal angelegt, später per db nachgereicht (Stufe owner)', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState();
+  const r = a.createHelp({ address: 'Probeweg 2', plz: '5201', city: 'Seekirchen', name: 'Muster, Ida' });
+  await wait(30);
+  const d = mdb().get('hilfen/' + r.key);
+  eq([d.label, d.address, d.plz, d.city, d.name], ['Probeweg 2, 5201 Seekirchen', 'Probeweg 2', '5201', 'Seekirchen', 'Muster, Ida']);
+  eq(s().helps[r.key].unsynced, undefined);
+  eq(S.kartei(s(), 'probe')[0].name, 'Muster, Ida');
+});
+await t('Admin-Bildschirm nach Neuladen: erst nach Bestätigung', async () => {
+  const st = await mockStore({ level: 'owner' });
+  st.actions.go('admin'); eq(st.getState().screen, 'admin');
+  st.flush();
+  mock.install({ delay: 2, level: 'owner' }); P._reset();
+  const st2 = fresh({ platform: true });
+  eq(st2.getState().screen, 'start', 'bis die Plattform bestätigt hat');
+  await until(() => st2.getState().caps.isAdmin); await wait(10);
+  eq(st2.getState().screen, 'admin');
+  st2.flush();
+  mock.install({ delay: 2, level: 'interact' }); P._reset();
+  const st3 = fresh({ platform: true });
+  await until(() => st3.getState().caps.ready); await wait(20);
+  eq(st3.getState().screen, 'start', 'Fahrer landet nicht im Admin-Bereich');
 });
 
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');

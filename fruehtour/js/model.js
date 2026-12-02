@@ -42,17 +42,63 @@
     return k.slice(0, 190);
   }
   // Artikelschlüssel für den Summenvergleich ("Salz-Stangerl" = "Salzstangerl")
-  function productKey(name) { return normKey(name); }
+  function productKey(name) { return normKey(name).slice(0, 190); }
+  // Anzeigetext einer Adresse: "Straße 1, 5201 Ort"
+  function helpLabel(address, plz, city) {
+    var place = [str(plz), str(city)].filter(Boolean).join(' ');
+    return [str(address), place].filter(Boolean).join(', ');
+  }
+
+  // ---------- Beträge ----------
+  // Komma und Punkt als Dezimalzeichen; "1.234,50" und "1,234.50" gehen auch. Ungültig/leer/negativ -> null
+  function parseMoney(v) {
+    if (v == null || v === '') return null;
+    var n;
+    if (typeof v === 'number') n = v;
+    else {
+      var t = String(v).replace(/[€\s\u00a0]/g, '').replace(/eur(o)?$/i, '');
+      if (!/^-?[\d.,]+$/.test(t)) return null;
+      var lc = t.lastIndexOf(','), ld = t.lastIndexOf('.');
+      if (lc >= 0 && ld >= 0) {
+        if (lc > ld) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, '');
+      } else if (lc >= 0) {
+        t = t.split(',').length > 2 ? t.replace(/,/g, '') : t.replace(',', '.');
+      } else if (ld >= 0 && t.split('.').length > 2) t = t.replace(/\./g, '');
+      n = parseFloat(t);
+    }
+    if (typeof n !== 'number' || !isFinite(n) || n < 0) return null;
+    return Math.round(n * 10000) / 10000;
+  }
+  function groupInt(s) { return s.replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+  // 12.5 -> "12,50 €"; null -> ''
+  function fmtMoney(n) {
+    if (typeof n !== 'number' || !isFinite(n)) return '';
+    var neg = n < 0, c = Math.round(Math.abs(n) * 100);
+    var s = Math.floor(c / 100) + '', f = c % 100;
+    return (neg ? '-' : '') + groupInt(s) + ',' + pad2(f) + ' €';
+  }
+  // 74 -> "74 km", 74.5 -> "74,5 km"; null -> ''
+  function fmtKm(km) {
+    if (typeof km !== 'number' || !isFinite(km)) return '';
+    var r = Math.round(km * 10) / 10;
+    var s = r % 1 === 0 ? String(r) : String(r).replace('.', ',');
+    var parts = s.split(',');
+    return groupInt(parts[0]) + (parts[1] ? ',' + parts[1] : '') + ' km';
+  }
 
   // ---------- Formen ----------
   function defaultSettings() {
     return {
       name: '', start: { label: '', address: '' }, home: { address: '' }, navApp: 'google',
-      speak: false, theme: 'auto', deadline: { weekday: '06:30', weekend: '08:30' }, setupDone: false
+      speak: false, theme: 'auto', deadline: { weekday: '06:30', weekend: '08:30' }, setupDone: false,
+      pay: { perPiece: null, minPerTour: null }
     };
   }
   function defaultCaps() {
-    return { sample: false, images: false, maxImages: 0, db: false, assets: false, tts: false, user: false, ready: false };
+    return {
+      sample: false, images: false, maxImages: 0, db: false, assets: false, tts: false, user: false, ready: false,
+      isAdmin: false, isOwner: false, canWrite: null, writeRefused: false
+    };
   }
   function newStop(p) {
     p = p || {};
@@ -66,7 +112,9 @@
       }),
       unsure: str(p.unsure), cut: !!p.cut,
       status: p.status === 'done' || p.status === 'problem' ? p.status : 'open',
-      doneAt: p.doneAt || null, problem: str(p.problem), helpKey: ''
+      doneAt: p.doneAt || null, problem: str(p.problem), helpKey: '',
+      navAt: typeof p.navAt === 'number' ? p.navAt : null,
+      report: p.report && p.report.id ? { id: String(p.report.id), sent: !!p.report.sent } : null
     };
     s.helpKey = helpKey(s.address, s.plz);
     return s;
@@ -79,14 +127,15 @@
       totals: (p.totals || []).map(function (t) { return { name: str(t.name), qty: toInt(t.qty, 0) }; }),
       stops: (p.stops || []).map(newStop),
       phase: 'pruefen', mode: 'einzeln', etappeStart: null, load: {}, startedAt: null, finishedAt: null,
-      suggestion: null, readTier: p.readTier || 'default', history: []
+      suggestion: null, readTier: p.readTier || 'default', history: [], kmDriven: null, etappeNav: null
     };
   }
   function defaultState() {
     return {
       settings: defaultSettings(), screen: 'start',
       import: { pages: [], running: false, error: '', progress: '' },
-      tour: null, helps: {}, caps: defaultCaps(), lastTour: null
+      tour: null, helps: {}, caps: defaultCaps(), lastTour: null,
+      products: {}, central: null, reports: [], reportsState: 'aus', history: [], adminTab: 'meldungen'
     };
   }
 
@@ -203,7 +252,8 @@
 
   App.model = {
     uid: uid, clone: clone, todayISO: todayISO, toInt: toInt, str: str,
-    normKey: normKey, helpKey: helpKey, productKey: productKey,
+    normKey: normKey, helpKey: helpKey, productKey: productKey, helpLabel: helpLabel,
+    parseMoney: parseMoney, fmtMoney: fmtMoney, fmtKm: fmtKm, pad2: pad2,
     defaultSettings: defaultSettings, defaultCaps: defaultCaps, defaultState: defaultState,
     newStop: newStop, newTour: newTour,
     pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress,

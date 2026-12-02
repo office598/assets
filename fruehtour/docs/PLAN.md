@@ -194,9 +194,9 @@ tour:     { …, kmDriven: null /* vom Fahrer eingegeben */, etappeNav: null /* 
 stop:     { …, navAt: null /* ms: Navigation zu diesem Stopp wurde aus der App gestartet */,
                report: null | { id, sent: true|false } }
 helps[key]:    { …, label, address:'', plz:'', city:'', name:'' /* nur wenn ein Admin ihn einträgt */ }
-products: { [productKey]: { name, text:'', thumb:'' /* kleine data:-URL, ca. 96 px */, photos:[ { id, url, caption, kind } ], updatedAt, by } }
+products: { [productKey]: { name, text:'', thumb:'' /* kleine data:-URL, ca. 128 px */, photos:[ { id, url, caption, kind } ], updatedAt, by } }
 central:  null | { start:{ label:'', address:'' }, pay:{ perPiece:null, minPerTour:null }, contact:{ whatsapp:'' }, updatedAt, by }
-reports:  [ { id, owner /* fahrerKey */, at, date, tour, no, label, name, helpKey, reason, by, status:'offen'|'erledigt', doneAt:null } ]  // nur bei Admins gefüllt, neueste zuerst
+reports:  [ { id, owner /* fahrerKey */, at, date, tour, no, label, name, helpKey, reason, by, status:'offen'|'erledigt', doneAt:null, sample:false /* aus einer Beispiel-Tour */ } ]  // nur bei Admins gefüllt, neueste zuerst
 reportsState: 'aus' | 'laedt' | 'bereit' | 'fehler'
 history:  [ { id, date, title, stops, done, problems, pieces, km, minutes, earned, startedAt, finishedAt } ]   // neueste zuerst, höchstens 120, ohne Kundendaten
 ```
@@ -231,7 +231,7 @@ history:  [ { id, date, title, stops, done, problems, pieces, km, minutes, earne
 
 - `platform.js`: Rollen lesen; die Abgleich-Logik der Zugangshilfen so verallgemeinern, dass sie auch `produkte` trägt (lokaler Zwischenspeicher `fruehtour-produkte-v1`); abgelehntes Schreiben wie in 8.1 (Eintrag bleibt auf dem Gerät, `unsynced`, kein Dauerversuch bei jedem Snapshot); `P.central` (Dokument `config/app`, ein `onSnapshot`, Zwischenspeicher `fruehtour-central-v1`, `save`); `P.reports` (`add`, `remove`, Admin: `watch`, `setStatus`, `removeAs`). Meldungs-Dokument: `{ uid, by, updatedAt, items: { [id]: { at, date, tour, no, label, name, helpKey, reason, by, status, doneAt } } }`; hinzufügen per `get()` → `update()` bzw. `set()`; entfernen per `get()` → `set()`; über 150 Einträgen die ältesten erledigten verwerfen.
 - Beträge: Komma und Punkt als Dezimalzeichen annehmen (`M.parseMoney('0,5')` → `0.5`), Ausgabe `M.fmtMoney(12.5)` → „12,50 €“, `M.fmtKm`.
-- `tools/mock-claude.js`: `__mockClaudeConfig.level` = `'owner'` (Standard) | `'admin'` | `'interact'` | `'view'` steuert `isOwner`/`canEdit`/`can` und setzt die Regeln aus 8.1 durch (abgelehntes Schreiben: `{ code:'invalid_argument' }`; `meldungen` unter Admin: nur das eigene Dokument sichtbar); `update()` mit verschachteltem Zusammenführen und Fehler bei fehlendem Dokument; `__mockClaudeConfig.seed = { 'produkte/kornspitz': {…}, 'config/app': {…}, 'meldungen/u_test': {…} }` füllt die Datenbank vor dem Start.
+- `tools/mock-claude.js`: `__mockClaudeConfig.level` = `'owner'` (Standard) | `'admin'` | `'interact'` | `'view'` steuert `isOwner`/`canEdit`/`can` und setzt die Regeln aus 8.1 durch (abgelehntes Schreiben: `{ code:'invalid_argument' }`; `meldungen` unterhalb der Stufe Admin: nur das eigene Dokument sichtbar, Admins sehen alle); `update()` mit verschachteltem Zusammenführen und Fehler bei fehlendem Dokument; `__mockClaudeConfig.seed = { 'produkte/kornspitz': {…}, 'config/app': {…}, 'meldungen/u_test': {…} }` füllt die Datenbank vor dem Start.
 - `tools/test-core.mjs` zusätzlich: `navAt`-Ablauf (Start, `markDoneNav`, Problem, `reopen`, `undo`); `startUrl` einzeln und Etappe; `etappe().opened/nextUrl`; `earnings` unter und über dem Mindestbetrag und ohne Satz; `eff` (eigen vor zentral); `distance`; `history` und `monthStats`; Laden eines alten Speicherstands; Produkt speichern/Foto/entfernen als Admin und abgelehnt als Fahrer; Meldung senden, zurückziehen, als Admin erledigen und löschen; Meldung bei Stufe `view` bleibt `sent:false` und `writeRefused` wird gesetzt; `problemShare`; `createHelp`. Beispielzahlen in Tests frei wählen (z. B. 0,50 je Stück, Mindestbetrag 40) – keine echten Sätze, Namen oder Adressen.
 
 ### 8.6 Oberfläche (Teil B)

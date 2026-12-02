@@ -7,7 +7,13 @@
   var M = App.model;
 
   var HELP_LS = 'fruehtour-hilfen-v1';
+  var PRODUCT_LS = 'fruehtour-produkte-v1';
+  var CENTRAL_LS = 'fruehtour-central-v1';
+  var DEVICE_LS = 'fruehtour-device';
   var PHOTO_MAX_SIDE = 1280;
+  var PRODUCT_PHOTO_MAX_SIDE = 1000;
+  var THUMB_SIDE = 128;
+  var REPORT_MAX_ITEMS = 150;
 
   // ---------- sicherer Speicher ----------
   var ls = {
@@ -32,10 +38,19 @@
   }
   function getCaps() { return Object.assign({}, caps); }
 
+  // db und user müssen beide geklärt sein, bevor zentrale Daten gelesen werden
+  var settled = { db: false, user: false };
+  // Wer nicht angemeldet ist, bekommt von der Plattform gar kein db (null). Eine fehlende Nutzerkennung
+  // heißt dagegen nicht "abgemeldet": Gäste und von außen Eingeladene haben oft keine und lesen trotzdem.
+  function maybeStartWatches() {
+    if (!settled.db || !settled.user || !ns.db) return;
+    helps.startWatch(); products.startWatch(); central.startWatch();
+    if (caps.isAdmin) reports.startWatch();
+  }
   async function afterUse(name) {
     var v = ns[name];
-    if (!v) return;
     try {
+      if (!v) return;
       if (name === 'sample') {
         caps.sample = true;
         var lim = null;
@@ -44,7 +59,6 @@
         caps.tiers = (lim && lim.modelTiers) || ['default', 'complex', 'quick'];
       } else if (name === 'db') {
         caps.db = true;
-        helps.startWatch();
       } else if (name === 'assets') {
         caps.assets = true;
       } else if (name === 'tts') {
@@ -52,9 +66,16 @@
       } else if (name === 'user') {
         caps.user = true;
         try { caps.userId = (await v.id()) || ''; } catch (e) { caps.userId = ''; }
-        try { caps.canWrite = await v.can('data.write'); } catch (e) { caps.canWrite = null; }
+        var owner = false, edit = false;
+        try { owner = !!(await v.isOwner()); } catch (e) { owner = false; }
+        try { edit = !!(await v.canEdit()); } catch (e) { edit = false; }
+        caps.isOwner = owner; caps.isAdmin = owner || edit;
+        try { var cw = await v.can('data.write'); caps.canWrite = cw === true || cw === false ? cw : null; } catch (e) { caps.canWrite = null; }
       }
     } catch (e) { /* Fähigkeit unbrauchbar: bleibt aus */ }
+    finally {
+      if (name === 'db' || name === 'user') { settled[name] = true; try { maybeStartWatches(); } catch (e2) { /* egal */ } }
+    }
   }
 
   // einmaliges, nicht blockierendes Erkunden
@@ -265,9 +286,10 @@
 
   var photos = {
     // Foto verkleinern und ablegen -> { ok, photo, reason }
-    add: async function (file, caption) {
+    // opts: { maxSide } (Standard 1280)
+    add: async function (file, caption, opts) {
       var rz;
-      try { rz = await resizeImage(file, PHOTO_MAX_SIDE, 0.82); } catch (e) { return { ok: false, reason: 'unreadable' }; }
+      try { rz = await resizeImage(file, (opts && opts.maxSide) || PHOTO_MAX_SIDE, 0.82); } catch (e) { return { ok: false, reason: 'unreadable' }; }
       if (ns.assets && typeof ns.assets.upload === 'function') {
         try {
           var r = await ns.assets.upload(rz.blob, { type: 'image/jpeg' });
@@ -290,6 +312,19 @@
         try { await ns.assets.delete(photo.id); } catch (e) { /* egal (z. B. not_uploader) */ }
       }
     },
+    // kleines Vorschaubild als data:-URL (ca. 128 px, JPEG); '' wenn es nicht geht (z. B. ohne Canvas)
+    thumb: async function (file) {
+      try {
+        var rz = await resizeImage(file, THUMB_SIDE, 0.7);
+        if (typeof FileReader === 'undefined') return '';
+        return await new Promise(function (res) {
+          var fr = new FileReader();
+          fr.onload = function () { res(typeof fr.result === 'string' ? fr.result : ''); };
+          fr.onerror = function () { res(''); };
+          fr.readAsDataURL(rz.blob);
+        });
+      } catch (e) { return ''; }
+    },
     restoreUrl: async function (photo) {
       try {
         var blob = await idbDo('readonly', function (st) { return st.get(photo.id); });
@@ -299,185 +334,412 @@
     }
   };
 
-  // ---------- Zugangshilfen ----------
-  var helpMap = {};
-  var helpListeners = [];
-  var pending = {};
-  var chains = {};
-  var watching = false;
+  // ---------- Schreiben nur, wenn es Sinn hat ----------
+  function canPush() { return !!ns.db && caps.canWrite !== false && !caps.writeRefused; }
+  // Die Plattform hat ein korrektes Schreiben abgelehnt: in diesem Besuch nicht mehr versuchen
+  function noteWriteError(e) {
+    if (e && e.code === 'invalid_argument' && !caps.writeRefused) { caps.writeRefused = true; emitCaps(); }
+  }
+  var wchains = {};
+  // je Dokument ein Schreibvorgang nach dem anderen; Ergebnis { ok, error }
+  function writeChain(path, fn) {
+    var prev = wchains[path] || Promise.resolve();
+    var next = prev.then(fn).then(function (v) { return { ok: true, value: v }; }, function (e) { noteWriteError(e); return { ok: false, error: e }; });
+    wchains[path] = next;
+    return next;
+  }
 
-  function emitHelps() {
-    var snap = Object.assign({}, helpMap);
-    helpListeners.slice().forEach(function (fn) { try { fn(snap); } catch (e) { /* egal */ } });
-  }
-  function persistHelps() {
-    var out = {};
-    Object.keys(helpMap).forEach(function (k) {
-      var h = helpMap[k];
-      out[k] = Object.assign({}, h, {
-        photos: (h.photos || []).map(function (p) {
-          return p.kind === 'local' ? { id: p.id, caption: p.caption, kind: 'local' } : { id: p.id, caption: p.caption, kind: 'asset' };
-        })
+  // ---------- Abgleich einer Sammlung mit lokalem Zwischenspeicher (Hilfen, Produkte, Vorgaben) ----------
+  // cfg: { name, lsKey, docPath (statt Sammlung: ein Dokument, Schlüssel 'app'), clean(raw), toDoc(entry), photoMax }
+  function makeSynced(cfg) {
+    var map = {}, listeners = [], pending = {}, watching = false;
+
+    function emit() {
+      var snap = Object.assign({}, map);
+      listeners.slice().forEach(function (fn) { try { fn(snap); } catch (e) { /* egal */ } });
+    }
+    function persist() {
+      var out = {};
+      Object.keys(map).forEach(function (k) {
+        var h = map[k];
+        out[k] = Object.assign({}, h);
+        if (Array.isArray(h.photos)) {
+          out[k].photos = h.photos.map(function (p) {
+            var o = { id: p.id, caption: p.caption, kind: p.kind === 'local' ? 'local' : 'asset' };
+            if (p.thumb) o.thumb = p.thumb;
+            return o;
+          });
+        }
       });
-    });
-    ls.set(HELP_LS, JSON.stringify(out));
+      ls.set(cfg.lsKey, JSON.stringify(out));
+    }
+    function loadLocal() {
+      try {
+        var raw = ls.get(cfg.lsKey);
+        var o = raw ? JSON.parse(raw) : {};
+        map = {};
+        Object.keys(o || {}).forEach(function (k) { map[k] = cfg.clean(o[k]); });
+      } catch (e) { map = {}; }
+    }
+    async function restoreLocalUrls() {
+      var changed = false;
+      var keys = Object.keys(map);
+      for (var i = 0; i < keys.length; i++) {
+        var photosOf = map[keys[i]].photos || [];
+        for (var j = 0; j < photosOf.length; j++) {
+          var p = photosOf[j];
+          if (p.kind === 'local' && !p.url) {
+            var u = await photos.restoreUrl(p);
+            if (u) { p.url = u; changed = true; }
+          }
+        }
+      }
+      if (changed) emit();
+    }
+    function applySnapshot(snap) {
+      if (snap.metadata && snap.metadata.fromCache && snap.empty) return;
+      var next = {};
+      snap.docs.forEach(function (d) {
+        var v = d.data();
+        if (!v) return;
+        var raw = Object.assign({}, v);
+        if (cfg.photoMax) {
+          raw.photos = (Array.isArray(v.photos) ? v.photos : []).map(function (p) {
+            return { id: p && p.id, caption: p && p.caption, kind: 'asset', thumb: p && p.thumb };
+          });
+        }
+        var h = cfg.clean(raw);
+        var local = map[d.id];
+        if (local && local.unsynced && (local.updatedAt || 0) > (h.updatedAt || 0)) h = local; // lokale Änderung ist neuer
+        else if (local && cfg.photoMax) {
+          h.photos = h.photos.concat((local.photos || []).filter(function (p) { return p.kind === 'local'; })).slice(0, cfg.photoMax);
+        }
+        next[d.id] = h;
+      });
+      // nur auf dem Gerät: bleibt auch dann erhalten, wenn die Sammlung es nicht (mehr) kennt
+      Object.keys(map).forEach(function (k) {
+        var h = map[k];
+        if (!next[k] && (h.sample || h.unsynced || pending[k])) next[k] = h;
+      });
+      map = next;
+      persist();
+      emit();
+      // noch nicht gesendete Einträge einmal nachreichen; abgelehnt (writeRefused) -> bleiben auf dem Gerät
+      if (canPush()) Object.keys(map).forEach(function (k) {
+        var h = map[k];
+        if (h.unsynced && !h.sample && !pending[k]) pushRemote(k);
+      });
+    }
+    function docPathOf(key) { return cfg.docPath || (cfg.name + '/' + key); }
+    function pushRemote(key) {
+      var db = ns.db;
+      var h = map[key];
+      if (!db || !h || h.sample || !canPush()) return Promise.resolve(false);
+      pending[key] = true;
+      return writeChain(docPathOf(key), function () { return db.doc(docPathOf(key)).set(cfg.toDoc(map[key] || h)); }).then(function (r) {
+        delete pending[key];
+        if (map[key]) {
+          if (r.ok) delete map[key].unsynced; else map[key].unsynced = true;
+          persist();
+          if (r.ok) emit();
+        }
+        return r.ok;
+      });
+    }
+    var api = {
+      get: function () { return Object.assign({}, map); },
+      onChange: function (fn) {
+        listeners.push(fn);
+        return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
+      },
+      init: function () { loadLocal(); restoreLocalUrls(); return api.get(); },
+      // genau ein onSnapshot
+      startWatch: function () {
+        if (watching || !ns.db) return;
+        watching = true;
+        try {
+          var onErr = function () { /* Fehler: lokal weiter */ };
+          if (cfg.docPath) {
+            ns.db.doc(cfg.docPath).onSnapshot(function (d) {
+              var ok = d && d.exists !== false && d.data();
+              applySnapshot({ docs: ok ? [{ id: 'app', data: function () { return d.data(); } }] : [], empty: !ok, metadata: d && d.metadata });
+            }, onErr);
+          } else {
+            ns.db.collection(cfg.name).onSnapshot(applySnapshot, onErr);
+          }
+        } catch (e) { watching = false; }
+      },
+      save: function (key, entry) {
+        if (!key) return Promise.resolve(false);
+        var h = cfg.clean(entry);
+        var old = map[key];
+        if (old && old.sample) h.sample = true;
+        if (!h.sample) h.unsynced = true;
+        map[key] = h;
+        persist();
+        emit();
+        return h.sample ? Promise.resolve(true) : pushRemote(key);
+      },
+      remove: function (key) {
+        var old = map[key];
+        delete map[key];
+        persist();
+        emit();
+        var db = ns.db;
+        if (old && !old.sample && db && canPush()) {
+          return writeChain(docPathOf(key), function () { return db.doc(docPathOf(key)).delete(); }).then(function (r) { return r.ok; });
+        }
+        return Promise.resolve(true);
+      },
+      // Beispiel-Einträge lokal anlegen (nie nach db)
+      putSample: function (m) {
+        Object.keys(m || {}).forEach(function (k) {
+          if (!map[k] || map[k].sample) map[k] = cfg.clean(Object.assign({}, m[k], { sample: true }));
+        });
+        persist(); emit();
+      },
+      dropSample: function () {
+        Object.keys(map).forEach(function (k) { if (map[k].sample) delete map[k]; });
+        persist(); emit();
+      },
+      clearLocal: function () { map = {}; ls.del(cfg.lsKey); emit(); },
+      _reset: function () { map = {}; pending = {}; watching = false; }
+    };
+    return api;
   }
+
+  function cleanPhotos(list, max) {
+    return (Array.isArray(list) ? list : []).filter(function (p) { return p && typeof p.id === 'string'; })
+      .slice(0, max).map(function (p) {
+        var kind = p.kind === 'local' ? 'local' : 'asset';
+        var o = { id: p.id, caption: String(p.caption || ''), kind: kind, url: kind === 'asset' ? '/_blob/' + p.id : (p.url || '') };
+        if (typeof p.thumb === 'string' && p.thumb.indexOf('data:image/') === 0 && p.thumb.length < 30000) o.thumb = p.thumb;
+        return o;
+      });
+  }
+  function sstr(v, n) { return String(v == null ? '' : v).slice(0, n); }
+
+  // ----- Kundenkartei (Sammlung hilfen) -----
   function cleanHelp(h) {
     h = h || {};
     var np = h.navPoint && typeof h.navPoint.lat === 'number' && typeof h.navPoint.lng === 'number'
       ? { lat: h.navPoint.lat, lng: h.navPoint.lng } : null;
     var out = {
       text: String(h.text == null ? '' : h.text), code: String(h.code == null ? '' : h.code), navPoint: np,
-      photos: (Array.isArray(h.photos) ? h.photos : []).filter(function (p) { return p && typeof p.id === 'string'; })
-        .slice(0, 4).map(function (p) {
-          var kind = p.kind === 'local' ? 'local' : 'asset';
-          return { id: p.id, caption: String(p.caption || ''), kind: kind, url: kind === 'asset' ? '/_blob/' + p.id : (p.url || '') };
-        }),
+      photos: cleanPhotos(h.photos, 4),
       updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : 0, by: String(h.by || ''),
-      label: String(h.label || '').slice(0, 120)
+      label: sstr(h.label, 120), address: sstr(h.address, 120), plz: sstr(h.plz, 10), city: sstr(h.city, 80), name: sstr(h.name, 120)
     };
     if (h.sample) out.sample = true;
     if (h.unsynced) out.unsynced = true;
     return out;
   }
-  function loadLocalHelps() {
-    try {
-      var raw = ls.get(HELP_LS);
-      var o = raw ? JSON.parse(raw) : {};
-      helpMap = {};
-      Object.keys(o || {}).forEach(function (k) { helpMap[k] = cleanHelp(o[k]); });
-    } catch (e) { helpMap = {}; }
-  }
-  async function restoreLocalUrls() {
-    var changed = false;
-    var keys = Object.keys(helpMap);
-    for (var i = 0; i < keys.length; i++) {
-      var h = helpMap[keys[i]];
-      for (var j = 0; j < h.photos.length; j++) {
-        var p = h.photos[j];
-        if (p.kind === 'local' && !p.url) {
-          var u = await photos.restoreUrl(p);
-          if (u) { p.url = u; changed = true; }
-        }
-      }
-    }
-    if (changed) emitHelps();
-  }
-  function toDoc(h) {
+  function helpDoc(h) {
     return {
       text: h.text, code: h.code, navPoint: h.navPoint,
       photos: h.photos.filter(function (p) { return p.kind !== 'local'; }).map(function (p) { return { id: p.id, caption: p.caption }; }),
-      updatedAt: h.updatedAt, by: h.by, label: h.label || ''
+      updatedAt: h.updatedAt, by: h.by, label: h.label || '',
+      address: h.address || '', plz: h.plz || '', city: h.city || '', name: h.name || ''
     };
   }
-  function writeRemote(key, fn) {
-    var prev = chains[key] || Promise.resolve();
-    var next = prev.then(fn).then(function () { return true; }, function () { return false; });
-    chains[key] = next;
-    return next;
+  var helps = makeSynced({ name: 'hilfen', lsKey: HELP_LS, clean: cleanHelp, toDoc: helpDoc, photoMax: 4 });
+
+  // ----- Produktkatalog (Sammlung produkte, nur Admin schreibt) -----
+  function cleanProduct(h) {
+    h = h || {};
+    var th = typeof h.thumb === 'string' && h.thumb.indexOf('data:image/') === 0 && h.thumb.length < 30000 ? h.thumb : '';
+    var out = {
+      name: sstr(h.name, 120), text: sstr(h.text, 2000), thumb: th, photos: cleanPhotos(h.photos, 3),
+      updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : 0, by: String(h.by || '')
+    };
+    if (h.unsynced) out.unsynced = true;
+    return out;
   }
-  function applySnapshot(snap) {
-    if (snap.metadata && snap.metadata.fromCache && snap.empty) return;
-    var next = {};
-    snap.docs.forEach(function (d) {
-      var v = d.data();
-      if (!v) return;
-      var h = cleanHelp(Object.assign({}, v, { photos: (v.photos || []).map(function (p) { return { id: p && p.id, caption: p && p.caption, kind: 'asset' }; }) }));
-      var local = helpMap[d.id];
-      if (local && local.unsynced && (local.updatedAt || 0) > (h.updatedAt || 0)) h = local; // lokale Änderung ist neuer
-      else if (local) h.photos = h.photos.concat(local.photos.filter(function (p) { return p.kind === 'local'; })).slice(0, 4);
-      next[d.id] = h;
-    });
-    Object.keys(helpMap).forEach(function (k) {
-      var h = helpMap[k];
-      if (!next[k] && (h.sample || h.unsynced || pending[k])) next[k] = h;
-    });
-    helpMap = next;
-    persistHelps();
-    emitHelps();
-    var db = ns.db;
-    if (db) Object.keys(helpMap).forEach(function (k) {
-      var h = helpMap[k];
-      if (h.unsynced && !h.sample && !pending[k]) pushRemote(k);
-    });
+  function productDoc(h) {
+    return {
+      name: h.name, text: h.text, thumb: h.thumb || '',
+      photos: h.photos.filter(function (p) { return p.kind !== 'local'; }).map(function (p) {
+        var o = { id: p.id, caption: p.caption }; if (p.thumb) o.thumb = p.thumb; return o;
+      }),
+      updatedAt: h.updatedAt, by: h.by
+    };
   }
-  function pushRemote(key) {
-    var db = ns.db;
-    var h = helpMap[key];
-    if (!db || !h || h.sample) return Promise.resolve(false);
-    pending[key] = true;
-    return writeRemote(key, function () { return db.doc('hilfen/' + key).set(toDoc(helpMap[key] || h)); }).then(function (ok) {
-      delete pending[key];
-      if (helpMap[key]) {
-        if (ok) delete helpMap[key].unsynced; else helpMap[key].unsynced = true;
-        persistHelps();
-      }
-      return ok;
-    });
+  var products = makeSynced({ name: 'produkte', lsKey: PRODUCT_LS, clean: cleanProduct, toDoc: productDoc, photoMax: 3 });
+
+  // ----- Zentrale Vorgaben (Dokument config/app, nur Admin schreibt) -----
+  function cleanCentral(h) {
+    h = h || {};
+    function money(v) { return M.parseMoney(v); }
+    var st = h.start || {}, py = h.pay || {}, ct = h.contact || {};
+    var out = {
+      start: { label: sstr(st.label, 120), address: sstr(st.address, 200) },
+      pay: { perPiece: money(py.perPiece), minPerTour: money(py.minPerTour) },
+      contact: { whatsapp: sstr(ct.whatsapp, 40) },
+      updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : 0, by: String(h.by || '')
+    };
+    if (h.unsynced) out.unsynced = true;
+    return out;
   }
-  var helps = {
-    get: function () { return Object.assign({}, helpMap); },
-    onChange: function (fn) {
-      helpListeners.push(fn);
-      return function () { helpListeners = helpListeners.filter(function (f) { return f !== fn; }); };
-    },
-    init: function () { loadLocalHelps(); restoreLocalUrls(); return helps.get(); },
-    // genau ein onSnapshot
-    startWatch: function () {
-      if (watching || !ns.db) return;
-      watching = true;
-      try {
-        ns.db.collection('hilfen').onSnapshot(applySnapshot, function () { /* Fehler: lokal weiter */ });
-      } catch (e) { watching = false; }
-    },
-    save: function (key, help) {
-      if (!key) return Promise.resolve(false);
-      var h = cleanHelp(help);
-      var old = helpMap[key];
-      if (old && old.sample) h.sample = true;
-      if (!h.sample && ns.db) h.unsynced = true;
-      if (!h.sample && !ns.db) h.unsynced = true;
-      helpMap[key] = h;
-      persistHelps();
-      emitHelps();
-      return h.sample ? Promise.resolve(true) : pushRemote(key);
-    },
-    remove: function (key) {
-      var old = helpMap[key];
-      delete helpMap[key];
-      persistHelps();
-      emitHelps();
-      var db = ns.db;
-      if (old && !old.sample && db) {
-        return writeRemote(key, function () { return db.doc('hilfen/' + key).delete(); });
-      }
-      return Promise.resolve(true);
-    },
-    // Beispiel-Hilfen lokal anlegen (nie nach db)
-    putSample: function (map) {
-      Object.keys(map || {}).forEach(function (k) {
-        if (!helpMap[k] || helpMap[k].sample) helpMap[k] = cleanHelp(Object.assign({}, map[k], { sample: true }));
+  var centralSync = makeSynced({
+    name: 'config', docPath: 'config/app', lsKey: CENTRAL_LS, clean: cleanCentral,
+    toDoc: function (h) { return { start: h.start, pay: h.pay, contact: h.contact, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
+  });
+  // persist() der Sammlung schreibt { app: {...} }; für die Vorgaben genügt das
+  var central = {
+    get: function () { return centralSync.get().app || null; },
+    onChange: function (fn) { return centralSync.onChange(function (m) { fn(m.app || null); }); },
+    init: function () { centralSync.init(); return central.get(); },
+    startWatch: centralSync.startWatch,
+    save: function (doc) { return centralSync.save('app', doc); },
+    clearLocal: centralSync.clearLocal
+  };
+
+  // ----- Problem-Meldungen (Dokument meldungen/<fahrerKey>, ein Dokument je Fahrer) -----
+  function deviceKey() {
+    var k = ls.get(DEVICE_LS);
+    if (!k) { k = M.uid('dev'); ls.set(DEVICE_LS, k); }
+    return k;
+  }
+  function driverKey() { return Promise.resolve(caps.userId || deviceKey()); }
+  function cleanItem(it) {
+    it = it || {};
+    return {
+      at: typeof it.at === 'number' ? it.at : 0, date: sstr(it.date, 10), tour: sstr(it.tour, 120),
+      no: M.toInt(it.no, 0), label: sstr(it.label, 160), name: sstr(it.name, 120), helpKey: sstr(it.helpKey, 190),
+      reason: sstr(it.reason, 500), by: sstr(it.by, 80),
+      status: it.status === 'erledigt' ? 'erledigt' : 'offen',
+      doneAt: typeof it.doneAt === 'number' ? it.doneAt : null,
+      sample: !!it.sample // Meldung aus einer Beispiel-Tour
+    };
+  }
+  var rep = { list: [], state: 'aus', listeners: [], watching: false, docs: {} };
+  function repEmit() {
+    var out = { list: rep.list.slice(), state: rep.state };
+    rep.listeners.slice().forEach(function (fn) { try { fn(out); } catch (e) { /* egal */ } });
+  }
+  function repFlatten() {
+    var all = [];
+    Object.keys(rep.docs).forEach(function (owner) {
+      var items = (rep.docs[owner] && rep.docs[owner].items) || {};
+      Object.keys(items).forEach(function (id) {
+        var it = cleanItem(items[id]);
+        all.push(Object.assign({ id: id, owner: owner }, it));
       });
-      persistHelps(); emitHelps();
+    });
+    all.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    rep.list = all;
+  }
+  async function repGet(path) {
+    var snap = await ns.db.doc(path).get();
+    var d = snap && snap.exists !== false ? snap.data() : null;
+    return d ? M.clone(d) : null;
+  }
+  function itemsOf(d) { return d && d.items && typeof d.items === 'object' ? d.items : {}; }
+  function trimItems(items) {
+    var keys = Object.keys(items);
+    if (keys.length <= REPORT_MAX_ITEMS) return false;
+    var done = keys.filter(function (k) { return items[k] && items[k].status === 'erledigt'; })
+      .sort(function (a, b) { return (items[a].at || 0) - (items[b].at || 0); });
+    var cut = false;
+    while (keys.length > REPORT_MAX_ITEMS && done.length) { delete items[done.shift()]; keys = Object.keys(items); cut = true; }
+    return cut;
+  }
+  var reports = {
+    key: driverKey,
+    state: function () { return rep.state; },
+    list: function () { return rep.list.slice(); },
+    // r: { id, at, date, tour, no, label, name, helpKey, reason, by } -> { ok, reason }
+    add: async function (r) {
+      if (!ns.db) return { ok: false, reason: 'no_db' };
+      if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
+      var key = await driverKey();
+      var path = 'meldungen/' + key;
+      var item = cleanItem(Object.assign({}, r, { status: 'offen', doneAt: null }));
+      var res = await writeChain(path, async function () {
+        var cur = await repGet(path);
+        var by = item.by;
+        if (cur) {
+          var items = Object.assign({}, itemsOf(cur)); items[r.id] = item;
+          if (trimItems(items)) return ns.db.doc(path).set({ uid: key, by: by, updatedAt: Date.now(), items: items });
+          var patch = { uid: key, by: by, updatedAt: Date.now(), items: {} };
+          patch.items[r.id] = item;
+          return ns.db.doc(path).update(patch);
+        }
+        var fresh = {}; fresh[r.id] = item;
+        return ns.db.doc(path).set({ uid: key, by: by, updatedAt: Date.now(), items: fresh });
+      });
+      return res.ok ? { ok: true } : { ok: false, reason: (res.error && res.error.code) || 'error' };
     },
-    dropSample: function () {
-      Object.keys(helpMap).forEach(function (k) { if (helpMap[k].sample) delete helpMap[k]; });
-      persistHelps(); emitHelps();
+    // eigene Meldung zurückziehen
+    remove: async function (id) {
+      if (!ns.db) return { ok: false, reason: 'no_db' };
+      if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
+      var key = await driverKey();
+      return reports.removeAs(key, id);
     },
-    clearLocal: function () { helpMap = {}; ls.del(HELP_LS); emitHelps(); }
+    // Admin: Meldung (beliebiger Fahrer) löschen
+    removeAs: async function (owner, id) {
+      if (!ns.db || !owner) return { ok: false, reason: 'no_db' };
+      if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
+      var path = 'meldungen/' + owner;
+      var res = await writeChain(path, async function () {
+        var cur = await repGet(path);
+        if (!cur || !(id in itemsOf(cur))) return 'none';
+        var items = Object.assign({}, itemsOf(cur)); delete items[id];
+        return ns.db.doc(path).set(Object.assign({}, cur, { items: items, updatedAt: Date.now() }));
+      });
+      return res.ok ? { ok: true } : { ok: false, reason: (res.error && res.error.code) || 'error' };
+    },
+    // Admin: erledigt umschalten
+    setStatus: async function (owner, id, done) {
+      if (!ns.db || !owner) return { ok: false, reason: 'no_db' };
+      if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
+      var path = 'meldungen/' + owner;
+      var res = await writeChain(path, async function () {
+        var cur = await repGet(path);
+        if (!cur || !(id in itemsOf(cur))) return 'none';
+        var patch = { updatedAt: Date.now(), items: {} };
+        patch.items[id] = { status: done ? 'erledigt' : 'offen', doneAt: done ? Date.now() : null };
+        return ns.db.doc(path).update(patch);
+      });
+      return res.ok ? { ok: true } : { ok: false, reason: (res.error && res.error.code) || 'error' };
+    },
+    // Admin-Liste: ein onSnapshot auf die Sammlung; startet nur für Admins mit db
+    watch: function (fn) {
+      rep.listeners.push(fn);
+      try { fn({ list: rep.list.slice(), state: rep.state }); } catch (e) { /* egal */ }
+      if (caps.isAdmin && settled.db && settled.user) reports.startWatch();
+      return function () { rep.listeners = rep.listeners.filter(function (f) { return f !== fn; }); };
+    },
+    startWatch: function () {
+      if (rep.watching || !ns.db || !caps.isAdmin) return;
+      rep.watching = true; rep.state = 'laedt'; repEmit();
+      var timer = setTimeout(function () { /* nur Hinweis: bleibt 'laedt', bis die Plattform antwortet */ }, 10000);
+      try {
+        ns.db.collection('meldungen').onSnapshot(function (snap) {
+          clearTimeout(timer);
+          rep.docs = {};
+          snap.docs.forEach(function (d) { var v = d.data(); if (v) rep.docs[d.id] = v; });
+          repFlatten(); rep.state = 'bereit'; repEmit();
+        }, function () { clearTimeout(timer); rep.state = 'fehler'; repEmit(); });
+      } catch (e) { clearTimeout(timer); rep.watching = false; rep.state = 'fehler'; repEmit(); }
+    }
   };
 
   App.platform = {
     ls: ls, probe: probe, caps: getCaps, onCaps: onCaps, ask: ask,
     speak: speak, stopSpeaking: stopSpeaking, wakeLock: wakeLock,
-    helps: helps, photos: photos, resizeImage: resizeImage, decodeImage: decodeImage,
+    helps: helps, products: products, central: central, reports: reports, photos: photos,
+    canPush: canPush, resizeImage: resizeImage, decodeImage: decodeImage,
     makeCanvas: makeCanvas, canvasToBlob: canvasToBlob,
-    PHOTO_MAX_SIDE: PHOTO_MAX_SIDE,
+    PHOTO_MAX_SIDE: PHOTO_MAX_SIDE, PRODUCT_PHOTO_MAX_SIDE: PRODUCT_PHOTO_MAX_SIDE,
     // nur für Tests: Zustand zurücksetzen
     _reset: function () {
       probing = null; caps = M.defaultCaps();
       ns = { sample: null, db: null, user: null, assets: null, tts: null };
-      watching = false; helpMap = {}; pending = {}; chains = {};
+      settled = { db: false, user: false }; wchains = {};
+      helps._reset(); products._reset(); centralSync._reset();
+      rep.list = []; rep.state = 'aus'; rep.watching = false; rep.docs = {};
     }
   };
 })();
