@@ -1184,9 +1184,17 @@
     var st = lib.useState(0), force = st[1];
     var seen = App.store.getState();
     lib.useEffect(function () {
-      var unsub = App.store.subscribe(function () { force(function (n) { return n + 1; }); });
-      if (App.store.getState() !== seen) force(function (n) { return n + 1; });
-      return unsub;
+      var timer = null, alive = true;
+      var bump = function () { force(function (n) { return n + 1; }); };
+      // Neu gezeichnet wird erst in einer eigenen Aufgabe, nie mitten in einem Klick: Viele Knöpfe sind echte
+      // Navigations-Links, die beim Antippen zugleich den Zustand ändern. Würde sich ihr href noch während des
+      // Klicks ändern, folgte der Browser der neuen Adresse (dem übernächsten statt dem nächsten Stopp).
+      var unsub = App.store.subscribe(function () {
+        if (timer) return;
+        timer = setTimeout(function () { timer = null; if (alive) bump(); }, 0);
+      });
+      if (App.store.getState() !== seen) bump();
+      return function () { alive = false; if (timer) { clearTimeout(timer); timer = null; } unsub(); };
     }, []);
     return App.store.getState();
   }
