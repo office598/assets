@@ -158,3 +158,114 @@ Seitenregeln: Gutter `padding-left: max(16px, env(safe-area-inset-left, 0px))` (
 
 ## 7. Abnahme
 `node tools/test-core.mjs` grün; `node tools/smoke.mjs --mock` ohne Fehler und ohne horizontales Scrollen; die Beispiel-Tour lässt sich per Skript von Start bis Fertig durchspielen; ohne `window.claude` startet die Seite fehlerfrei und bietet Handeingabe und Beispiel an. Abschlussbericht kurz: was fertig ist, was offen blieb, was vom anderen Teil fehlt.
+
+## 8. Runde 2 – Navigation ab Stopp 1, Produktbilder, Admin-Bereich, Kilometer und Verdienst
+
+Rückmeldung aus dem ersten Test: (1) beim ersten Stopp öffnet sich keine Navigation, erst ab dem zweiten; (2) neue Fahrer kennen die Produkte nicht – Produktbild beim Antippen; (3) Fotos und Wegbeschreibungen sollen zentral in einer Kundenkartei gepflegt werden und allen Fahrern automatisch erscheinen, Probleme der Fahrer sollen beim Admin ankommen, dazu oben ein Umschalter in einen Admin-Bereich; (4) am Ende der Tour Kilometer und Netto-Verdienst (Vergütung je Stück, Mindestbetrag je Tour).
+
+Abschnitte 1–7 gelten weiter. Wo Abschnitt 8 etwas anderes sagt, gilt Abschnitt 8.
+
+### 8.1 Rollen und was die Plattform erlaubt
+
+- **Admin** ist, wer das Artefakt besitzt oder bearbeiten darf: `caps.isAdmin = isOwner() || canEdit()` (Fähigkeit `user`, beides ohne Deklaration lesbar). `caps.isOwner` zusätzlich.
+- **Zentral schreiben** dürfen nur Besitzer, Bearbeiter und Mitwirkende aus der Organisation des Besitzers. Wer von außen mit einem eigenen (auch kostenlosen) Konto kommt, liest zentrale Daten nur. `caps.canWrite = await user.can('data.write')` ist `true`, `false` oder `null` (unbekannt: versuchen). Lehnt die Plattform ein korrektes Schreiben mit `invalid_argument` ab, setzt die Logik `caps.writeRefused = true` und versucht es in diesem Besuch nicht mehr. `sel.mayWrite(state)` = `caps.db && caps.canWrite !== false && !caps.writeRefused`.
+- Zentrale Daten werden nur gelesen, wenn jemand angemeldet ist. **Alles muss auch ohne `db` funktionieren** (dann nur auf dem Gerät).
+- Sammlungen und Regeln (werden beim Veröffentlichen erklärt, nicht im Code):
+
+| Pfad | Inhalt | lesen | schreiben |
+|---|---|---|---|
+| `hilfen/<helpKey>` | Kundenkartei (Zugangshilfen) | alle | Mitwirkende und höher |
+| `produkte/<productKey>` | Produktkatalog | alle | Admin |
+| `config/app` | zentrale Vorgaben | alle | Admin |
+| `meldungen/<fahrerKey>` | Problem-Meldungen, ein Dokument je Fahrer | Admin; jeder sein eigenes | Admin; jeder sein eigenes |
+
+  Regeln: `{path:"produkte",write:"admin"}`, `{path:"config",write:"admin"}`, `{path:"meldungen",read:"admin",write:"admin"}`, `{path:"meldungen/{self}",read:"interact",write:"interact"}`. `fahrerKey` ist deshalb genau `await user.id()`; hat ein Admin keine Kennung, eine zufällige Gerätekennung (`localStorage['fruehtour-device']`).
+- Die Tour selbst bleibt auf dem Gerät. In `meldungen` stehen je Problem Datum, Tour, Stoppnummer, Adresse, Name, Grund und Fahrername – das ist gewollt und nur für Admins lesbar.
+- `db`-Regeln aus `db.d.ts` beachten: `update()` verlangt ein vorhandenes Dokument und führt verschachtelte Objekte zusammen (Felder löschen geht nur über `set()` mit dem ganzen Dokument); je Dokument ein Schreibvorgang nach dem anderen; genau ein `onSnapshot` je Sammlung/Dokument, nie aus dem Rendern heraus.
+
+### 8.2 Zustand (Ergänzungen)
+
+```js
+settings: { …, pay: { perPiece: null, minPerTour: null } }      // null = zentrale Vorgabe verwenden
+screen:   … | 'admin' | 'produkte' | 'fahrtenbuch'              // 'hilfen' bleibt und heißt in der Oberfläche „Kundenkartei“
+adminTab: 'meldungen' | 'kartei' | 'produkte' | 'zentral'
+caps:     { …, isAdmin:false, isOwner:false, canWrite:null, writeRefused:false }
+tour:     { …, kmDriven: null /* vom Fahrer eingegeben */, etappeNav: null /* id des ersten Stopps der zuletzt in Maps geöffneten Etappe */ }
+stop:     { …, navAt: null /* ms: Navigation zu diesem Stopp wurde aus der App gestartet */,
+               report: null | { id, sent: true|false } }
+helps[key]:    { …, label, address:'', plz:'', city:'', name:'' /* nur wenn ein Admin ihn einträgt */ }
+products: { [productKey]: { name, text:'', thumb:'' /* kleine data:-URL, ca. 96 px */, photos:[ { id, url, caption, kind } ], updatedAt, by } }
+central:  null | { start:{ label:'', address:'' }, pay:{ perPiece:null, minPerTour:null }, contact:{ whatsapp:'' }, updatedAt, by }
+reports:  [ { id, owner /* fahrerKey */, at, date, tour, no, label, name, helpKey, reason, by, status:'offen'|'erledigt', doneAt:null } ]  // nur bei Admins gefüllt, neueste zuerst
+reportsState: 'aus' | 'laedt' | 'bereit' | 'fehler'
+history:  [ { id, date, title, stops, done, problems, pieces, km, minutes, earned, startedAt, finishedAt } ]   // neueste zuerst, höchstens 120, ohne Kundendaten
+```
+`lastTour` bleibt bestehen (= jüngster Eintrag). Alte gespeicherte Stände ohne die neuen Felder müssen sauber laden (fehlende Felder ergänzen; aus einem alten `lastTour` wird der erste `history`-Eintrag).
+
+### 8.3 Aktionen (Ergänzungen)
+
+- **Navigation:** `markNav(stopId)` · `startDriving()` (Phase und Bildschirm `fahren`; setzt `navAt` beim ersten offenen Stopp, im Etappen-Modus stattdessen `etappeNav`) · `markDoneNav(stopId)` (wie `markDone`, setzt zusätzlich `navAt` beim dann nächsten offenen Stopp) · `markEtappeNav()` · `startEtappe()` bleibt. `reopen(stopId)` löscht `navAt`. `undo()` stellt `navAt` und `report` des Stopps wieder her.
+- **Meldungen:** `markProblem(stopId, reason)` legt zusätzlich `stop.report = { id, sent:false }` an und schickt die Meldung los (ein Versuch); das Ergebnis setzt `sent`. `undo()`/`reopen()` eines Problem-Stopps ziehen die Meldung zurück. `retryReports()` → `Promise<{ sent, failed }>`: ein weiterer Versuch für alle nicht gesendeten Meldungen der Tour; läuft automatisch genau einmal, wenn die Fähigkeiten bereit sind, und einmal bei `finishTour()`, sonst nur auf Tipp. Admin: `resolveReport(owner, id, done)` · `removeReport(owner, id)`. Der Admin-Abruf startet von selbst, sobald `caps.isAdmin && caps.db` (ein `onSnapshot` auf `meldungen`).
+- **Produkte** (nur Admin, sonst `{ ok:false, reason:'forbidden' }`): `saveProduct(key, { name, text })` · `addProductPhoto(key, file)` → `{ ok, reason }` (höchstens 3 Fotos, lange Kante höchstens 1000 px; aus dem ersten Foto entsteht `thumb`) · `removeProductPhoto(key, photoId)` · `removeProduct(key)`.
+- **Kundenkartei:** `saveHelp(key, patch)` nimmt zusätzlich `address`, `plz`, `city`, `name` · `createHelp({ address, plz, city, name })` → `{ ok, key, existed }` (bildet `helpKey` und `label` „Straße 1, PLZ Ort“).
+- **Zentrale Vorgaben** (nur Admin): `saveCentral(patch)` → `Promise<boolean>`.
+- **Kilometer/Fahrtenbuch:** `setKm(zahl | null)` · `discardTour()` schreibt die Zusammenfassung jeder echten (nicht Beispiel-)Tour, die gestartet wurde, nach `history` · `removeHistory(id)`.
+- **Admin-Ansicht:** `setAdminTab(tab)`; Umschalten über `go('admin')` und `go(<Fahrer-Bildschirm>)`.
+
+### 8.4 Selektoren (Ergänzungen)
+
+- `eff(state)` → `{ start:{ label, address }, perPiece, minPerTour, whatsapp }`: eigene Einstellung gewinnt, wenn sie gesetzt ist, sonst die zentrale Vorgabe, sonst leer/`null`. `navUrlTo(state,'start')` nutzt das.
+- `startUrl(state)` → der Link, den „Tour starten“ öffnet (erster offener Stopp bzw. die Etappe; `''` ohne Ziel).
+- `etappe(state)` zusätzlich `opened` (diese Etappe wurde schon in Maps geöffnet) und `nextUrl` (Link der Etappe, die `startEtappe()` jetzt beginnen würde, sonst `''`).
+- `productInfo(state, name)` → immer ein Objekt `{ key, name, text, thumb, photos, has }` (`has` = es gibt Foto oder Text).
+- `productList(state)` → Katalog plus Artikel der aktuellen Tour ohne Eintrag: `[ { key, name, text, thumb, photos, has, inTour, qty } ]`, nach Name sortiert.
+- `kartei(state, query)` → `[ { key, label, name, help, inTour, stopNo } ]` (Suche über Adresse, Ort, Name, Text) · `tourAddresses(state)` → `[ { key, label, no, has } ]` für die Stopps der aktuellen Tour.
+- `earnings(state, tour?)` → `{ pieces, perPiece, raw, min, total, minApplied, known }` (`raw` = Stück × Satz auf Cent gerundet; `total` = mindestens `min`; `known:false`, solange kein Satz hinterlegt ist). Gezählt werden alle Stück der Liste.
+- `distance(tour)` → `{ km, source:'eingabe'|'liste'|null }` · `duration(tour)` → Minuten oder `null`.
+- `months(state)` → `['2026-12', …]` · `monthStats(state, 'YYYY-MM')` → `{ tours, stops, pieces, km, minutes, earned }`.
+- `openReports(state)` → Anzahl offener Meldungen (Admin) · `unsentReports(tour)` → Stopps mit nicht gesendeter Meldung.
+- `problemShare(state)` → `{ text, url }`: Text mit allen Problem-Stopps der Tour (Tour, Datum, je Stopp Nummer, Adresse, Name, Grund, am Ende der Fahrername) und Link `https://wa.me/<Ziffern>?text=…` bzw. ohne hinterlegte Nummer `https://wa.me/?text=…`.
+- `mayWrite(state)` siehe 8.1.
+
+### 8.5 Logik im Einzelnen (Teil A)
+
+- `platform.js`: Rollen lesen; die Abgleich-Logik der Zugangshilfen so verallgemeinern, dass sie auch `produkte` trägt (lokaler Zwischenspeicher `fruehtour-produkte-v1`); abgelehntes Schreiben wie in 8.1 (Eintrag bleibt auf dem Gerät, `unsynced`, kein Dauerversuch bei jedem Snapshot); `P.central` (Dokument `config/app`, ein `onSnapshot`, Zwischenspeicher `fruehtour-central-v1`, `save`); `P.reports` (`add`, `remove`, Admin: `watch`, `setStatus`, `removeAs`). Meldungs-Dokument: `{ uid, by, updatedAt, items: { [id]: { at, date, tour, no, label, name, helpKey, reason, by, status, doneAt } } }`; hinzufügen per `get()` → `update()` bzw. `set()`; entfernen per `get()` → `set()`; über 150 Einträgen die ältesten erledigten verwerfen.
+- Beträge: Komma und Punkt als Dezimalzeichen annehmen (`M.parseMoney('0,5')` → `0.5`), Ausgabe `M.fmtMoney(12.5)` → „12,50 €“, `M.fmtKm`.
+- `tools/mock-claude.js`: `__mockClaudeConfig.level` = `'owner'` (Standard) | `'admin'` | `'interact'` | `'view'` steuert `isOwner`/`canEdit`/`can` und setzt die Regeln aus 8.1 durch (abgelehntes Schreiben: `{ code:'invalid_argument' }`; `meldungen` unter Admin: nur das eigene Dokument sichtbar); `update()` mit verschachteltem Zusammenführen und Fehler bei fehlendem Dokument; `__mockClaudeConfig.seed = { 'produkte/kornspitz': {…}, 'config/app': {…}, 'meldungen/u_test': {…} }` füllt die Datenbank vor dem Start.
+- `tools/test-core.mjs` zusätzlich: `navAt`-Ablauf (Start, `markDoneNav`, Problem, `reopen`, `undo`); `startUrl` einzeln und Etappe; `etappe().opened/nextUrl`; `earnings` unter und über dem Mindestbetrag und ohne Satz; `eff` (eigen vor zentral); `distance`; `history` und `monthStats`; Laden eines alten Speicherstands; Produkt speichern/Foto/entfernen als Admin und abgelehnt als Fahrer; Meldung senden, zurückziehen, als Admin erledigen und löschen; Meldung bei Stufe `view` bleibt `sent:false` und `writeRefused` wird gesetzt; `problemShare`; `createHelp`. Beispielzahlen in Tests frei wählen (z. B. 0,50 je Stück, Mindestbetrag 40) – keine echten Sätze, Namen oder Adressen.
+
+### 8.6 Oberfläche (Teil B)
+
+**Fahren – der Hauptknopf sagt immer, was als Nächstes zu tun ist.**
+- „Tour starten“ (Packen) und „Gleich losfahren“ (Prüfen) sind echte Links auf `sel.startUrl(s)` und rufen `startDriving()`; ohne Ziel normale Knöpfe.
+- Einzeln: Hat der aktuelle Stopp kein `navAt` (erster Stopp, nach einem Problem, nach Wieder-Öffnen) und gibt es einen Link, ist der Hauptknopf **„Navigation starten“** (Link zum aktuellen Stopp, `markNav`). In der zweiten Reihe steht dann an erster Stelle „Zugestellt“ (kleiner, als Link zum nächsten Stopp mit `markDoneNav`, beim letzten Stopp als Knopf). Mit `navAt`: Hauptknopf „Zugestellt & weiter“ (Link zum nächsten Stopp, `markDoneNav`), zweite Reihe „Navigation“ wie bisher.
+- Etappen: ist die laufende Etappe noch nicht geöffnet (`!et.opened`), Hauptknopf „Etappe in Google Maps öffnen“ (`markEtappeNav`); danach „Zugestellt“; nach dem letzten Stopp der Etappe „Nächste Etappe öffnen“ als Link auf `et.nextUrl` (`startEtappe()` + `markEtappeNav()`).
+- Nach „Problem“: Hinweis sagt, ob die Meldung beim Admin angekommen ist („Problem gemeldet“ / „Problem gespeichert – noch nicht gesendet“).
+
+**Produkte.**
+- Packen (Ladeliste und Sackerl): rechts in jeder Artikelzeile ein kleines Vorschaubild (48 px, `thumb`), wenn es eines gibt; antippen öffnet das **Produktblatt** (großes Foto, weitere Fotos blätterbar, Name, Beschreibung). Der Rest der Zeile hakt weiter ab. Ohne Foto: für Admins ein kleiner Kamera-Knopf an derselben Stelle, für Fahrer nichts (gibt es nur Text, ein kleines Info-Zeichen).
+- Produktblatt für Admins zusätzlich: Foto aufnehmen/auswählen, Foto entfernen, Beschreibung, Speichern. Lädt ein Foto nicht, das Vorschaubild groß zeigen.
+- Bildschirm „Produkte“ (Menü, für alle): Raster mit Bild und Name, Suche; für Admins oben „Ohne Foto zuerst“ und „Produkt hinzufügen“.
+
+**Admin-Bereich.**
+- Nur für Admins: oben in der Kopfleiste ein Umschalter „Fahrer | Admin“, an „Admin“ die Zahl offener Meldungen. „Admin“ öffnet `screen:'admin'` mit vier Reitern.
+- *Meldungen:* offen zuerst; je Meldung Grund, „Stopp 7 · Musterweg 3, 5300 Hallwang“, Name, Tour, Datum und Uhrzeit, Fahrer; Aktionen „Erledigt“ (umschaltbar), „Hilfe anlegen“ bzw. „Hilfe öffnen“ (Karteieintrag dieser Adresse), „Löschen“. Filter „Offen | Alle“. Leerer Zustand und Ladezustand.
+- *Kundenkartei:* dieselbe Liste wie im Menüpunkt „Kundenkartei“ (früher „Zugangshilfen“), für Admins mit „Neue Adresse“ (Straße und Hausnummer, PLZ, Ort, optional Name → danach der gewohnte Hilfe-Editor) und „Löschen“; darüber ein einklappbarer Abschnitt „Aktuelle Tour“ mit allen Stopps und dem Vermerk, ob es schon einen Eintrag gibt. Fahrer sehen die Kartei mit Suche und können bearbeiten, aber nicht löschen oder neu anlegen. Einträge, die nur auf dem Gerät liegen, tragen den Vermerk „nur auf diesem Gerät“.
+- *Produkte:* der Produkte-Bildschirm.
+- *Zentral:* Startadresse (Bezeichnung und Adresse), Vergütung je Stück, Mindestbetrag je Tour, WhatsApp-Nummer für Meldungen; Hinweis, dass diese Vorgaben für alle gelten, die nichts Eigenes eingestellt haben.
+
+**Fertig.** Vier Kennzahlen: Zeit, Kilometer, Stück, Verdienst netto. Kilometer antippbar (ein Feld „Gefahrene Kilometer“, vorbelegt mit dem Wert der Liste; Herkunft klein darunter: „laut Liste“ / „eingegeben“). Unter dem Verdienst die Rechnung in einer Zeile („89 Stück × 0,50 € = 44,50 €“, bei Mindestbetrag „auf 50,00 € aufgerundet“); ohne hinterlegten Satz ein Link in die Einstellungen. Bei Problemen die Liste mit Sendestatus; sind Meldungen nicht gesendet: „Nochmal senden“ und „Per WhatsApp schicken“ (Link aus `problemShare`).
+
+**Fahrtenbuch** (Menü; auch über die Zeile „Letzte Tour“ am Start): Monat wählen, Summen (Touren, Stück, Kilometer, Zeit, Verdienst), darunter die Touren; Eintrag löschbar.
+
+**Einstellungen:** zusätzlich „Vergütung je Stück“ und „Mindestbetrag je Tour“ (leer = zentrale Vorgabe, die als Platzhalter erscheint); bei der Startadresse ebenso.
+
+**Menü:** Start/Tour, Produkte, Kundenkartei, Fahrtenbuch, Einstellungen.
+
+### 8.7 Abnahme Runde 2
+
+Wie Abschnitt 7, dazu: Beispiel-Tour per Skript von „Tour starten“ bis „Fertig“ – beim ersten Stopp ist der Hauptknopf „Navigation starten“ bzw. der Start-Link trägt die Adresse des ersten Stopps; mit `level:'view'` gibt es keinen Admin-Umschalter und kein Schreiben; mit `level:'owner'` lassen sich ein Produkt mit Foto, ein Karteieintrag und die zentralen Vorgaben anlegen und eine Meldung erscheint im Admin-Bereich.
+
+## 9. Später (nicht jetzt bauen)
+
+Geführte Tour durch die App mit Sprechblasen: der erklärte Bereich bleibt hell, der Rest wird abgedunkelt; Schritt für Schritt durch alle Funktionen. Kommt, sobald die App vorzeigbar ist.
