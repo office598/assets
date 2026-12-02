@@ -91,7 +91,7 @@
     return {
       name: '', start: { label: '', address: '' }, home: { address: '' }, navApp: 'google',
       speak: false, theme: 'auto', deadline: { weekday: '06:30', weekend: '08:30' }, setupDone: false,
-      pay: { perPiece: null, minPerTour: null }
+      pay: { perPiece: null, minPerTour: null }, guideSeen: false
     };
   }
   function defaultCaps() {
@@ -135,7 +135,8 @@
       settings: defaultSettings(), screen: 'start',
       import: { pages: [], running: false, error: '', progress: '' },
       tour: null, helps: {}, caps: defaultCaps(), lastTour: null,
-      products: {}, central: null, reports: [], reportsState: 'aus', history: [], adminTab: 'meldungen'
+      products: {}, central: null, reports: [], reportsState: 'aus', history: [], adminTab: 'meldungen',
+      demo: false, guide: null, guideView: null
     };
   }
 

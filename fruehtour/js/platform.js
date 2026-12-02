@@ -15,6 +15,10 @@
   var THUMB_SIDE = 128;
   var REPORT_MAX_ITEMS = 150;
 
+  // Vorführmodus (Führung): nichts Zentrales schreiben, nicht Claude fragen, keine Fotos ablegen
+  var demo = false;
+  function setDemo(v) { demo = !!v; if (demo) stopSpeaking(); }
+
   // ---------- sicherer Speicher ----------
   var ls = {
     get: function (k) { try { return typeof localStorage !== 'undefined' ? localStorage.getItem(k) : null; } catch (e) { return null; } },
@@ -116,11 +120,12 @@
   }
 
   var ask = {
-    available: function () { return !!(ns.sample && typeof ns.sample.json === 'function'); },
+    available: function () { return !demo && !!(ns.sample && typeof ns.sample.json === 'function'); },
     // prompt: String; opts: { images:[Blob], tier:'default'|'complex'|'quick', signal, onText(text) }
     json: function (prompt, opts) {
       opts = opts || {};
       var s = ns.sample;
+      if (demo) return Promise.reject({ code: 'not_granted', message: 'Vorführmodus' });
       if (!s || typeof s.json !== 'function') {
         return Promise.reject({ code: 'not_granted', message: 'sample nicht verfügbar' });
       }
@@ -288,6 +293,7 @@
     // Foto verkleinern und ablegen -> { ok, photo, reason }
     // opts: { maxSide } (Standard 1280)
     add: async function (file, caption, opts) {
+      if (demo) return { ok: false, reason: 'demo' };
       var rz;
       try { rz = await resizeImage(file, (opts && opts.maxSide) || PHOTO_MAX_SIDE, 0.82); } catch (e) { return { ok: false, reason: 'unreadable' }; }
       if (ns.assets && typeof ns.assets.upload === 'function') {
@@ -303,7 +309,7 @@
       return { ok: true, photo: { id: id, url: objUrl(id, rz.blob), caption: caption || '', kind: 'local' } };
     },
     remove: async function (photo) {
-      if (!photo) return;
+      if (!photo || demo) return;
       if (photo.kind === 'local') {
         try { await idbDo('readwrite', function (st) { return st.delete(photo.id); }); } catch (e) { /* egal */ }
         try { if (objectUrls[photo.id]) URL.revokeObjectURL(objectUrls[photo.id]); } catch (e) { /* egal */ }
@@ -335,7 +341,7 @@
   };
 
   // ---------- Schreiben nur, wenn es Sinn hat ----------
-  function canPush() { return !!ns.db && caps.canWrite !== false && !caps.writeRefused; }
+  function canPush() { return !demo && !!ns.db && caps.canWrite !== false && !caps.writeRefused; }
   // Die Plattform hat ein korrektes Schreiben abgelehnt: in diesem Besuch nicht mehr versuchen
   function noteWriteError(e) {
     if (e && e.code === 'invalid_argument' && !caps.writeRefused) { caps.writeRefused = true; emitCaps(); }
@@ -470,7 +476,7 @@
         } catch (e) { watching = false; }
       },
       save: function (key, entry) {
-        if (!key) return Promise.resolve(false);
+        if (!key || demo) return Promise.resolve(false);
         var h = cfg.clean(entry);
         var old = map[key];
         if (old && old.sample) h.sample = true;
@@ -481,6 +487,7 @@
         return h.sample ? Promise.resolve(true) : pushRemote(key);
       },
       remove: function (key) {
+        if (demo) return Promise.resolve(false);
         var old = map[key];
         delete map[key];
         persist();
@@ -493,16 +500,18 @@
       },
       // Beispiel-Einträge lokal anlegen (nie nach db)
       putSample: function (m) {
+        if (demo) return;
         Object.keys(m || {}).forEach(function (k) {
           if (!map[k] || map[k].sample) map[k] = cfg.clean(Object.assign({}, m[k], { sample: true }));
         });
         persist(); emit();
       },
       dropSample: function () {
+        if (demo) return;
         Object.keys(map).forEach(function (k) { if (map[k].sample) delete map[k]; });
         persist(); emit();
       },
-      clearLocal: function () { map = {}; ls.del(cfg.lsKey); emit(); },
+      clearLocal: function () { if (demo) return; map = {}; ls.del(cfg.lsKey); emit(); },
       _reset: function () { map = {}; pending = {}; watching = false; }
     };
     return api;
@@ -650,6 +659,7 @@
     list: function () { return rep.list.slice(); },
     // r: { id, at, date, tour, no, label, name, helpKey, reason, by } -> { ok, reason }
     add: async function (r) {
+      if (demo) return { ok: false, reason: 'demo' };
       if (!ns.db) return { ok: false, reason: 'no_db' };
       if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
       var key = await driverKey();
@@ -672,6 +682,7 @@
     },
     // eigene Meldung zurückziehen
     remove: async function (id) {
+      if (demo) return { ok: false, reason: 'demo' };
       if (!ns.db) return { ok: false, reason: 'no_db' };
       if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
       var key = await driverKey();
@@ -679,6 +690,7 @@
     },
     // Admin: Meldung (beliebiger Fahrer) löschen
     removeAs: async function (owner, id) {
+      if (demo) return { ok: false, reason: 'demo' };
       if (!ns.db || !owner) return { ok: false, reason: 'no_db' };
       if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
       var path = 'meldungen/' + owner;
@@ -692,6 +704,7 @@
     },
     // Admin: erledigt umschalten
     setStatus: async function (owner, id, done) {
+      if (demo) return { ok: false, reason: 'demo' };
       if (!ns.db || !owner) return { ok: false, reason: 'no_db' };
       if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
       var path = 'meldungen/' + owner;
@@ -730,12 +743,12 @@
     ls: ls, probe: probe, caps: getCaps, onCaps: onCaps, ask: ask,
     speak: speak, stopSpeaking: stopSpeaking, wakeLock: wakeLock,
     helps: helps, products: products, central: central, reports: reports, photos: photos,
-    canPush: canPush, resizeImage: resizeImage, decodeImage: decodeImage,
+    canPush: canPush, setDemo: setDemo, isDemo: function () { return demo; }, resizeImage: resizeImage, decodeImage: decodeImage,
     makeCanvas: makeCanvas, canvasToBlob: canvasToBlob,
     PHOTO_MAX_SIDE: PHOTO_MAX_SIDE, PRODUCT_PHOTO_MAX_SIDE: PRODUCT_PHOTO_MAX_SIDE,
     // nur für Tests: Zustand zurücksetzen
     _reset: function () {
-      probing = null; caps = M.defaultCaps();
+      probing = null; caps = M.defaultCaps(); demo = false;
       ns = { sample: null, db: null, user: null, assets: null, tts: null };
       settled = { db: false, user: false }; wchains = {};
       helps._reset(); products._reset(); centralSync._reset();

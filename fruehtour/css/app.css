@@ -194,6 +194,7 @@ svg { flex: none; }
 
 /* ---------- Fahren ---------- */
 .drive-head { display: flex; align-items: center; gap: 12px; }
+.drive .row > .chip { flex: 0 1 auto; min-width: 0; white-space: normal; }
 .drive-head .where { font-family: var(--font-head); font-weight: 700; font-size: 22px; }
 .drive-head .clock { margin-left: auto; font-family: var(--font-head); font-weight: 700; font-size: 26px; }
 .stopcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 18px 16px; }
@@ -274,7 +275,8 @@ svg { flex: none; }
 .seg.tabs > button { flex: 0 1 auto; min-width: 0; font-size: 16px; padding: 0 4px; border-radius: 0; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
 @media (min-width: 380px) { .seg.tabs > button { font-size: 17px; padding: 0 6px; } }
 .seg.tabs > button[aria-pressed="true"] { background: transparent; color: var(--ink); box-shadow: inset 0 -3px 0 var(--accent); }
-.repbar { min-height: 48px; font-weight: 600; }
+.repbar { min-height: 48px; font-weight: 600; flex-wrap: wrap; }
+.repbar > .grow { white-space: nowrap; }
 .report .head { align-items: flex-start; gap: 6px; }
 .report .head .ib { margin: -10px -10px -6px 0; color: var(--muted); }
 .badge { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--bad); color: var(--surface); font-size: 14px; font-weight: 700; line-height: 1; }
@@ -315,6 +317,39 @@ svg { flex: none; }
 .summary.two .k .k2 { margin: 0; font-size: inherit; }
 .summary.two .wide .v { font-size: 44px; }
 .monthpick .h2 { font-size: 24px; }
+
+/* ---------- Führung ---------- */
+.guide { position: fixed; inset: 0; z-index: 100; overflow: hidden; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+.guide-catch { position: absolute; inset: 0; touch-action: none; }
+.guide-hole { position: absolute; margin: 0; border-radius: var(--r-ctl); pointer-events: none;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 100vmax rgba(5, 8, 11, .72);
+  transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease; }
+.guide-hole.none { box-shadow: 0 0 0 100vmax rgba(5, 8, 11, .72); }
+.guide-hole[data-snap] { transition: none; }
+.guide-bubble { position: absolute; max-width: 360px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-card); padding: 6px 14px 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
+.guide-bubble .g-head { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-right: -10px; }
+.guide-bubble .g-meta { flex: 1; font-size: 14px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.guide-bubble .g-close { margin: 0; color: var(--muted); }
+.guide-bubble .g-title { font-size: 23px; margin-top: 10px; }
+.guide-bubble .g-text { font-size: 16.5px; line-height: 1.38; margin: 6px 0 12px; }
+.guide-bubble .g-foot { display: flex; gap: 8px; }
+.guide-bubble .g-foot > * { flex: 1; }
+.guide-bubble .g-foot .btn.primary { min-height: 52px; font-size: 21px; flex: 1.4; }
+@media (max-height: 760px) {
+  .guide-bubble { padding-bottom: 10px; }
+  .guide-bubble .g-head { min-height: 44px; }
+  .guide-bubble .g-title { font-size: 21px; margin-top: 6px; }
+  .guide-bubble .g-text { font-size: 16px; line-height: 1.33; margin: 4px 0 10px; }
+  .guide-bubble .g-foot .btn.primary { min-height: 48px; font-size: 20px; }
+}
+.guide-arrow { position: absolute; width: 16px; height: 16px; margin-left: -8px; background: var(--surface); border: 1px solid var(--line); transform: rotate(45deg); }
+.side-below .guide-arrow { top: -9px; border-right: 0; border-bottom: 0; }
+.side-above .guide-arrow { bottom: -9px; border-left: 0; border-top: 0; }
+.credits { list-style: none; margin: 0; padding: 0; }
+.credits > li { padding: 10px 0; border-top: 1px solid var(--line); }
+.credits > li:first-child { border-top: 0; }
+.credit-link { display: inline-flex; align-items: center; min-height: 48px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .guide-hole { transition: none; } }
 
 @media (min-width: 720px) {
   .page { padding-top: 24px; }

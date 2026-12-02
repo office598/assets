@@ -325,7 +325,7 @@
     var storage = opts.storage || P.ls;
     var listeners = [];
     var persistTimer = null;
-    var mem = { blobs: {}, results: {}, ctl: null, token: 0, wantAdmin: false, retriedOnReady: false, inflight: {}, retrying: false };
+    var mem = { blobs: {}, results: {}, ctl: null, token: 0, wantAdmin: false, retriedOnReady: false, inflight: {}, retrying: false, demo: false, saved: null };
 
     // ---------- Wiederherstellen ----------
     function restore() {
@@ -362,6 +362,7 @@
       s.lastTour = o.lastTour || null;
       if (Array.isArray(o.history)) s.history = o.history.filter(function (h) { return h && h.id; }).slice(0, LOGBOOK_MAX);
       else if (s.lastTour) s.history = [historyFromLast(s.lastTour)];
+      s.settings.guideSeen = !!s.settings.guideSeen;
       if (ADMIN_TABS.indexOf(o.adminTab) >= 0) s.adminTab = o.adminTab;
       s.screen = SCREENS.indexOf(o.screen) >= 0 ? o.screen : 'start';
       if (TOUR_SCREENS.indexOf(s.screen) >= 0 && !s.tour) s.screen = 'start';
@@ -391,6 +392,13 @@
     state.caps = Object.assign(M.defaultCaps(), P.caps());
 
     // ---------- Grundfunktionen ----------
+    // Folgen geänderter Fähigkeiten: Admin-Bereich nur für Admins, nicht gesendete Meldungen einmal nachreichen
+    function applyCaps(c) {
+      if (state.screen === 'admin' && !state.caps.isAdmin) go('start');
+      else if (mem.wantAdmin && state.caps.isAdmin) { mem.wantAdmin = false; if (state.screen === 'start') go('admin'); }
+      else if (mem.wantAdmin && c.ready) mem.wantAdmin = false;
+      if (c.ready && !mem.retriedOnReady) { mem.retriedOnReady = true; retryReports(); }
+    }
     function getState() { return state; }
     function notify() { listeners.slice().forEach(function (fn) { try { fn(state); } catch (e) { /* egal */ } }); }
     function subscribe(fn) {
@@ -407,9 +415,11 @@
     }
     function flush() {
       if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
+      if (mem.demo) return; // Vorführmodus: nichts verlässt den Arbeitsspeicher
       try { storage.set(LS_KEY, serialize()); } catch (e) { /* egal */ }
     }
     function schedulePersist() {
+      if (mem.demo) return;
       if (opts.sync) return flush();
       if (persistTimer) return;
       persistTimer = setTimeout(flush, 250);
@@ -910,6 +920,7 @@
     }
     // ein Versuch; Ergebnis setzt report.sent. Wurde der Stopp inzwischen wieder geöffnet, wird die Meldung zurückgezogen.
     async function sendReport(tourId, stopId, rid) {
+      if (mem.demo) return { sent: false };
       var t = state.tour, st = t && t.id === tourId ? findStop(t, stopId) : null;
       if (!st || !st.report || st.report.id !== rid || st.status !== 'problem') return { sent: false };
       if (mem.inflight[rid]) return { sent: false };
@@ -926,14 +937,14 @@
       return { sent: !!res.ok };
     }
     function withdrawReport(rid) {
-      if (mem.inflight[rid]) return Promise.resolve(); // sendReport zieht selbst zurück
+      if (mem.demo || mem.inflight[rid]) return Promise.resolve(); // sendReport zieht selbst zurück
       return P.reports.remove(rid).catch(function () { /* egal */ });
     }
     // ein weiterer Versuch für alle nicht gesendeten Meldungen der Tour
     async function retryReports() {
       var out = { sent: 0, failed: 0 };
       var t = state.tour;
-      if (!t || mem.retrying) return out;
+      if (!t || mem.retrying || mem.demo) return out;
       mem.retrying = true;
       try {
         var todo = t.stops.filter(function (x) { return x.status === 'problem' && !(x.report && x.report.sent); });
@@ -950,11 +961,11 @@
       return out;
     }
     function resolveReport(owner, id, done) {
-      if (!state.caps.isAdmin) return Promise.resolve(false);
+      if (mem.demo || !state.caps.isAdmin) return Promise.resolve(false);
       return P.reports.setStatus(owner, id, !!done).then(function (r) { return !!r.ok; }, function () { return false; });
     }
     function removeReport(owner, id) {
-      if (!state.caps.isAdmin) return Promise.resolve(false);
+      if (mem.demo || !state.caps.isAdmin) return Promise.resolve(false);
       return P.reports.removeAs(owner, id).then(function (r) { return !!r.ok; }, function () { return false; });
     }
 
@@ -967,7 +978,7 @@
         Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat: lat, lng: lng } : null;
     }
     function saveHelp(key, patch) {
-      if (!key) return Promise.resolve(false);
+      if (!key || mem.demo) return Promise.resolve(false);
       patch = patch || {};
       var cur = state.helps[key] || { text: '', code: '', navPoint: null, photos: [] };
       var next = Object.assign({}, cur);
@@ -990,6 +1001,7 @@
     // neuer Karteieintrag (Admin-Ansicht) -> { ok, key, existed }
     function createHelp(p) {
       p = p || {};
+      if (mem.demo) return { ok: false, key: '', existed: false, reason: 'demo' };
       var address = M.str(p.address), plz = M.str(p.plz), city = M.str(p.city), name = M.str(p.name);
       var key = M.helpKey(address, plz);
       if (!address || !key) return { ok: false, key: '', existed: false, reason: 'empty' };
@@ -998,6 +1010,7 @@
       return { ok: true, key: key, existed: false };
     }
     async function addHelpPhoto(key, file, caption) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
       var cur = state.helps[key];
       if (cur && cur.photos.length >= 4) return { ok: false, reason: 'max' };
       var r = await P.photos.add(file, caption);
@@ -1008,6 +1021,7 @@
       return { ok: true };
     }
     async function removeHelpPhoto(key, photoId) {
+      if (mem.demo) return;
       var cur = state.helps[key];
       if (!cur) return;
       var photo = cur.photos.filter(function (p) { return p.id === photoId; })[0];
@@ -1016,6 +1030,7 @@
       await P.photos.remove(photo);
     }
     async function removeHelp(key) {
+      if (mem.demo) return;
       var cur = state.helps[key];
       if (!cur) return;
       var ps = cur.photos.slice();
@@ -1040,6 +1055,7 @@
     }
     function firstThumb(photos) { return (photos[0] && photos[0].thumb) || ''; }
     async function saveProduct(key, patch) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
       if (!state.caps.isAdmin) return forbidden();
       patch = patch || {};
       var cur = state.products[key] || null;
@@ -1055,6 +1071,7 @@
     }
     // file: Foto (lange Kante höchstens 1000 px); name nur nötig, wenn es den Eintrag noch nicht gibt und der Artikel nicht in der Tour steht
     async function addProductPhoto(key, file, name) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
       if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
       if (!key) return { ok: false, reason: 'empty' };
       var cur = state.products[key];
@@ -1073,6 +1090,7 @@
       return { ok: true };
     }
     async function removeProductPhoto(key, photoId) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
       if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
       var cur = state.products[key];
       if (!cur) return { ok: false, reason: 'missing' };
@@ -1086,6 +1104,7 @@
       return { ok: true };
     }
     async function removeProduct(key) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
       if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
       var cur = state.products[key];
       if (!cur) return { ok: false, reason: 'missing' };
@@ -1098,7 +1117,7 @@
     // ---------- Zentrale Vorgaben (nur Admin) ----------
     // patch: { start:{label,address}, pay:{perPiece,minPerTour}, contact:{whatsapp} } -> Promise<boolean> (true = in der Datenbank)
     async function saveCentral(patch) {
-      if (!state.caps.isAdmin) return false;
+      if (mem.demo || !state.caps.isAdmin) return false;
       patch = patch || {};
       var cur = state.central || { start: { label: '', address: '' }, pay: { perPiece: null, minPerTour: null }, contact: { whatsapp: '' } };
       var next = {
@@ -1122,6 +1141,7 @@
 
     // alles lokal löschen (Einstellungen)
     function resetAll() {
+      if (mem.demo) return;
       mem.token += 1;
       commit(['import'], function (s) { resetImport(s); });
       try { storage.del && storage.del(LS_KEY); } catch (e) { /* egal */ }
@@ -1134,8 +1154,73 @@
       notify();
     }
 
+
+    // ---------- Führung (Vorführmodus) ----------
+    // Während der Führung ändert sich nur der Arbeitsspeicher. Der echte Zustand wird gemerkt und beim Beenden
+    // unverändert zurückgegeben; nur was von der Plattform kommt, wird frisch gelesen.
+    var GUIDE_KEYS = ['screen', 'tour', 'adminTab', 'helps', 'products', 'central', 'reports', 'reportsState', 'history', 'guideView', 'lastTour', 'import', 'settings', 'caps'];
+    var GUIDE_CAPS = ['sample', 'images', 'maxImages', 'db', 'canWrite', 'writeRefused', 'isAdmin', 'isOwner', 'tts'];
+    function guideStart() {
+      if (mem.demo || state.import.running) return false;
+      flush();
+      mem.saved = state;
+      mem.demo = true;
+      P.setDemo(true);
+      commit([], function (s) { s.demo = true; s.guide = { i: 0 }; s.guideView = null; }, true);
+      return true;
+    }
+    function guideSet(patch) {
+      if (!mem.demo || !patch || typeof patch !== 'object') return false;
+      commit([], function (s) {
+        Object.keys(patch).forEach(function (k) {
+          if (GUIDE_KEYS.indexOf(k) < 0) return;
+          var v = patch[k];
+          if (k === 'screen') { if (SCREENS.indexOf(v) >= 0) s.screen = v; }
+          else if (k === 'adminTab') { if (ADMIN_TABS.indexOf(v) >= 0) s.adminTab = v; }
+          else if (k === 'caps') {
+            var c = Object.assign({}, s.caps);
+            Object.keys(v || {}).forEach(function (ck) { if (GUIDE_CAPS.indexOf(ck) >= 0) c[ck] = v[ck]; });
+            s.caps = c;
+          } else if (k === 'settings') s.settings = Object.assign({}, s.settings, M.clone(v));
+          else if (k === 'guideView') s.guideView = v ? { packTab: v.packTab === 'sack' ? 'sack' : 'lade' } : null;
+          else s[k] = v == null ? v : M.clone(v);
+        });
+      }, true);
+      return true;
+    }
+    function guideGo(i) {
+      if (!mem.demo || !(i >= 0) || i !== Math.floor(i)) return false;
+      commit([], function (s) { s.guide = { i: i }; }, true);
+      return true;
+    }
+    // Kopie der echten Fähigkeiten und Vorgaben, wie sie beim Start der Führung waren
+    function guideReal() {
+      var sv = mem.saved;
+      return sv ? { caps: M.clone(sv.caps), central: M.clone(sv.central) } : null;
+    }
+    function guideEnd() {
+      if (!mem.demo) return false;
+      var saved = mem.saved;
+      mem.saved = null; mem.demo = false;
+      P.setDemo(false);
+      var next = Object.assign({}, saved);
+      next.settings = Object.assign({}, saved.settings, { guideSeen: true });
+      if (opts.platform !== false) {
+        next.helps = P.helps.get(); next.products = P.products.get(); next.central = P.central.get();
+        next.caps = Object.assign(M.defaultCaps(), P.caps());
+        next.reports = P.reports.list(); next.reportsState = P.reports.state();
+      }
+      next.demo = false; next.guide = null; next.guideView = null;
+      state = next;
+      applyCaps(state.caps);
+      flush();
+      notify();
+      return true;
+    }
+
     var actions = {
       setSettings: setSettings, go: go,
+      guideStart: guideStart, guideSet: guideSet, guideGo: guideGo, guideEnd: guideEnd,
       importAdd: importAdd, importRemove: importRemove, importRun: importRun, importCancel: importCancel,
       reread: reread, loadSampleTour: loadSampleTour, newEmptyTour: newEmptyTour,
       updateStop: updateStop, addStop: addStop, removeStop: removeStop, moveStop: moveStop,
@@ -1155,19 +1240,16 @@
 
     // ---------- Plattform anbinden ----------
     if (opts.platform !== false) {
+      // Änderungen der Plattform kommen während der Führung nicht in den Zustand (erst beim Beenden)
       P.onCaps(function (c) {
+        if (mem.demo) return;
         commit([], function (s) { s.caps = Object.assign({}, M.defaultCaps(), c); }, true);
-        // Admin-Bereich: nur für Admins; nach dem Neuladen dorthin zurück, sobald bestätigt
-        if (state.screen === 'admin' && !state.caps.isAdmin) go('start');
-        else if (mem.wantAdmin && state.caps.isAdmin) { mem.wantAdmin = false; if (state.screen === 'start') go('admin'); }
-        else if (mem.wantAdmin && c.ready) mem.wantAdmin = false;
-        // einmal automatisch: nicht gesendete Meldungen nachreichen
-        if (c.ready && !mem.retriedOnReady) { mem.retriedOnReady = true; retryReports(); }
+        applyCaps(c);
       });
-      P.helps.onChange(function (map) { commit([], function (s) { s.helps = map; }, true); });
-      P.products.onChange(function (map) { commit([], function (s) { s.products = map; }, true); });
-      P.central.onChange(function (c) { commit([], function (s) { s.central = c; }, true); });
-      P.reports.watch(function (r) { commit([], function (s) { s.reports = r.list; s.reportsState = r.state; }, true); });
+      P.helps.onChange(function (map) { if (!mem.demo) commit([], function (s) { s.helps = map; }, true); });
+      P.products.onChange(function (map) { if (!mem.demo) commit([], function (s) { s.products = map; }, true); });
+      P.central.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.central = c; }, true); });
+      P.reports.watch(function (r) { if (!mem.demo) commit([], function (s) { s.reports = r.list; s.reportsState = r.state; }, true); });
       Promise.resolve().then(function () { return P.probe(); }).catch(function () { /* egal */ });
     }
     if (opts.listeners !== false && typeof document !== 'undefined' && document.addEventListener) {
@@ -1175,7 +1257,7 @@
       if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', flush);
     }
 
-    return { getState: getState, setState: setState, subscribe: subscribe, actions: actions, flush: flush, _mem: mem };
+    return { getState: getState, setState: setState, subscribe: subscribe, actions: actions, flush: flush, guideReal: guideReal, _mem: mem };
   }
 
   // useStore: liefert den Zustand, rendert bei jeder Änderung neu (Hooks erst hier)

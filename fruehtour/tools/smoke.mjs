@@ -262,7 +262,7 @@ function stepper(page, errs) {
     await page.fill('#set-pp', '0,5'); await page.locator('#set-min').click(); await page.fill('#set-min', '40'); await page.locator('#set-pp').click(); await page.waitForTimeout(200);
     const pay = await page.evaluate(() => App.store.getState().settings.pay);
     if (pay.perPiece !== 0.5 || pay.minPerTour !== 40) throw new Error(JSON.stringify(pay));
-    if ((await page.inputValue('#set-pp')) !== '0,5') throw new Error('Feld: ' + await page.inputValue('#set-pp'));
+    if ((await page.inputValue('#set-pp')) !== '0,50') throw new Error('Feld: ' + await page.inputValue('#set-pp'));
   });
   await click('Zurück', '#back'); await expect('fertig');
   await step('Rechnung', async () => { const c = await text('#earn-calc'); if (!/Stück × 0,50 € = /.test(c)) throw new Error(c); });
@@ -390,6 +390,164 @@ if (mock) {
   });
   failures += errs.length;
   console.log(`${errs.length ? 'FEHLER' : 'ok    '} Stufe owner (Produkt, Kartei, Zentral, Meldung)` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+  await ctx.close();
+}
+
+// ---- Führung: alle 26 Schritte vor und zurück, Beenden an beliebiger Stelle, kein Schreiben, kein Claude ----
+const GUIDE_STEPS = 26;
+async function guideCheck(page, i) {
+  return page.evaluate(i => {
+    const bad = [];
+    const g = document.querySelector('.guide');
+    if (!g) return ['Führung nicht sichtbar'];
+    const vw = innerWidth, vh = innerHeight;
+    const S = App.guide.STEPS[i];
+    if (+g.dataset.step !== i) bad.push('Schritt ' + g.dataset.step + ' statt ' + i);
+    if (g.dataset.ready !== 'true') bad.push('nicht fertig gemessen');
+    const bubble = g.querySelector('.guide-bubble'), br = bubble.getBoundingClientRect();
+    if (!new RegExp('Schritt ' + (i + 1) + ' von ' + App.guide.count, 'i').test(bubble.innerText)) bad.push('Zähler fehlt');
+    if (br.left < -0.5 || br.top < -0.5 || br.right > vw + 0.5 || br.bottom > vh + 0.5) bad.push(`Sprechblase außerhalb: ${Math.round(br.left)},${Math.round(br.top)} ${Math.round(br.right)},${Math.round(br.bottom)} (${vw}x${vh})`);
+    if (br.width > 360.5) bad.push('Sprechblase breiter als 360: ' + br.width);
+    for (const q of ['.g-title', '.g-text', '.g-foot']) { const r = bubble.querySelector(q).getBoundingClientRect(); if (r.bottom > br.bottom + 0.5 || r.right > br.right + 0.5) bad.push('Inhalt ragt aus der Sprechblase: ' + q); }
+    const de = document.documentElement;
+    if (de.scrollWidth > de.clientWidth + 1) bad.push(`horizontales Scrollen ${de.scrollWidth} > ${de.clientWidth}`);
+    if (document.querySelector('.ui-error')) bad.push('Fehlerkasten sichtbar');
+    if (!document.querySelector('.shell').inert || !document.querySelector('.sheet-host').inert) bad.push('App darunter nicht inert');
+    if (S.target) {
+      const els = [...document.querySelectorAll('[data-guide="' + S.target + '"]')].filter(e => !e.closest('.guide'));
+      if (!els.length) bad.push('Ziel fehlt: ' + S.target);
+      if (g.dataset.found !== 'true') bad.push('Ziel nicht gefunden (Sprechblase mittig)');
+      const h = g.querySelector('.guide-hole'), hr = h.getBoundingClientRect();
+      if (hr.width < 4 || hr.height < 4) bad.push('Loch leer');
+      if (hr.left < -0.5 || hr.top < -0.5 || hr.right > vw + 0.5 || hr.bottom > vh + 0.5) bad.push('Loch außerhalb');
+      // das Loch liegt auf dem Ziel
+      if (els.length) {
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        els.forEach(e => { const r = e.getBoundingClientRect(); x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom); });
+        const cx0 = Math.max(0, x0), cy0 = Math.max(0, y0), cx1 = Math.min(vw, x1), cy1 = Math.min(vh, y1);
+        if (hr.left > cx0 + 1 || hr.top > cy0 + 1 || hr.right < cx1 - 1 || hr.bottom < cy1 - 1) bad.push(`Loch deckt das Ziel nicht (Ziel ${Math.round(x0)},${Math.round(y0)},${Math.round(x1)},${Math.round(y1)})`);
+        // Ziele, die höher sind als der Bildschirm (Kartei, Produktraster), müssen wenigstens oben beginnen
+        const tall = y1 - y0 > vh - 80;
+        if (!tall && (y1 > vh + 1 || y0 < -1)) bad.push(`Ziel nicht ganz sichtbar: ${Math.round(y0)}..${Math.round(y1)} von ${vh}`);
+        if (tall && (y0 < -1 || y0 > vh / 3)) bad.push(`Hohes Ziel beginnt nicht oben: ${Math.round(y0)}`);
+        // Ziel nicht hinter Kopfleiste oder Leiste unten verborgen
+        const tb = document.querySelector('.topbar');
+        if (tb && !els.some(e => e.closest('.topbar,.modebar')) && cy0 < tb.getBoundingClientRect().bottom - 1 && y1 - y0 < vh * 0.5) bad.push('Ziel hinter der Kopfleiste');
+      }
+      // verdeckt die Sprechblase das Ziel?
+      const hh = hr.height;
+      const ox = Math.min(br.right, hr.right) - Math.max(br.left, hr.left), oy = Math.min(br.bottom, hr.bottom) - Math.max(br.top, hr.top);
+      if (ox > 2 && oy > 2 && hh <= vh / 2) bad.push('Sprechblase verdeckt das Ziel');
+      // Tipps auf das Ziel landen in der Führung, nicht in der App
+      const tx = hr.left + hr.width / 2, ty = hr.top + hr.height / 2;
+      const top = document.elementFromPoint(tx, ty);
+      if (top && !top.closest('.guide')) bad.push('Tipp aufs Ziel erreicht die App');
+    } else if (g.querySelector('.guide-hole').getBoundingClientRect().width > 1) bad.push('Loch trotz fehlendem Ziel');
+    return bad;
+  }, i);
+}
+async function guideRun(w, h, dark, cfg, label) {
+  const errs = [];
+  const { ctx, page } = await open(w, h, errs, dark, cfg);
+  const wc = () => page.evaluate(() => (globalThis.__mockClaude ? { w: __mockClaude.writes.length, c: __mockClaude.calls.length, u: __mockClaude.uploads.length } : null));
+  await page.evaluate(t => App.actions.setSettings({ theme: t }), dark ? 'dark' : 'light');
+  await page.evaluate(() => App.store.flush());
+  const ready = i => page.waitForFunction(i => { const g = document.querySelector('.guide'); return g && +g.dataset.step === i && g.dataset.ready === 'true'; }, i, { timeout: 5000 });
+  const check = async (i, where) => {
+    try { await ready(i); } catch { errs.push(`${where} Schritt ${i + 1}: nicht bereit`); }
+    // das Loch gleitet noch: warten, bis es steht
+    for (let k = 0; k < 10; k++) {
+      const r1 = await page.evaluate(() => JSON.stringify(document.querySelector('.guide-hole').getBoundingClientRect()));
+      await page.waitForTimeout(110);
+      if (r1 === await page.evaluate(() => JSON.stringify(document.querySelector('.guide-hole').getBoundingClientRect()))) break;
+    }
+    const bad = await guideCheck(page, i);
+    bad.forEach(b => errs.push(`${where} Schritt ${i + 1}: ${b}`));
+  };
+  await page.evaluate(() => App.guide.start());
+  await check(0, 'vor');
+  const focus = await page.evaluate(() => document.activeElement && document.activeElement.id);
+  if (focus !== 'guide-next') errs.push('Fokus nicht auf „Weiter“: ' + focus);
+  for (let i = 1; i < GUIDE_STEPS; i++) { await page.locator('#guide-next').click(); await check(i, 'vor'); }
+  if ((await page.locator('#guide-next').innerText()).trim() !== 'Fertig') errs.push('Letzter Schritt: Knopf heißt nicht „Fertig“');
+  for (let i = GUIDE_STEPS - 2; i >= 0; i--) { await page.locator('#guide-prev').click(); await check(i, 'zurück'); }
+  if (await page.locator('#guide-prev').count()) errs.push('Schritt 1 hat „Zurück“');
+  const before = await wc();
+  if (before && (before.w || before.c || before.u)) errs.push('Während der Führung: Schreibvorgänge/Claude-Aufrufe ' + JSON.stringify(before));
+  const flagged = await page.evaluate(() => ({ demo: App.store.getState().demo, canPush: App.platform.canPush(), ls: JSON.parse(localStorage.getItem('fruehtour-v1') || '{}').tour }));
+  if (!flagged.demo || flagged.canPush) errs.push('Vorführmodus nicht aktiv oder canPush wahr');
+  if (flagged.ls) errs.push('Während der Führung steht eine Tour im Speicher');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  const after = await page.evaluate(() => ({ g: !!document.querySelector('.guide'), demo: App.store.getState().demo, inert: document.querySelector('.shell').inert }));
+  if (after.g || after.demo || after.inert) errs.push('Esc beendet die Führung nicht: ' + JSON.stringify(after));
+  const fin = await wc();
+  if (fin && (fin.w || fin.c || fin.u)) errs.push('Nach der Führung: Schreibvorgänge/Claude-Aufrufe ' + JSON.stringify(fin));
+  failures += errs.length;
+  console.log(`${errs.length ? 'FEHLER' : 'ok    '} Führung ${w}x${h} ${dark ? 'dunkel' : 'hell'}${cfg && cfg.level ? ' Stufe ' + cfg.level : ''} (${GUIDE_STEPS} Schritte vor und zurück)` + (errs.length ? '\n   ' + errs.slice(0, 25).join('\n   ') : ''));
+  await ctx.close();
+}
+{
+  const runs = flag('quick') ? [[390, 844, true, 'owner']] : [[390, 844, true, 'owner'], [360, 740, false, 'view'], [390, 844, false, 'view'], [360, 740, true, 'owner']];
+  for (const [w, h, dark, level] of runs) await guideRun(w, h, dark, mock ? { level, seed: SEED } : {}, level);
+}
+
+// ---- Führung: Beenden an beliebiger Stelle stellt den Zustand her; Einstiege ----
+{
+  const errs = [];
+  const { ctx, page } = await open(390, 844, errs, true, { level: 'owner', seed: SEED });
+  const snap = () => page.evaluate(() => {
+    App.store.flush();
+    const s = JSON.parse(JSON.stringify(App.store.getState())); delete s.settings.guideSeen;
+    const ls = JSON.parse(localStorage.getItem('fruehtour-v1') || 'null'); if (ls) { delete ls.savedAt; delete ls.settings.guideSeen; }
+    return JSON.stringify({ s, ls, h: localStorage.getItem('fruehtour-hilfen-v1'), p: localStorage.getItem('fruehtour-produkte-v1'), c: localStorage.getItem('fruehtour-central-v1') });
+  });
+  const wcz = () => page.evaluate(() => globalThis.__mockClaude ? __mockClaude.writes.length + __mockClaude.calls.length : 0);
+  // Einstieg: Karte am Start, „Später“
+  await page.waitForSelector('#guide-card', { timeout: 3000 }).catch(() => errs.push('Karte „Neu hier?“ fehlt'));
+  await page.locator('#guide-later').click(); await page.waitForTimeout(250);
+  if (await page.locator('#guide-card').count()) errs.push('Karte nach „Später“ noch da');
+  if (!(await page.evaluate(() => App.store.getState().settings.guideSeen))) errs.push('„Später“ setzt guideSeen nicht');
+  await page.evaluate(async () => { await App.actions.loadSampleTour(); App.actions.setPhase('fahren'); App.actions.markDone(App.store.getState().tour.stops[0].id); App.actions.setSettings({ name: 'Echt', navApp: 'waze' }); App.actions.go('fahren'); });
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { App.actions.go('start'); }); await page.waitForTimeout(250);
+  const w0 = await wcz();
+  for (const stop of [0, 4, 8, 13, 21, 24]) {
+    const a = await snap();
+    await page.evaluate(() => App.guide.start());
+    await page.evaluate(i => App.guide.goStep(i), stop);
+    await page.waitForFunction(i => { const g = document.querySelector('.guide'); return g && +g.dataset.step === i && g.dataset.ready === 'true'; }, stop, { timeout: 5000 }).catch(() => errs.push('Schritt ' + (stop + 1) + ' nicht bereit'));
+    // Tastatur: Pfeil rechts und links
+    await page.keyboard.press('ArrowRight'); await page.waitForTimeout(150);
+    await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(150);
+    if ((await page.evaluate(() => +document.querySelector('.guide').dataset.step)) !== stop) errs.push('Pfeiltasten blättern nicht: Schritt ' + (stop + 1));
+    const during = await page.evaluate(() => ({ ls: localStorage.getItem('fruehtour-v1'), demo: App.store.getState().demo }));
+    const lsDuring = JSON.parse(during.ls); delete lsDuring.savedAt; delete lsDuring.settings.guideSeen;
+    const lsBefore = JSON.parse(JSON.parse(a).ls ? JSON.stringify(JSON.parse(a).ls) : 'null');
+    if (JSON.stringify(lsDuring) !== JSON.stringify(lsBefore)) errs.push('Speicher während der Führung (Schritt ' + (stop + 1) + ') verändert');
+    if (stop % 2) await page.locator('#guide-close').click(); else await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+    const b = await snap();
+    if (a !== b) {
+      const x = JSON.parse(a), y = JSON.parse(b);
+      const diff = Object.keys(x.s).filter(k => JSON.stringify(x.s[k]) !== JSON.stringify(y.s[k]));
+      errs.push(`Beenden bei Schritt ${stop + 1} stellt den Zustand nicht her: ${diff.join(', ') || (x.ls !== y.ls ? 'Speicher' : 'Kartei/Produkte/Vorgaben')}`);
+    }
+    if (await page.locator('.guide, [role=dialog]').count()) errs.push('Nach dem Beenden bleibt ein Dialog stehen');
+  }
+  if ((await wcz()) !== w0) errs.push('Schreibvorgänge oder Claude-Aufrufe während der Führungen');
+  // Einstiege: „Führung ansehen“, Menü
+  await page.locator('#guide-open').click(); await page.waitForSelector('.guide', { timeout: 3000 }).catch(() => errs.push('„Führung ansehen“ öffnet nichts'));
+  await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+  await page.locator('#menu').click(); await page.waitForTimeout(250);
+  await page.locator('#menu-guide').click(); await page.waitForSelector('.guide', { timeout: 3000 }).catch(() => errs.push('Menüpunkt „Führung“ öffnet nichts'));
+  await page.locator('#guide-close').click(); await page.waitForTimeout(250);
+  // Bildnachweis
+  await page.evaluate(() => App.actions.go('einstellungen')); await page.waitForTimeout(250);
+  await page.locator('#credits-open').click(); await page.waitForTimeout(250);
+  const credits = await page.locator('[role=dialog]').innerText();
+  for (const w of ['Kobako', 'CC BY-SA 2.5', 'zugeschnitten und verkleinert', 'Brücke-Osteuropa', 'CC0']) if (!credits.includes(w)) errs.push('Bildnachweis ohne „' + w + '“');
+  failures += errs.length;
+  console.log(`${errs.length ? 'FEHLER' : 'ok    '} Führung: Beenden an beliebiger Stelle, Tastatur, Einstiege, Bildnachweis` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
   await ctx.close();
 }
 

@@ -54,14 +54,20 @@
       if (tour && !(await U.confirm({ title: 'Beispiel laden?', text: 'Die aktuelle Tour wird vom Gerät gelöscht.', ok: 'Beispiel laden', danger: true }))) return;
       await A.loadSampleTour(); A.go('pruefen');
     };
+    const startGuide = () => { if (!App.guide.start()) U.toast('Warte, bis das Einlesen fertig ist.'); };
     return html`<div class="wrap page stack">
+      ${!settings.guideSeen && !s.demo ? html`<section class="panel stack-s" aria-labelledby="guide-h" id="guide-card">
+        <h2 class="h3" id="guide-h">Neu hier?</h2>
+        <p style="margin:0">Die Führung zeigt dir in drei Minuten alle Funktionen an einer Beispiel-Tour.</p>
+        <div class="row"><button type="button" class="btn grow" id="guide-start" onClick=${startGuide}><${Icon} n="play" />Führung starten</button>
+        <button type="button" class="btn quiet grow" id="guide-later" onClick=${() => A.setSettings({ guideSeen: true })}>Später</button></div></section>` : null}
       ${tour ? html`<section class="panel stack-s" aria-labelledby="cont-h">
         <div class="row"><div class="grow"><div class="label">Aktuelle Tour</div><h2 class="h2" id="cont-h">${tour.title || 'Tour'}</h2>
           <div class="muted">${[U.fmtDate(tour.date), tour.depot].filter(Boolean).join(' · ')}</div></div>${tour.sample ? html`<${Chip} tone="info">Beispiel</${Chip}>` : null}</div>
         <${Progress} value=${prog.total ? (prog.done + prog.problems) / prog.total * 100 : 0} label="Tour-Fortschritt" />
         <div class="muted">${tour.phase === 'fahren' ? `${prog.done} von ${prog.total} Stopps erledigt${prog.problems ? ' · ' + U.plural(prog.problems, 'Problem', 'Probleme') : ''}` : tour.phase === 'fertig' ? 'Alle Stopps durch' : tour.phase === 'packen' ? `${prog.total} Stopps · wird gepackt` : `${prog.total} Stopps · wird geprüft`}</div>
         <button type="button" class="btn primary block" id="continue" onClick=${() => A.go(PHASE_SCREEN[tour.phase] || 'pruefen')}>Tour fortsetzen<${Icon} n="chevR" size=${28} /></button>
-      </section>` : (read ? html`<button type="button" class="btn primary block" id="read" onClick=${() => A.go('einlesen')}><${Icon} n="camera" size=${28} />Liste einlesen</button>` : null)}
+      </section>` : (read ? html`<button type="button" class="btn primary block" id="read" data-guide="start-read" onClick=${() => A.go('einlesen')}><${Icon} n="camera" size=${28} />Liste einlesen</button>` : null)}
 
       ${!tour && s.caps.ready && !read ? html`<${Note} tone="info" icon="info">${readNote}</${Note}>` : null}
 
@@ -70,6 +76,7 @@
         <button type="button" class="btn block" id="manual" onClick=${manual}><${Icon} n="edit" />Stopps von Hand eingeben</button>
         <button type="button" class="btn block" id="sample" onClick=${sample}><${Icon} n="list" />Beispiel-Tour laden</button>
         ${startUrl ? html`<${NavLink} href=${startUrl}>Zur Bäckerei navigieren</${NavLink}>` : null}
+        ${s.demo ? null : html`<button type="button" class="btn quiet block" id="guide-open" onClick=${startGuide}><${Icon} n="play" />Führung ansehen</button>`}
       </div>
 
       ${!settings.setupDone ? html`<section class="panel stack-s" aria-labelledby="setup-h">
@@ -103,7 +110,7 @@
       <button type="button" class="btn block" onClick=${async () => { await A.newEmptyTour(); A.go('pruefen'); }}><${Icon} n="edit" />Stopps von Hand eingeben</button>
       <button type="button" class="btn block" onClick=${async () => { await A.loadSampleTour(); A.go('pruefen'); }}><${Icon} n="list" />Beispiel-Tour laden</button></div>`;
     return html`<div class="wrap page has-bar stack">
-      <div class="row">
+      <div class="row" data-guide="einlesen-add">
         <label class="btn filebtn grow stack-label" style="min-height:72px"><${Icon} n="image" size=${28} />Fotos / PDF<input type="file" id="file-any" accept="image/*,application/pdf" multiple onChange=${onFiles} disabled=${running} /></label>
         <label class="btn filebtn grow stack-label" style="min-height:72px"><${Icon} n="camera" size=${28} />Kamera<input type="file" id="file-cam" accept="image/*" capture="environment" onChange=${onFiles} disabled=${running} /></label>
       </div>
@@ -168,12 +175,12 @@
   }
 
   // „Tour starten“ / „Gleich losfahren“: echter Link zur ersten Navigation, sonst Knopf
-  function StartLink({ s, cls, id, disabled, children }) {
+  function StartLink({ s, cls, id, disabled, guide, children }) {
     const url = SEL.startUrl(s);
     // Der Fahren-Bildschirm zeigt gleich danach an derselben Stelle „Zugestellt & weiter“: Doppeltipp abfangen
     const start = () => { if (V.navStarted) V.navStarted(); A.startDriving(); };
-    if (url && !disabled) return html`<a class=${cls} id=${id} href=${url} target="_blank" rel="noopener" onClick=${start}>${children}</a>`;
-    return html`<button type="button" class=${cls} id=${id} disabled=${disabled} onClick=${start}>${children}</button>`;
+    if (url && !disabled) return html`<a class=${cls} id=${id} data-guide=${guide} href=${url} target="_blank" rel="noopener" onClick=${start}>${children}</a>`;
+    return html`<button type="button" class=${cls} id=${id} data-guide=${guide} disabled=${disabled} onClick=${start}>${children}</button>`;
   }
 
   function Pruefen({ s }) {
@@ -199,22 +206,22 @@
         <div class="muted">${[U.fmtDate(tour.date), tour.depot, U.plural(tour.stops.length, 'Stopp', 'Stopps'), pieces + ' Stück'].filter(Boolean).join(' · ')}</div>
       </div>
 
-      ${chk.hasTotals ? (rowsBad.length === 0 ? html`<${Note} tone="ok" icon="check"><b>Summen stimmen:</b> ${sumRead} von ${sumList} Stück</${Note}>`
-        : html`<${Note} tone="warn" icon="alert"><b>Summen weichen ab</b> (${sumRead} von ${sumList} Stück)<ul style="margin:6px 0 0;padding-left:20px">${rowsBad.map(r => html`<li key=${r.name}>${r.name}: Liste ${r.list}, gelesen ${r.read}</li>`)}</ul></${Note}>`)
-        : html`<${Note} icon="info">Keine Summenliste gelesen. Die Kontrolle entfällt.</${Note}>`}
+      ${chk.hasTotals ? (rowsBad.length === 0 ? html`<${Note} tone="ok" icon="check" guide="pruefen-check"><b>Summen stimmen:</b> ${sumRead} von ${sumList} Stück</${Note}>`
+        : html`<${Note} tone="warn" icon="alert" guide="pruefen-check"><b>Summen weichen ab</b> (${sumRead} von ${sumList} Stück)<ul style="margin:6px 0 0;padding-left:20px">${rowsBad.map(r => html`<li key=${r.name}>${r.name}: Liste ${r.list}, gelesen ${r.read}</li>`)}</ul></${Note}>`)
+        : html`<${Note} icon="info" guide="pruefen-check">Keine Summenliste gelesen. Die Kontrolle entfällt.</${Note}>`}
       ${gaps.length ? html`<${Note} tone="warn" icon="alert"><b>Fehlende Nummern:</b> ${gaps.join(', ')}</${Note}>` : null}
       ${(rowsBad.length || gaps.length) && read && !tour.sample && (s.import.pages || []).length ? html`<button type="button" class="btn block" onClick=${() => A.reread('complex')}><${Icon} n="search" />Genauer lesen</button>` : null}
 
       ${tour.suggestError ? html`<${Note} tone="bad" icon="alert">${tour.suggestError}</${Note}>` : null}
       ${tour.suggestion ? html`<${SuggestPanel} tour=${tour} />` : null}
 
-      ${read ? html`<button type="button" class="btn block" id="suggest" disabled=${busy || tour.suggesting || tour.stops.length < 3} onClick=${suggest}><${Icon} n="route" />${(busy || tour.suggesting) ? 'Claude denkt …' : 'Reihenfolge vorschlagen'}</button>` : null}
+      ${read ? html`<button type="button" class="btn block" id="suggest" data-guide="pruefen-suggest" disabled=${busy || tour.suggesting || tour.stops.length < 3} onClick=${suggest}><${Icon} n="route" />${(busy || tour.suggesting) ? 'Claude denkt …' : 'Reihenfolge vorschlagen'}</button>` : null}
       <div class="row">
         <button type="button" class="btn grow small" aria-pressed=${moving ? 'true' : 'false'} style=${moving ? { borderColor: 'var(--accent)' } : null} onClick=${() => setMoving(!moving)}><${Icon} n="up" size=${20} />${moving ? 'Fertig' : 'Verschieben'}</button>
         <button type="button" class="btn grow small" onClick=${() => { A.resetOrder(); U.toast('Reihenfolge wie auf der Liste'); }}>Wie auf der Liste</button>
       </div>
 
-      <ol class="list" aria-label="Stopps">${tour.stops.map((st, i) => html`<li key=${st.id}>
+      <ol class="list" aria-label="Stopps">${tour.stops.map((st, i) => html`<li key=${st.id} data-guide=${i < 3 ? 'stops-first' : undefined}>
         <button type="button" class="item" onClick=${() => U.showSheet(StopEdit, { stopId: st.id })} aria-label=${`Stopp ${st.no} bearbeiten`}>
           <span class="sign plain">${st.no}</span>
           <span class="grow"><span class="t" style="display:block">${st.address || 'Ohne Adresse'}</span>
@@ -240,7 +247,9 @@
 
   // ===================================================================== Packen
   function Packen({ s }) {
-    const tour = s.tour; const [tab, setTab] = useState('lade');
+    const tour = s.tour; const [ownTab, setTab] = useState('lade');
+    // In der Führung bestimmt sie den Reiter
+    const tab = s.demo && s.guideView && s.guideView.packTab ? s.guideView.packTab : ownTab;
     if (!tour) return html`<${Empty} />`;
     const load = SEL.loadList(tour) || [];
     let total = 0, packed = 0;
@@ -251,15 +260,15 @@
     return html`<div class="wrap page has-bar stack">
       <${Seg} label="Ansicht" value=${tab} onChange=${setTab} options=${[{ value: 'lade', label: 'Ladeliste' }, { value: 'sack', label: 'Sackerl' }]} />
       <div class="stack-s"><div class="row"><span class="grow" style="font-weight:600">${label}</span></div><${Progress} value=${pct} tone="ok" /></div>
-      ${tab === 'lade' ? html`<div class="stack-s">${load.map(l => html`<${V.ArticleRow} key=${l.key} s=${s} checked=${l.checked} qty=${l.qty} name=${l.name} onToggle=${() => A.toggleLoad(l.key)} />`)}
+      ${tab === 'lade' ? html`<div class="stack-s">${load.map((l, i) => html`<${V.ArticleRow} key=${l.key} s=${s} guide=${i < 3 ? 'load-first' : undefined} checked=${l.checked} qty=${l.qty} name=${l.name} onToggle=${() => A.toggleLoad(l.key)} />`)}
           ${!load.length ? html`<p class="muted">Keine Artikel in dieser Tour.</p>` : null}</div>`
-        : html`<div class="stack">${tour.stops.map(st => { const all = (st.items || []).every(it => it.packed) && (st.items || []).length > 0;
-          return html`<section class="panel stack-s" key=${st.id} aria-label=${'Sackerl Stopp ' + st.no}>
+        : html`<div class="stack">${tour.stops.map((st, si) => { const all = (st.items || []).every(it => it.packed) && (st.items || []).length > 0;
+          return html`<section class="panel stack-s" key=${st.id} data-guide=${si === 0 ? 'sack-first' : undefined} aria-label=${'Sackerl Stopp ' + st.no}>
             <div class="row"><span class=${'sign' + (all ? ' done' : '')}>${st.no}</span><div class="grow"><div class="num" style="font-size:22px;line-height:1.1">${st.address}</div><div class="muted" style="font-size:16px">${[st.city, st.name].filter(Boolean).join(' · ')}</div></div></div>
             ${(st.items || []).map((it, i) => html`<${V.ArticleRow} key=${i} s=${s} checked=${!!it.packed} qty=${it.qty} name=${it.name} onToggle=${() => A.togglePacked(st.id, i)} />`)}
             <button type="button" class="btn block small" disabled=${all} onClick=${() => A.packAll(st.id, true)}><${Icon} n="check" />${all ? 'Alles gepackt' : 'Alles gepackt'}</button>
           </section>`; })}</div>`}
-      <${Bar}><${StartLink} s=${s} cls="btn primary block" id="start-tour">Tour starten<${Icon} n="chevR" size=${28} /></${StartLink}></${Bar}>
+      <${Bar}><${StartLink} s=${s} cls="btn primary block" id="start-tour" guide="start-tour">Tour starten<${Icon} n="chevR" size=${28} /></${StartLink}></${Bar}>
     </div>`;
   }
 
@@ -302,8 +311,8 @@
     const kmSource = dist.source === 'liste' ? 'laut Liste' : dist.source === 'eingabe' ? 'eingegeben' : 'eintragen';
     return html`<div class="wrap page stack">
       <div class="row"><span class="sign done" style="min-width:64px;height:64px"><${Icon} n="check" size=${40} /></span><div><h2 class="h2">Tour fertig</h2><div class="muted">${[tour.title, U.fmtDate(tour.date)].filter(Boolean).join(' · ')}</div></div></div>
-      <div class="summary"><div><div class="v">${prog.done}</div><div class="k">erledigt</div></div><div><div class="v" style=${prog.problems ? { color: 'var(--bad)' } : null}>${prog.problems}</div><div class="k">Probleme</div></div><div><div class="v">${er.pieces}</div><div class="k">Stück</div></div></div>
-      <div class="summary two">
+      <div class="summary" data-guide="fertig-tiles"><div><div class="v">${prog.done}</div><div class="k">erledigt</div></div><div><div class="v" style=${prog.problems ? { color: 'var(--bad)' } : null}>${prog.problems}</div><div class="k">Probleme</div></div><div><div class="v">${er.pieces}</div><div class="k">Stück</div></div></div>
+      <div class="summary two" data-guide="fertig-tiles">
         <div><div class="v">${min == null ? '–' : U.fmtHM(min)}</div><div class="k">Dauer</div></div>
         <button type="button" id="km-tile" onClick=${() => U.showSheet(KmSheet, {})}><div class="v">${dist.km == null ? '–' : M.fmtKm(dist.km)}</div><div class="k">Kilometer · <span class="k2 link">${kmSource}</span></div></button>
         ${er.known ? html`<div class="wide" id="earn-tile"><div class="v">${M.fmtMoney(er.total)}</div><div class="k">Verdienst netto</div>
@@ -311,7 +320,7 @@
           : html`<button type="button" class="wide" id="earn-tile" onClick=${() => A.go('einstellungen')}><div class="v">–</div><div class="k">Verdienst netto</div><div class="k2 link">Vergütung eintragen</div></button>`}
       </div>
       ${tour.sample ? html`<p class="muted" style="margin:0;font-size:16px">Das ist eine Beispiel-Tour. Sie kommt nicht ins Fahrtenbuch.</p>` : null}
-      ${probs.length ? html`<section class="stack-s"><h3 class="h3">Nicht zugestellt</h3><ul class="list">${probs.map(st => html`<li key=${st.id}><div class="item"><span class="sign bad">${st.no}</span><div class="grow"><div class="t">${st.address}</div><div class="s">${st.problem || 'Problem'}</div>
+      ${probs.length ? html`<section class="stack-s" data-guide="fertig-problems"><h3 class="h3">Nicht zugestellt</h3><ul class="list">${probs.map(st => html`<li key=${st.id}><div class="item"><span class="sign bad">${st.no}</span><div class="grow"><div class="t">${st.address}</div><div class="s">${st.problem || 'Problem'}</div>
           <div style="margin-top:4px">${st.report && st.report.sent ? html`<${Chip} tone="ok" icon="check">gemeldet</${Chip}>` : html`<${Chip} tone="warn" icon="alert">nicht gesendet</${Chip}>`}</div></div></div>
         <button type="button" class="ib" style="align-self:center" aria-label=${'Stopp ' + st.no + ' wieder öffnen'} onClick=${() => { A.reopen(st.id); A.setPhase('fahren'); A.go('fahren'); }}><${Icon} n="undo" /></button></li>`)}</ul>
         ${unsent.length ? (SEL.mayWrite(s)
@@ -350,7 +359,7 @@
       <div class="row monthpick"><button type="button" class="ib boxed" aria-label="Voriger Monat" disabled=${i >= months.length - 1} onClick=${() => setSel(months[i + 1])}><${Icon} n="chevL" /></button>
         <h2 class="h2 grow" style="text-align:center" id="month-label">${U.fmtMonth(ym)}</h2>
         <button type="button" class="ib boxed" aria-label="Nächster Monat" disabled=${i <= 0} onClick=${() => setSel(months[i - 1])}><${Icon} n="chevR" /></button></div>
-      <div class="summary two">
+      <div class="summary two" data-guide="month-sums">
         <div class="wide"><div class="v">${M.fmtMoney(st.earned)}</div><div class="k">Verdienst netto</div></div>
         <div><div class="v">${st.tours}</div><div class="k">${st.tours === 1 ? 'Tour' : 'Touren'} · ${U.plural(st.stops, 'Stopp', 'Stopps')}</div></div>
         <div><div class="v">${st.pieces}</div><div class="k">Stück</div></div>
@@ -385,8 +394,8 @@
         ${!st.start.address && eff.start.address ? html`<p class="hint">Leer gelassen gilt die Adresse der Bäckerei.</p>` : null}
         <${Field} id="set-home" label="Heimadresse"><input class="input" id="set-home" autocomplete="off" placeholder="Straße, PLZ Ort" value=${st.home.address} onInput=${e => A.setSettings({ home: { ...st.home, address: e.target.value } })} /></${Field}></section>
       <section class="stack-s"><h3 class="h3">Vergütung</h3>
-        <${Field} id="set-pp" label="Vergütung je Stück (€)"><${U.NumInput} id="set-pp" label="Vergütung je Stück" value=${pay.perPiece == null ? null : pay.perPiece} placeholder=${cp.perPiece != null ? U.numIn(cp.perPiece) : 'z. B. 0,50'} onCommit=${n => A.setSettings({ pay: { perPiece: n } })} /></${Field}>
-        <${Field} id="set-min" label="Mindestbetrag je Tour (€)"><${U.NumInput} id="set-min" label="Mindestbetrag je Tour" value=${pay.minPerTour == null ? null : pay.minPerTour} placeholder=${cp.minPerTour != null ? U.numIn(cp.minPerTour) : 'z. B. 40'} onCommit=${n => A.setSettings({ pay: { minPerTour: n } })} /></${Field}>
+        <${Field} id="set-pp" label="Vergütung je Stück (€)"><${U.NumInput} id="set-pp" money=${true} label="Vergütung je Stück" value=${pay.perPiece == null ? null : pay.perPiece} placeholder=${cp.perPiece != null ? U.moneyIn(cp.perPiece) : 'z. B. 0,50'} onCommit=${n => A.setSettings({ pay: { perPiece: n } })} /></${Field}>
+        <${Field} id="set-min" label="Mindestbetrag je Tour (€)"><${U.NumInput} id="set-min" money=${true} label="Mindestbetrag je Tour" value=${pay.minPerTour == null ? null : pay.minPerTour} placeholder=${cp.minPerTour != null ? U.moneyIn(cp.minPerTour) : 'z. B. 40'} onCommit=${n => A.setSettings({ pay: { minPerTour: n } })} /></${Field}>
         <p class="hint">Leer gelassen gilt die Vorgabe der Bäckerei${(cp.perPiece != null || cp.minPerTour != null) ? ' (grau angezeigt)' : ''}. Nur du siehst deinen Verdienst.</p></section>
       <section class="stack-s"><h3 class="h3">Navigation</h3>
         <div class="field"><span class="lbl" id="lbl-nav" style="font-size:15px;font-weight:600;color:var(--muted)">Navigations-App</span>
@@ -405,6 +414,7 @@
         <button type="button" class="btn block" onClick=${() => A.go('hilfen')}><${Icon} n="key" />Kundenkartei</button>
         <button type="button" class="btn block" onClick=${() => A.go('fahrtenbuch')}><${Icon} n="book" />Fahrtenbuch</button>
         <button type="button" class="btn danger block" id="wipe" onClick=${wipe}><${Icon} n="trash" />Alle Daten auf diesem Gerät löschen</button></section>
+      <section class="stack-s"><button type="button" class="btn quiet block" id="credits-open" onClick=${() => U.showSheet(V.CreditsSheet, {})}><${Icon} n="image" />Bildnachweis</button></section>
     </div>`;
   }
 

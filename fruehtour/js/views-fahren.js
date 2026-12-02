@@ -170,33 +170,33 @@
 
     // Hauptknopf: sagt immer, was als Nächstes zu tun ist
     let main; let second = null; // second: erster Knopf der zweiten Reihe
-    const doneLink = (cls, label, icon) => isLastOpen
-      ? html`<button type="button" class=${cls} data-role="done" id="done" onClick=${onDone}>${icon}${label}</button>`
-      : html`<a class=${cls} data-role="done" id="done" href=${nextUrl} target="_blank" rel="noopener" onClick=${onDoneNav}>${icon}${label}</a>`;
+    const doneLink = (cls, label, icon, guide) => isLastOpen
+      ? html`<button type="button" class=${cls} data-role="done" data-guide=${guide} id="done" onClick=${onDone}>${icon}${label}</button>`
+      : html`<a class=${cls} data-role="done" data-guide=${guide} id="done" href=${nextUrl} target="_blank" rel="noopener" onClick=${onDoneNav}>${icon}${label}</a>`;
     const navNow = html`<a class="btn" href=${curUrl} target="_blank" rel="noopener" id="nav-now" onClick=${() => A.markNav(cur.id)}><${Icon} n="nav" size=${24} />Navigation</a>`;
     if (et) {
       if (et.finished) {
         main = et.nextUrl
-          ? html`<a class="btn primary block" data-role="etappe" id="next-etappe" href=${et.nextUrl} target="_blank" rel="noopener" onClick=${booking(() => { A.startEtappe(); A.markEtappeNav(); })}>${NavIcon('route')}Nächste Etappe öffnen</a>`
-          : html`<button type="button" class="btn primary block" data-role="etappe" id="next-etappe" onClick=${booking(() => { A.startEtappe(); U.toast('Nächste Etappe gestartet.'); })}>${NavIcon('route')}Nächste Etappe starten</button>`;
+          ? html`<a class="btn primary block" data-role="etappe" data-guide="main" id="next-etappe" href=${et.nextUrl} target="_blank" rel="noopener" onClick=${booking(() => { A.startEtappe(); A.markEtappeNav(); })}>${NavIcon('route')}Nächste Etappe öffnen</a>`
+          : html`<button type="button" class="btn primary block" data-role="etappe" data-guide="main" id="next-etappe" onClick=${booking(() => { A.startEtappe(); U.toast('Nächste Etappe gestartet.'); })}>${NavIcon('route')}Nächste Etappe starten</button>`;
       } else if (!et.opened && et.url) {
-        main = html`<a class="btn primary block" data-role="etappe" id="etappe-main" href=${et.url} target="_blank" rel="noopener" onClick=${starting(() => A.markEtappeNav())}>${NavIcon('route')}Etappe in Google Maps öffnen</a>`;
+        main = html`<a class="btn primary block" data-role="etappe" data-guide="main" id="etappe-main" href=${et.url} target="_blank" rel="noopener" onClick=${starting(() => A.markEtappeNav())}>${NavIcon('route')}Etappe in Google Maps öffnen</a>`;
       } else {
-        main = html`<button type="button" class="btn primary block" data-role="done" id="done" onClick=${onDone}>${NavIcon('check')}${isLastOpen ? 'Zugestellt · Tour fertig' : 'Zugestellt'}</button>`;
+        main = html`<button type="button" class="btn primary block" data-role="done" data-guide="main" id="done" onClick=${onDone}>${NavIcon('check')}${isLastOpen ? 'Zugestellt · Tour fertig' : 'Zugestellt'}</button>`;
       }
       second = navNow;
     } else if (!cur.navAt && curUrl) {
-      main = html`<a class="btn primary block" data-role="nav" id="nav-start" href=${curUrl} target="_blank" rel="noopener" onClick=${starting(() => A.markNav(cur.id))}>${NavIcon('nav')}Navigation starten</a>`;
+      main = html`<a class="btn primary block" data-role="nav" data-guide="main" id="nav-start" href=${curUrl} target="_blank" rel="noopener" onClick=${starting(() => A.markNav(cur.id))}>${NavIcon('nav')}Navigation starten</a>`;
       second = doneLink('btn', 'Zugestellt', html`<${Icon} n="check" size=${24} />`);
     } else {
       main = isLastOpen
-        ? html`<button type="button" class="btn primary block" data-role="done" id="done" onClick=${onDone}>${NavIcon('check')}Zugestellt · Tour fertig</button>`
-        : doneLink('btn primary block', 'Zugestellt & weiter', NavIcon('check'));
+        ? html`<button type="button" class="btn primary block" data-role="done" data-guide="main" id="done" onClick=${onDone}>${NavIcon('check')}Zugestellt · Tour fertig</button>`
+        : doneLink('btn primary block', 'Zugestellt & weiter', NavIcon('check'), 'main');
       second = curUrl ? navNow : null;
     }
 
     return html`<div class="wrap page has-bar stack drive">
-      <div class="stack-s">
+      <div class="stack-s" data-guide="drive-head">
         <div class="drive-head"><span class="where" id="where">Stopp ${idx} von ${tour.stops.length}</span>
           <span class="clock" aria-label="Uhrzeit">${U.fmtTime(now)}</span></div>
         <${Progress} value=${tour.stops.length ? (prog.done + prog.problems) / tour.stops.length * 100 : 0} label="Tour-Fortschritt" />
@@ -210,24 +210,24 @@
       ${et ? html`<div class="etappe-band"><div class="grow"><div class="t">Etappe ${et.index + 1} von ${et.count} · Stopps ${et.from}–${et.to}</div>${et.finished ? html`<div class="muted" style="font-size:16px">Geschafft</div>` : null}</div>
         ${et.url ? html`<a class="btn small" href=${et.url} target="_blank" rel="noopener" id="etappe-open"><${Icon} n="nav" size=${22} />In Google Maps öffnen</a>` : null}</div>` : null}
 
-      <section class="stopcard" aria-label=${'Stopp ' + cur.no}>
+      <section class="stopcard" data-guide="stopcard" aria-label=${'Stopp ' + cur.no}>
         <div class="top"><span class="sign big" aria-label=${'Stoppnummer ' + cur.no}>${cur.no}</span>
           <div class="grow"><div class="addr" id="stop-address">${cur.address}</div><div class="city">${[cur.plz, cur.city].filter(Boolean).join(' ')}</div></div></div>
         ${cur.name ? html`<div class="who">${cur.name}</div>` : null}
         ${cur.note ? html`<div class="hint-note"><${Icon} n="pin" size=${26} /><span>${cur.note}</span></div>` : null}
         ${(cur.isNew || cur.unsure || cur.cut) ? html`<div class="chips">${cur.isNew ? html`<${Chip} tone="info">NEU</${Chip}>` : null}${cur.unsure ? html`<${Chip} tone="warn" icon="alert">Unsicher gelesen: ${cur.unsure}</${Chip}>` : null}${cur.cut ? html`<${Chip} tone="warn" icon="alert">Zettel abgeschnitten</${Chip}>` : null}</div>` : null}
         ${(cur.items || []).length ? html`<div class="items" aria-label="Artikel">${cur.items.map((it, i) => html`<span class="q" key=${'q' + i}>${it.qty} ×</span><span class="n" key=${'n' + i}>${it.name}</span>`)}</div>` : null}
-        ${help && (help.text || help.code || photos.length) ? html`<div class="help"><div class="row" style="align-items:flex-start"><${Icon} n="key" size=${24} /><div class="grow">
+        ${help && (help.text || help.code || photos.length) ? html`<div class="help" data-guide="help"><div class="row" style="align-items:flex-start"><${Icon} n="key" size=${24} /><div class="grow">
             ${help.text ? html`<p>${help.text}</p>` : null}${help.code ? html`<div class="code">Code ${help.code}</div>` : null}</div></div>
           ${photos.length ? html`<div class="photos">${photos.map((p, i) => html`<button type="button" key=${p.id} aria-label=${'Foto ' + (i + 1) + ' groß'} onClick=${() => U.showSheet(PhotoView, { photos, index: i })}><img src=${p.url} alt=${p.caption || 'Zugangshilfe'} /></button>`)}</div>` : null}</div>` : null}
         <div style="margin-top:10px"><button type="button" class="btn quiet small" id="help-edit" onClick=${() => openHelp(cur.helpKey, `${cur.address}, ${cur.city || ''}`)} style="padding-left:0"><${Icon} n=${help ? 'edit' : 'plus'} size=${22} />${help ? 'Hilfe bearbeiten' : 'Hilfe ergänzen'}</button></div>
         ${next ? html`<div class="after"><${Icon} n="chevR" size=${20} /><span>Danach: <b>${next.no}</b> · ${next.address}${next.city ? ', ' + next.city : ''}</span></div>` : null}
       </section>
 
-      ${s.settings.navApp === 'google' ? html`<div class="seg" role="group" aria-label="Fahrweise"><button type="button" aria-pressed=${!etappen ? 'true' : 'false'} onClick=${() => A.setMode('einzeln')}>Einzeln</button><button type="button" aria-pressed=${etappen ? 'true' : 'false'} onClick=${() => A.setMode('etappen')}>10er-Etappe</button></div>` : null}
+      ${s.settings.navApp === 'google' ? html`<div class="seg" role="group" aria-label="Fahrweise" data-guide="mode"><button type="button" aria-pressed=${!etappen ? 'true' : 'false'} onClick=${() => A.setMode('einzeln')}>Einzeln</button><button type="button" aria-pressed=${etappen ? 'true' : 'false'} onClick=${() => A.setMode('etappen')}>10er-Etappe</button></div>` : null}
       <${V.Bar} cls="drive-bar">
         ${main}
-        <div class="pair">
+        <div class="pair" data-guide="pair">
           ${second}
           <button type="button" class="btn" id="problem" onClick=${onProblem}><${Icon} n="alert" size=${24} />Problem</button>
           ${hasSpeech(s) ? html`<button type="button" class="btn" id="speak" onClick=${speak}><${Icon} n="speaker" size=${24} />Vorlesen</button>` : null}

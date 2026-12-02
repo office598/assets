@@ -80,7 +80,7 @@
       if (!r || !r.ok) U.toast(reasonText(r), { bad: true }); else { U.toast('Produkt gelöscht'); close(); }
     };
 
-    return html`<${Sheet} title=${info.name} onClose=${close}
+    return html`<${Sheet} title=${info.name} onClose=${close} guide="product-sheet"
       foot=${admin ? html`<button type="button" class="btn" onClick=${close}>Abbrechen</button><button type="button" class="btn primary" style=${{ minHeight: '56px', fontSize: '20px' }} disabled=${busy || !nm.trim()} onClick=${save}>Speichern</button>` : null}>
       <div class="stack-s">
         <${BigPhoto} photo=${cur} fallback=${info.thumb} alt=${'Foto: ' + info.name} />
@@ -108,13 +108,13 @@
   function ThumbBtn({ s, name }) {
     const info = SEL.productInfo(s, name);
     const open = () => openProduct(info.key, name, false);
-    if (info.thumb) return html`<button type="button" class="pthumb" aria-label=${'Produktbild ' + name} onClick=${open}><img src=${info.thumb} alt="" /></button>`;
+    if (info.thumb) return html`<button type="button" class="pthumb" data-guide=${info.key === 'semmel' ? 'thumb-semmel' : undefined} aria-label=${'Produktbild ' + name} onClick=${open}><img src=${info.thumb} alt="" /></button>`;
     if (info.has) return html`<button type="button" class="pthumb empty" aria-label=${'Produktinfo ' + name} onClick=${open}><${Icon} n="info" size=${24} /></button>`;
     return null; // Fotos legt der Admin im Admin-Bereich an
   }
   // Abhak-Zeile mit Vorschaubild: kein Knopf im Knopf
-  function ArticleRow({ s, checked, onToggle, qty, name }) {
-    return html`<div class=${'checkrow' + (checked ? ' is-checked' : '')}>
+  function ArticleRow({ s, checked, onToggle, qty, name, guide }) {
+    return html`<div class=${'checkrow' + (checked ? ' is-checked' : '')} data-guide=${guide}>
       <button type="button" class="check" role="checkbox" aria-checked=${checked ? 'true' : 'false'} onClick=${onToggle}>
         <span class="box">${checked ? html`<${Icon} n="check" size=${22} />` : null}</span>
         ${qty != null ? html`<span class="qty">${qty} ×</span>` : null}
@@ -152,9 +152,9 @@
     return html`<div class="stack">
       ${admin ? html`<button type="button" class="btn block" id="prod-add" onClick=${() => U.showSheet(NewProductSheet, {})}><${Icon} n="plus" />Produkt hinzufügen</button>` : null}
       <${Field} id="prod-search" label="Suchen"><input class="input" id="prod-search" type="search" placeholder="Produktname" value=${q} onInput=${e => setQ(e.target.value)} /></${Field}>
-      ${admin && all.length ? html`<div class="row repbar"><span class="grow" id="prod-missing">${missing ? `${missing} von ${all.length} ohne Foto` : 'Alle Produkte haben ein Foto'}</span>
+      ${admin && all.length ? html`<div class="row repbar" data-guide="prod-count"><span class="grow" id="prod-missing">${missing ? `${missing} von ${all.length} ohne Foto` : 'Alle Produkte haben ein Foto'}</span>
         ${missing ? html`<button type="button" class="btn small quiet" id="prod-sort" aria-pressed=${nophoto ? 'true' : 'false'} onClick=${() => setNophoto(!nophoto)}>${nophoto ? 'Nach Name sortieren' : 'Diese zuerst zeigen'}</button>` : null}</div>` : null}
-      ${list.length ? html`<ul class="pgrid">${list.map(p => html`<li key=${p.key}><button type="button" class="ptile" onClick=${() => openProduct(p.key, p.name, admin)}>
+      ${list.length ? html`<ul class="pgrid" data-guide="prod-count">${list.map(p => html`<li key=${p.key}><button type="button" class="ptile" onClick=${() => openProduct(p.key, p.name, admin)}>
         <span class=${'img' + (p.thumb ? '' : ' empty')}>${p.thumb ? html`<img src=${p.thumb} alt="" />` : html`<${Icon} n=${admin ? 'camera' : (p.text ? 'info' : 'image')} size=${32} />`}</span>
         <span class="nm">${p.name}</span>
         ${p.inTour ? html`<span class="tq">${p.qty} × heute</span>` : null}</button></li>`)}</ul>`

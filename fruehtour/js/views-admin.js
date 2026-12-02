@@ -51,7 +51,7 @@
           <span class="grow"><span class="t" style="display:block;font-size:18px">${t.label}</span></span>
           ${t.has ? html`<${Chip} tone="ok" icon="check">Eintrag</${Chip}>` : html`<${Chip}>noch leer</${Chip}>`}</button></li>`)}</ul>` : null}</section>` : null}
       <${Field} id="help-search" label="Suchen"><input class="input" id="help-search" type="search" placeholder="Straße, Ort oder Stichwort" value=${q} onInput=${e => setQ(e.target.value)} /></${Field}>
-      ${rows.length ? html`<ul class="list">${rows.map(r => html`<li key=${r.key}>
+      ${rows.length ? html`<ul class="list" data-guide="kartei-list">${rows.map(r => html`<li key=${r.key}>
         <button type="button" class="item" onClick=${() => V.openHelp(r.key, r.label, { admin })}><span class="grow"><span class="t" style="display:block">${r.label}</span>
           <span class="s" style="display:block">${sub(r)}</span>
           ${(r.help.unsynced || r.inTour) ? html`<span class="row wrapr" style="gap:6px;margin-top:4px">${r.inTour ? html`<${Chip} tone="info">in der Tour · Stopp ${r.stopNo}</${Chip}>` : null}${r.help.unsynced ? html`<${Chip} tone="warn">nur auf diesem Gerät</${Chip}>` : null}</span>` : null}</span><${Icon} n="edit" /></button>
@@ -61,7 +61,7 @@
   }
 
   // ---------- Meldungen ----------
-  function ReportCard({ r, helpExists }) {
+  function ReportCard({ r, helpExists, guide }) {
     const done = r.status === 'erledigt';
     const toggle = async () => {
       const ok = await A.resolveReport(r.owner, r.id, !done);
@@ -72,7 +72,7 @@
       const ok = await A.removeReport(r.owner, r.id);
       U.toast(ok ? 'Gelöscht' : 'Das hat nicht geklappt.', ok ? {} : { bad: true });
     };
-    return html`<section class=${'panel stack-s report' + (done ? ' is-done' : '')} aria-label=${'Meldung Stopp ' + r.no}>
+    return html`<section class=${'panel stack-s report' + (done ? ' is-done' : '')} data-guide=${guide} aria-label=${'Meldung Stopp ' + r.no}>
       <div class="row head"><div class="row wrapr grow" style="gap:6px">${done ? html`<${Chip} tone="ok" icon="check">erledigt</${Chip}>` : html`<${Chip} tone="bad" icon="alert">offen</${Chip}>`}${r.sample ? html`<${Chip} tone="info">Beispiel-Tour</${Chip}>` : null}</div>
         <button type="button" class="ib" data-act="del" aria-label="Meldung löschen" onClick=${del}><${Icon} n="trash" /></button></div>
       <div class="why">${r.reason || 'Problem'}</div>
@@ -95,7 +95,7 @@
     else if (st === 'laedt') body = html`<p class="muted" role="status">Meldungen werden geladen …</p>`;
     else if (st === 'fehler') body = html`<${Note} tone="bad" icon="alert">Die Meldungen konnten nicht geladen werden. Versuch es später nochmal.</${Note}>`;
     else if (!list.length) body = html`<p class="muted">${filter === 'offen' ? (all.length ? 'Keine offenen Meldungen.' : 'Noch keine Meldungen.') : 'Noch keine Meldungen.'}</p>`;
-    else body = html`<div class="stack">${list.map(r => html`<${ReportCard} key=${r.owner + r.id} r=${r} helpExists=${!!(s.helps && s.helps[r.helpKey])} />`)}</div>`;
+    else body = html`<div class="stack">${list.map((r, i) => html`<${ReportCard} key=${r.owner + r.id} guide=${i === 0 ? 'report-first' : undefined} r=${r} helpExists=${!!(s.helps && s.helps[r.helpKey])} />`)}</div>`;
     const openCount = all.filter(r => r.status !== 'erledigt').length, doneCount = all.length - openCount;
     return html`<div class="stack">
       ${st === 'bereit' && all.length ? html`<div class="row repbar"><span class="grow" id="rep-count">${openCount} offen${doneCount ? ' · ' + doneCount + ' erledigt' : ''}</span>
@@ -108,7 +108,7 @@
     const c = s.central;
     const init = () => ({
       label: (c && c.start && c.start.label) || '', address: (c && c.start && c.start.address) || '',
-      perPiece: U.numIn(c && c.pay && c.pay.perPiece), min: U.numIn(c && c.pay && c.pay.minPerTour), wa: (c && c.contact && c.contact.whatsapp) || ''
+      perPiece: U.moneyIn(c && c.pay && c.pay.perPiece), min: U.moneyIn(c && c.pay && c.pay.minPerTour), wa: (c && c.contact && c.contact.whatsapp) || ''
     });
     const [f, setF] = useState(init);
     const [busy, setBusy] = useState(false);
@@ -128,10 +128,10 @@
     return html`<div class="stack">
       ${!SEL.mayWrite(s) ? html`<${Note} tone="warn" icon="alert">Zentral speichern geht gerade nicht. Deine Eingaben bleiben auf diesem Gerät.</${Note}>` : null}
       ${c && c.unsynced ? html`<div><${Chip} tone="warn">nur auf diesem Gerät</${Chip}></div>` : null}
-      <section class="stack-s"><h3 class="h3">Bäckerei</h3>
+      <section class="stack-s" data-guide="zentral-form"><h3 class="h3">Bäckerei</h3>
         <${Field} id="z-label" label="Bezeichnung der Bäckerei"><input class="input" id="z-label" value=${f.label} placeholder="Bäckerei" onInput=${e => set('label', e.target.value)} /></${Field}>
         <${Field} id="z-address" label="Startadresse"><input class="input" id="z-address" autocomplete="off" placeholder="z. B. Musterweg 3, 5300 Hallwang" value=${f.address} onInput=${e => set('address', e.target.value)} /></${Field}></section>
-      <section class="stack-s"><h3 class="h3">Vergütung</h3>
+      <section class="stack-s" data-guide="zentral-form"><h3 class="h3">Vergütung</h3>
         <div class="row top"><div class="grow"><${Field} id="z-pp" label="Je Stück (€)"><input class="input" id="z-pp" inputmode="decimal" autocomplete="off" placeholder="z. B. 0,50" value=${f.perPiece} onInput=${e => set('perPiece', e.target.value)} /></${Field}></div>
           <div class="grow"><${Field} id="z-min" label="Mindestbetrag je Tour (€)"><input class="input" id="z-min" inputmode="decimal" autocomplete="off" placeholder="z. B. 40" value=${f.min} onInput=${e => set('min', e.target.value)} /></${Field}></div></div></section>
       <section class="stack-s"><h3 class="h3">Meldungen</h3>

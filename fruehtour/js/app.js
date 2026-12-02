@@ -30,6 +30,7 @@
       <button type="button" class="btn block" id="menu-hilfen" onClick=${() => go('hilfen')}><${Icon} n="key" />Kundenkartei</button>
       <button type="button" class="btn block" id="menu-fahrtenbuch" onClick=${() => go('fahrtenbuch')}><${Icon} n="book" />Fahrtenbuch</button>
       <button type="button" class="btn block" id="menu-settings" onClick=${() => go('einstellungen')}><${Icon} n="settings" />Einstellungen</button>
+      <button type="button" class="btn block" id="menu-guide" onClick=${() => { close(); if (!App.guide.start()) U.toast('Warte, bis das Einlesen fertig ist.'); }}><${Icon} n="play" />Führung</button>
       ${s.caps && s.caps.isAdmin ? html`<button type="button" class="btn block" id="menu-admin" onClick=${() => go('admin')}><${Icon} n="shield" />Admin-Bereich</button>` : null}</div></${U.Sheet}>`;
   }
 
@@ -51,7 +52,7 @@
   // Zweite Zeile nur für Admins: Fahrer | Admin
   function ModeBar({ screen, open }) {
     const adminMode = screen === 'admin';
-    return html`<div class="modebar"><div class="wrap"><div class="seg slim" role="group" aria-label="Ansicht" id="modebar">
+    return html`<div class="modebar"><div class="wrap"><div class="seg slim" role="group" aria-label="Ansicht" id="modebar" data-guide="modebar">
       <button type="button" id="mode-driver" aria-pressed=${!adminMode ? 'true' : 'false'} onClick=${() => { if (adminMode) App.actions.go(lastMain); }}>Fahrer</button>
       <button type="button" id="mode-admin" aria-pressed=${adminMode ? 'true' : 'false'} onClick=${() => App.actions.go('admin')}>Admin${open > 0 ? html`<span class="badge" aria-label=${open + ' offene Meldungen'}>${open}</span>` : null}</button>
     </div></div></div>`;
@@ -89,11 +90,12 @@
       } catch (e) { /* egal */ }
     }, [screen]);
 
-    return html`<${U.Boundary}><div class="shell">
+    return html`<${U.Boundary}><div class="shell" inert=${!!s.demo}>
       <${TopBar} screen=${screen} tour=${s.tour} />
       ${s.caps && s.caps.isAdmin && screen !== 'fahren' ? html`<${ModeBar} screen=${screen} open=${App.sel.openReports(s)} />` : null}
       <main id="main"><${U.Boundary}><${Screen} s=${s} /></${U.Boundary}></main>
-    </div><${U.SheetHost} /><${U.ToastHost} /></${U.Boundary}>`;
+    </div><div class="sheet-host" inert=${!!s.demo}><${U.SheetHost} /></div><${U.ToastHost} />
+    ${s.demo && s.guide ? html`<${App.guide.Overlay} s=${s} />` : null}</${U.Boundary}>`;
   }
 
   function mount() {

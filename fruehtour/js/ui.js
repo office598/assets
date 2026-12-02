@@ -36,7 +36,8 @@
     book: '<path d="M5 4.5h11a3 3 0 013 3v12H8a3 3 0 01-3-3z"/><path d="M5 16.5a3 3 0 013-3h11M9 8h6"/>',
     shield: '<path d="M12 3.5l7 2.8v5.2c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6.3z"/><path d="M9 12l2.2 2.2L15.5 10"/>',
     msg: '<path d="M4 5.5h16v11H11l-4.5 3.5v-3.5H4z"/><path d="M8 10h8M8 13h5"/>',
-    box: '<path d="M3.5 7.5L12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5L12 11.5l8.5-4M12 11.5v9"/>'
+    box: '<path d="M3.5 7.5L12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5L12 11.5l8.5-4M12 11.5v9"/>',
+    play: '<path d="M8 5.5v13l11-6.5z"/>'
   };
   function Icon({ n, size = 24, cls = '' }) {
     return html`<svg class=${cls} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" dangerouslySetInnerHTML=${{ __html: P[n] || '' }}></svg>`;
@@ -46,8 +47,8 @@
   function Chip({ tone = '', icon, children }) {
     return html`<span class=${'chip ' + tone}>${icon ? html`<${Icon} n=${icon} size=${16} />` : null}${children}</span>`;
   }
-  function Note({ tone = '', icon, children }) {
-    return html`<div class=${'note ' + tone} role=${tone === 'bad' ? 'alert' : undefined}>${icon ? html`<${Icon} n=${icon} size=${22} />` : null}<div class="grow">${children}</div></div>`;
+  function Note({ tone = '', icon, guide, children }) {
+    return html`<div class=${'note ' + tone} role=${tone === 'bad' ? 'alert' : undefined} data-guide=${guide}>${icon ? html`<${Icon} n=${icon} size=${22} />` : null}<div class="grow">${children}</div></div>`;
   }
   function Progress({ value, tone = '', label }) {
     const v = Math.max(0, Math.min(100, Math.round(value)));
@@ -60,14 +61,15 @@
     return html`<div class=${'seg ' + cls} role="group" aria-label=${label}>${options.map(o => html`<button type="button" key=${o.value} aria-pressed=${value === o.value ? 'true' : 'false'} onClick=${() => onChange(o.value)}>${o.label}</button>`)}</div>`;
   }
   // Zahl-Eingabe: der Text bleibt lokal, erst beim Verlassen des Feldes wird übernommen (onCommit bekommt Zahl oder null)
-  function NumInput({ id, value, placeholder, onCommit, label }) {
-    const [t, setT] = useState(numIn(value));
+  function NumInput({ id, value, placeholder, onCommit, label, money }) {
+    const fmt = money ? moneyIn : numIn;
+    const [t, setT] = useState(fmt(value));
     const focus = useRef(false);
-    useEffect(() => { if (!focus.current) setT(numIn(value)); }, [value]);
+    useEffect(() => { if (!focus.current) setT(fmt(value)); }, [value]);
     const commit = () => {
       focus.current = false;
       const n = App.model.parseMoney(t);
-      setT(numIn(n));
+      setT(fmt(n));
       onCommit(n);
     };
     return html`<input class="input" id=${id} inputmode="decimal" autocomplete="off" aria-label=${label} placeholder=${placeholder || ''} value=${t}
@@ -91,7 +93,9 @@
     emitSheets();
     return close;
   }
-  function Sheet({ title, onClose, children, foot, mid }) {
+  // alle offenen Blätter schließen (die Führung braucht das beim Schrittwechsel)
+  function closeSheets() { if (sheets.length) { sheets = []; emitSheets(); } }
+  function Sheet({ title, onClose, children, foot, mid, guide }) {
     const ref = useRef(null);
     useEffect(() => {
       const prev = document.activeElement;
@@ -102,7 +106,7 @@
       return () => { document.removeEventListener('keydown', onKey); try { prev && prev.focus && prev.focus(); } catch (e) { /* egal */ } };
     }, []);
     return html`<div class=${'shade' + (mid ? ' mid' : '')} onClick=${e => { if (e.target === e.currentTarget && onClose) onClose(); }}>
-      <div class="sheet" role="dialog" aria-modal="true" aria-label=${title} ref=${ref}>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label=${title} ref=${ref} data-guide=${guide}>
         <div class="sheet-head"><h2>${title}</h2><button type="button" class="ib" aria-label="Schließen" onClick=${onClose}><${Icon} n="x" /></button></div>
         <div class="sheet-body">${children}</div>
         ${foot ? html`<div class="sheet-foot">${foot}</div>` : null}
@@ -182,7 +186,14 @@
   function fmtHM(min) { if (typeof min !== 'number' || !isFinite(min)) return '–'; const m = Math.max(0, Math.round(min)); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ' h'; }
   // Zahl für ein Eingabefeld: 0.5 -> "0,5"
   function numIn(n) { return typeof n === 'number' && isFinite(n) ? String(n).replace('.', ',') : ''; }
+  // Geldbetrag fürs Eingabefeld: 0.5 -> "0,50", 40 -> "40", 0.375 -> "0,375"
+  function moneyIn(n) {
+    if (typeof n !== 'number' || !isFinite(n)) return '';
+    if (n % 1 === 0) return String(n);
+    const two = Math.round(n * 100) / 100;
+    return (two === n ? n.toFixed(2) : String(n)).replace('.', ',');
+  }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
-  App.ui = { Icon, Chip, Note, Progress, Field, Seg, NumInput, CheckRow, Sheet, showSheet, confirm, SheetHost, toast, ToastHost, Boundary, fmtDate, fmtDateShort, fmtTime, fmtDur, fmtMonth, fmtHM, numIn, plural };
+  App.ui = { Icon, Chip, Note, Progress, Field, Seg, NumInput, CheckRow, Sheet, showSheet, closeSheets, confirm, SheetHost, toast, ToastHost, Boundary, fmtDate, fmtDateShort, fmtTime, fmtDur, fmtMonth, fmtHM, numIn, moneyIn, plural };
 })(typeof window !== 'undefined' ? window : globalThis);

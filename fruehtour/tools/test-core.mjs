@@ -1006,6 +1006,106 @@ await t('Admin-Bildschirm nach Neuladen: erst nach Bestätigung', async () => {
   eq(st3.getState().screen, 'start', 'Fahrer landet nicht im Admin-Bereich');
 });
 
+console.log('Führung (Vorführmodus)');
+const withoutSeen = (st) => { const x = JSON.parse(JSON.stringify(st.getState())); delete x.settings.guideSeen; return x; };
+const lsMinus = () => { const o = JSON.parse(mem.get('fruehtour-v1')); delete o.savedAt; delete o.settings.guideSeen; return o; };
+await t('Führung bei laufender Tour: Speicher bleibt, Ende stellt den Zustand her', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState(), m = globalThis.__mockClaude;
+  a.setSettings({ name: 'Echt', navApp: 'waze' });
+  a.loadSampleTour(); a.setPhase('fahren'); a.markDone(idsOf(st)[0]); a.go('fahren');
+  st.flush(); await wait(30);
+  const before = withoutSeen(st), lsStart = JSON.parse(mem.get('fruehtour-v1')), lsHelps = mem.get('fruehtour-hilfen-v1');
+  m.reset();
+  eq(a.guideStart(), true);
+  const lsBefore = mem.get('fruehtour-v1'); // der Start sichert den echten Stand noch einmal (neuer Zeitstempel), danach bleibt er stehen
+  eq([s().demo, s().guide, s().settings.guideSeen], [true, { i: 0 }, false]);
+  eq(a.guideStart(), false, 'zweiter Start tut nichts');
+  a.guideSet({ screen: 'einlesen', tour: null, settings: { navApp: 'google', name: '' }, guideView: { packTab: 'sack' }, caps: { isAdmin: true, sample: true, db: true, canWrite: true } });
+  eq([s().screen, s().tour, s().settings.navApp, s().guideView, s().caps.isAdmin], ['einlesen', null, 'google', { packTab: 'sack' }, true]);
+  a.guideSet({ tour: M.sampleTour(), screen: 'fahren', helps: { x: { text: 'a', code: '', navPoint: null, photos: [] } } });
+  a.guideGo(7); eq(s().guide, { i: 7 }); a.guideGo(-1); a.guideGo(1.5); eq(s().guide, { i: 7 });
+  a.setSettings({ name: 'Vorführung' }); a.markDone(idsOf(st)[2]); a.go('hilfen');
+  // nichts wird gespeichert, auch nicht nach einer Pause
+  await wait(300); st.flush();
+  eq(mem.get('fruehtour-v1'), lsBefore, 'localStorage unverändert');
+  eq(mem.get('fruehtour-hilfen-v1'), lsHelps);
+  // ein Neuladen mitten in der Führung landet im echten Zustand
+  const reloaded = fresh({ platform: false });
+  eq([reloaded.getState().demo, reloaded.getState().settings.name, reloaded.getState().tour.sample, reloaded.getState().tour.stops[0].status], [false, 'Echt', true, 'done']);
+  eq(a.guideEnd(), true);
+  eq(withoutSeen(st), before, 'Zustand wie vorher');
+  eq(s().settings.guideSeen, true);
+  eq([s().demo, s().guide, s().guideView], [false, null, null]);
+  eq(lsMinus(), (() => { const o = lsStart; delete o.savedAt; delete o.settings.guideSeen; return o; })(), 'gespeicherter Stand wie vorher (bis auf guideSeen und savedAt)');
+  eq(JSON.parse(mem.get('fruehtour-v1')).settings.guideSeen, true);
+  eq(a.guideEnd(), false);
+  eq([m.writes.length, m.calls.length], [0, 0]);
+});
+await t('Führung: kein Schreibvorgang, kein Claude-Aufruf, keine Foto-Ablage', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState(), m = globalThis.__mockClaude;
+  a.loadSampleTour(); a.setPhase('fahren');
+  m.reset();
+  a.guideStart();
+  a.guideSet({ caps: { isAdmin: true, db: true, canWrite: true, writeRefused: false, sample: true, images: true } });
+  eq(P.canPush(), false); eq(P.isDemo(), true); eq(P.ask.available(), false);
+  const rej = await P.ask.json('x').then(() => null, (e) => e.code);
+  eq(rej, 'not_granted');
+  eq((await P.photos.add({ type: 'image/png' }, '')).ok, false);
+  eq(await a.saveHelp('k1', { text: 'x' }), false);
+  eq((await a.saveProduct('k1', { name: 'K' })).ok, false);
+  eq(await a.saveCentral({ pay: { perPiece: 1 } }), false);
+  eq(a.createHelp({ address: 'Probeweg 2', plz: '5201', city: 'Seekirchen' }).ok, false);
+  eq((await a.addHelpPhoto('k1', {}, '')).ok, false);
+  await a.markProblem(idsOf(st)[0], 'x');
+  eq(await a.resolveReport('u', 'r', true), false);
+  eq(await a.retryReports(), { sent: 0, failed: 0 });
+  await a.suggestOrder();
+  await wait(60);
+  eq([m.writes.length, m.rejected.length, m.calls.length, m.uploads.length], [0, 0, 0, 0], 'db, Claude und Ablage unberührt');
+  a.guideEnd();
+  // dieselben Aufrufe nach der Führung schreiben wirklich: die Sperre kommt vom Vorführmodus
+  eq(await a.saveHelp('k1', { text: 'x' }), true);
+  await wait(30);
+  ok(m.writes.length >= 1, 'nach der Führung wird wieder geschrieben');
+});
+await t('Führung: guideSet außerhalb des Vorführmodus tut nichts', () => {
+  const st = fresh(), a = st.actions;
+  const before = JSON.stringify(st.getState());
+  eq(a.guideSet({ screen: 'einstellungen', tour: M.sampleTour(), caps: { isAdmin: true } }), false);
+  eq(a.guideGo(3), false);
+  eq(JSON.stringify(st.getState()), before);
+  eq(a.guideEnd(), false);
+});
+await t('Führung: Änderungen der Plattform kommen erst beim Beenden in den Zustand', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState();
+  const m = globalThis.__mockClaude;
+  a.guideStart();
+  a.guideSet({ helps: { demoeintrag: { text: 'Beispiel', code: '', navPoint: null, photos: [], label: 'Demo' } }, caps: { isAdmin: false } });
+  await m.db.doc('hilfen/fremd').set({ text: 'von draußen', code: '', navPoint: null, photos: [], updatedAt: 1, by: 'x', label: 'Fremd 1' });
+  await wait(60);
+  eq(Object.keys(s().helps), ['demoeintrag'], 'Vorführdaten bleiben, Plattform wird nicht eingemischt');
+  eq(s().caps.isAdmin, false);
+  a.guideEnd();
+  ok(s().helps.fremd && s().helps.fremd.text === 'von draußen', 'beim Beenden frisch gelesen');
+  ok(!s().helps.demoeintrag);
+  eq(s().caps.isAdmin, true, 'echte Fähigkeiten zurück');
+});
+await t('Führung: nicht während des Einlesens', () => {
+  const st = fresh();
+  st.setState({ import: { pages: [], running: true, error: '', progress: '' } });
+  eq(st.actions.guideStart(), false);
+  eq(st.getState().demo, false);
+});
+await t('Führung: guideSeen wird gespeichert und geladen, Vorgabe ist falsch', () => {
+  mem.clear();
+  const st = fresh(), a = st.actions;
+  eq(st.getState().settings.guideSeen, false);
+  a.setSettings({ guideSeen: true }); st.flush();
+  eq(fresh().getState().settings.guideSeen, true);
+  mem.set('fruehtour-v1', JSON.stringify({ v: 1, settings: { name: 'Alt' } }));
+  eq(fresh().getState().settings.guideSeen, false, 'alter Stand ohne das Feld');
+});
+
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');
 if (fail) { console.log('Fehlgeschlagen: ' + failures.join('; ')); process.exit(1); }
 process.exit(0);
