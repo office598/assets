@@ -266,6 +266,69 @@ history:  [ { id, date, title, stops, done, problems, pieces, km, minutes, earne
 
 Wie Abschnitt 7, dazu: Beispiel-Tour per Skript von „Tour starten“ bis „Fertig“ – beim ersten Stopp ist der Hauptknopf „Navigation starten“ bzw. der Start-Link trägt die Adresse des ersten Stopps; mit `level:'view'` gibt es keinen Admin-Umschalter und kein Schreiben; mit `level:'owner'` lassen sich ein Produkt mit Foto, ein Karteieintrag und die zentralen Vorgaben anlegen und eine Meldung erscheint im Admin-Bereich.
 
-## 9. Später (nicht jetzt bauen)
+## 9. Führung durch die App
 
-Geführte Tour durch die App mit Sprechblasen: der erklärte Bereich bleibt hell, der Rest wird abgedunkelt; Schritt für Schritt durch alle Funktionen. Kommt, sobald die App vorzeigbar ist.
+Eine geführte Vorstellung aller Funktionen mit Sprechblasen: Der erklärte Bereich bleibt hell, alles andere wird abgedunkelt. Gedacht für jemanden, der die App zum ersten Mal sieht (Partner, neue Fahrer). Sie läuft an erfundenen Beispieldaten und ist eine Vorführung, kein Übungsmodus: Die Führung stellt jeden Zustand selbst her, die App darunter ist währenddessen nicht bedienbar.
+
+### 9.1 Vorführmodus (Logik)
+
+- `state.demo: false|true`, `state.guide: null | { i }` (Schrittnummer ab 0), `state.guideView: null | { packTab:'lade'|'sack' }`, `settings.guideSeen: false`.
+- `guideStart()`: merkt sich den echten Zustand im Speicher, schaltet `P.setDemo(true)`, setzt `demo:true`, `guide:{ i:0 }`.
+- `guideSet(patch)`: nur im Vorführmodus; legt Teile des Zustands direkt fest (`screen`, `tour`, `adminTab`, `helps`, `products`, `central`, `reports`, `reportsState`, `history`, `guideView`, einzelne `caps`). `guideGo(i)` wechselt den Schritt.
+- `guideEnd()`: stellt den gemerkten Zustand wieder her, liest Kartei, Produkte, Vorgaben, Meldungen und Fähigkeiten frisch von der Plattform, `P.setDemo(false)`, `demo:false`, `guide:null`, `settings.guideSeen = true`.
+- **Nichts aus der Vorführung verlässt den Arbeitsspeicher.** Solange `demo` gilt: kein Schreiben nach `localStorage` (ein Neuladen mitten in der Führung landet im echten Zustand), Änderungen von der Plattform werden nicht in den Zustand übernommen (erst beim Beenden), und `platform.js` blockt jedes zentrale Schreiben, jeden Aufruf an Claude und jede Foto-Ablage (`canPush()` falsch, `ask.json` und `photos.add` lehnen ab, `reports.*` schreiben nicht).
+- Tests: Führung starten bei laufender echter Tour → während der Führung bleibt `localStorage['fruehtour-v1']` unverändert → nach `guideEnd()` ist der Zustand derselbe wie vorher (bis auf `guideSeen`); im Vorführmodus erreicht kein Schreibvorgang die Datenbank, auch nicht über `saveHelp`, `markProblem`, `saveProduct`, `saveCentral`; `guideSet` außerhalb des Vorführmodus tut nichts.
+
+### 9.2 Beispieldaten
+
+- Tour: `M.sampleTour()`; daraus baut die Führung je Schritt den passenden Stand (siehe Tabelle).
+- Produkte: echte Fotos als Dateien unter `img/demo/` (je Produkt ein Vorschaubild 128 px und ein großes Bild 640 px lange Kante, JPEG), aus den Fotos des Nachbarprojekts `../fruehstuecksdienst-demo/img/` erzeugt: Semmel (`p-kaisersemmel`), Handsemmerl (`p-handsemmel`), Salzstangerl (`p-salzstangerl`), Kornweckerl (`p-kornweckerl`), Breze (`p-laugenbreze`), Buttercroissant (`p-buttercroissant`), Krapfen (`p-marillenkrapfen`). Die übrigen Artikel der Beispiel-Tour bleiben ohne Foto. Kurze Beschreibung je Produkt (ein Satz, was man sieht).
+- Lizenzen: Die Fotos stammen von Wikimedia Commons (Angaben in `../fruehstuecksdienst-demo/img/credits*.json`: Titel, Urheber, Lizenz, Quelle). Daraus `docs/BILDNACHWEIS.md` und in der App ein Blatt „Bildnachweis“ (Einstellungen, ganz unten) mit Titel, Urheber, Lizenz und Quelle je Bild samt Hinweis „zugeschnitten und verkleinert“.
+- Zugangshilfe für den Fahren-Schritt: Beschreibung, Code, Navigationspunkt und nach Möglichkeit ein Foto (ein gemeinfreies oder CC0-Bild eines Hauseingangs oder Gartentors von Wikimedia Commons über die offizielle API; wenn das nicht auf Anhieb klappt, ohne Foto).
+- Meldungen: drei erfundene (zwei offen, eine erledigt) zu Adressen der Beispiel-Tour. Fahrtenbuch: drei erfundene Einträge im laufenden Monat.
+- Zentrale Vorgaben: Ist der Betrachter wirklich Admin, die echten; sonst Beispielwerte (0,50 € je Stück, Mindestbetrag 40 €, erfundene Adresse und Nummer).
+- `caps` in der Vorführung: `sample`, `images`, `db`, `canWrite` an, `writeRefused` aus (damit die Bildschirme vollständig aussehen); `isAdmin` nur in den Admin-Schritten erzwungen, sonst der echte Wert.
+
+### 9.3 Darstellung
+
+- Abdunkelung: festes Element über der ganzen Seite, das alle Tipps abfängt; darin ein „Loch“ in Form des Ziels (abgerundet, 8 px Luft, dünner Bernstein-Rand). Das Loch gleitet beim Schrittwechsel zur neuen Stelle (250 ms; ohne Bewegung bei `prefers-reduced-motion`). Schritte ohne Ziel: nur Abdunkelung, Sprechblase in der Mitte.
+- Sprechblase: `role="dialog"`, `aria-modal`, Titel, Text, oben klein „Kapitel · Schritt 7 von 26“ und ein Fortschrittsbalken; Knöpfe „Zurück“ und „Weiter“ (letzter Schritt „Fertig“), dazu ein Schließen-Knopf „Führung beenden“. Ein kleiner Pfeil zeigt zum Ziel. Platz: unter dem Ziel, wenn dort genug Raum ist, sonst darüber; reicht beides nicht, dockt sie am gegenüberliegenden Bildschirmrand an. Nie außerhalb des Bildschirms, nie breiter als 360 px.
+- Vor dem Messen wird das Ziel in die Mitte gescrollt. Neu gemessen wird nach dem Zeichnen, bei Größenänderung und beim Scrollen. Fehlt das Ziel länger als 1,5 s, erscheint die Sprechblase mittig ohne Loch.
+- Die App darunter ist `inert` (auch die Blätter). Tastatur: Esc beendet, Pfeil rechts/links blättert, der Fokus liegt auf „Weiter“.
+- Ziele bekommen in den Ansichten ein Attribut `data-guide="…"`; die Schritte wählen nur darüber aus.
+- Einstieg: Menüpunkt „Führung“; am Start ein Knopf „Führung ansehen“; solange `guideSeen` falsch ist, oben am Start eine Karte „Neu hier? Die Führung zeigt dir in drei Minuten alle Funktionen an einer Beispiel-Tour.“ mit „Führung starten“ und „Später“ (setzt `guideSeen`).
+
+### 9.4 Schritte (Texte verbindlich)
+
+| # | Kapitel | Bildschirm und Stand | Ziel | Titel | Text |
+|---|---|---|---|---|---|
+| 1 | Start | Start, keine Tour | – | Willkommen bei Frühtour | Frühtour begleitet die Zustelltour von der Liste bis nach Hause. Diese Führung zeigt dir alle Funktionen an einer erfundenen Beispiel-Tour. An deinen eigenen Daten ändert sie nichts. |
+| 2 | Start | Start | Knopf „Liste einlesen“ | Am Anfang steht die Liste | Jede Tour beginnt hier: die Ausfahrliste fotografieren oder als Screenshot oder PDF laden. |
+| 3 | Einlesen | Einlesen, leer | die Knöpfe zum Hinzufügen | Foto, Screenshot oder PDF | Mehrere Seiten gehen auf einmal. Claude liest daraus Tour, Stopps, Adressen, Ablagehinweise und Artikel. Die Bilder gehen nur zum Auslesen an Claude; die fertige Tour liegt danach allein auf dem Handy. |
+| 4 | Prüfen | Prüfen, Beispiel-Tour | Kontrollzeile | Die App zählt nach | Stimmt die gelesene Stückzahl mit der Summenliste am Zettel überein? Abweichungen und fehlende Stoppnummern fallen sofort auf. |
+| 5 | Prüfen | wie 4 | die ersten drei Stopps | Jeder Stopp lässt sich ändern | Antippen öffnet den Stopp zum Bearbeiten: Adresse, Name, Hinweis und Artikel. Stopps lassen sich auch von Hand ergänzen. |
+| 6 | Prüfen | wie 4 | „Reihenfolge vorschlagen“ | Reihenfolge | Gefahren wird wie auf der Liste. Wer mag, lässt sich eine Reihenfolge nach Orten vorschlagen – mit Start bei der Bäckerei und Ende nahe der eigenen Heimadresse. |
+| 7 | Packen | Packen, Reiter Ladeliste | die ersten Zeilen der Ladeliste | Ladeliste | Alles, was ins Auto muss, als Summe je Artikel. Abhaken, damit nichts in der Backstube liegen bleibt. |
+| 8 | Packen | wie 7 | Vorschaubild bei „Semmel“ | Produktbilder | Neue Fahrer kennen die Namen oft noch nicht. Ein Tipp auf das Bild zeigt, wie das Produkt aussieht. |
+| 9 | Packen | Produktblatt „Semmel“ offen | das Blatt | Foto und Beschreibung | Fotos und Beschreibungen legt der Admin einmal zentral an. Danach sieht sie jeder Fahrer automatisch. |
+| 10 | Packen | Reiter Sackerl | das erste Sackerl | Ein Sackerl je Stopp | Für jeden Kunden steht da, was ins Sackerl gehört. Abhaken, und das Sackerl ist fertig. |
+| 11 | Packen | wie 10 | „Tour starten“ | Tour starten | Ein Tipp, und Google Maps führt zum ersten Stopp. Wer lieber Apple Karten oder Waze nimmt, stellt das in den Einstellungen um. |
+| 12 | Fahren | Fahren: Stopps 1–3 erledigt, Stopp 4 aktuell mit `navAt` und Zugangshilfe | Stoppkarte | Immer der nächste Stopp | Groß und auch nachts gut lesbar: Stoppnummer, Adresse, Name, Ablagehinweis und die Artikel genau wie am Zettel. |
+| 13 | Fahren | wie 12 | Zugangshilfe in der Karte | Hilfe für schwierige Adressen | Keine Hausnummer, kein Name an der Klingel, Adresse zu neu für Google? Beschreibung, Code und Fotos stehen direkt beim Stopp. Wer sie einmal einträgt, hilft allen, die die Tour später fahren. |
+| 14 | Fahren | wie 12 | Hauptknopf | Zugestellt & weiter | Ein Tipp verbucht den Stopp und öffnet die Navigation zum nächsten. So geht es nahtlos weiter, auch bei 40 Stopps und mehr. |
+| 15 | Fahren | Etappen-Modus | Umschalter „Einzeln \| 10er-Etappe“ | Oder in 10er-Etappen | Google Maps nimmt höchstens 10 Stopps auf einmal. Die App teilt die Tour deshalb in Etappen und übergibt die nächste, sobald eine geschafft ist. |
+| 16 | Fahren | wie 12 | zweite Knopfreihe | Problem, Vorlesen, Navigation | Niemand da oder Adresse nicht gefunden: Mit „Problem“ ist das in zwei Tipps gemeldet. „Vorlesen“ sagt den Stopp an, ohne dass man aufs Handy schauen muss. |
+| 17 | Fahren | wie 12 | Kopf mit Fortschritt und Zeit | Die Zeit im Blick | Oben stehen Fortschritt und das voraussichtliche Ende – im Vergleich zum Lieferschluss. |
+| 18 | Fertig | Fertig: zwei Probleme (gemeldet), Dauer 3:05 h | alle Kacheln | Tour fertig | Erledigte Stopps, Probleme, Dauer und Kilometer. Dazu der Verdienst netto mit der Rechnung: Stück mal Vergütung, mindestens der Mindestbetrag. |
+| 19 | Fertig | wie 18 | Abschnitt „Nicht zugestellt“ mit WhatsApp-Knopf | Probleme weitergeben | Gemeldete Probleme landen beim Admin. Zusätzlich gehen sie mit einem Tipp als fertige Nachricht per WhatsApp hinaus. |
+| 20 | Fahrtenbuch | Fahrtenbuch mit drei Einträgen | Monatssummen | Fahrtenbuch | Jede abgeschlossene Tour zählt mit: Touren, Stück, Kilometer, Stunden und Verdienst je Monat. Kundendaten werden dafür nicht aufgehoben. |
+| 21 | Admin | Admin, Reiter Meldungen | Umschalter „Fahrer \| Admin“ | Der Admin-Bereich | Diesen Schalter sehen nur Admins. Dahinter liegt alles, was zentral für alle Fahrer gepflegt wird. |
+| 22 | Admin | wie 21 | die erste Meldung | Meldungen | Jedes gemeldete Problem erscheint hier mit Stopp, Adresse, Grund und Fahrer. Abhaken, wenn es geklärt ist, oder gleich eine Hilfe zur Adresse anlegen. |
+| 23 | Admin | Reiter Kartei | die Liste der Einträge | Kundenkartei | Hinweise, Codes und Fotos zu jeder Adresse, zentral gepflegt. Sie hängen sich automatisch an jede neue Liste, in der die Adresse vorkommt. |
+| 24 | Admin | Reiter Produkte | Zählzeile und Raster | Produkte | Der Katalog mit Fotos und Beschreibungen. Oben steht, bei wie vielen Produkten noch ein Foto fehlt. |
+| 25 | Admin | Reiter Zentral | das Formular | Zentrale Vorgaben | Startadresse der Bäckerei, Vergütung je Stück und Mindestbetrag gelten für alle Fahrer, die nichts Eigenes eingestellt haben. |
+| 26 | Ende | Start, keine Tour | – | Das war die Führung | Zum Ausprobieren: am Start „Beispiel-Tour laden“ und einfach durchklicken. Die Führung findest du jederzeit im Menü. |
+
+### 9.5 Abnahme
+
+Die Führung läuft bei 390 × 844 und 360 × 740, hell und dunkel, von Schritt 1 bis 26 und zurück: Jedes Ziel existiert, das Loch liegt sichtbar im Bildschirm, die Sprechblase ganz im Bildschirm und verdeckt das Ziel nicht (außer es ist höher als der halbe Bildschirm), kein horizontales Scrollen, keine Seitenfehler. Beenden an jeder Stelle stellt den vorherigen Zustand her. Mit dem Claude-Ersatz: während der gesamten Führung kein Schreibvorgang und kein Aufruf an Claude.
