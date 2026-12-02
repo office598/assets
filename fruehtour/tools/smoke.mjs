@@ -322,6 +322,17 @@ if (mock) {
   const { step, click, expect, text } = stepper(page, errs);
   const wrote = re => page.evaluate(s => __mockClaude.writes.some(w => new RegExp(s).test(w.path)), re.source);
   await step('Admin-Umschalter', async () => { await page.waitForSelector('#modebar', { timeout: 3000 }); });
+  // In der Fahrer-Ansicht sieht auch der Admin nur, was jeder Fahrer sieht
+  await step('Fahrer-Ansicht ohne Admin-Funktionen', async () => {
+    await page.evaluate(() => App.actions.go('produkte')); await page.waitForTimeout(300);
+    if (await page.locator('#prod-add').count()) throw new Error('„Produkt hinzufügen“ in der Fahrer-Ansicht');
+    if (await page.locator('#prod-sort').count()) throw new Error('Sortierung nach Foto in der Fahrer-Ansicht');
+    await page.evaluate(() => App.actions.go('hilfen')); await page.waitForTimeout(300);
+    if (await page.locator('#kartei-new').count()) throw new Error('„Neue Adresse“ in der Fahrer-Ansicht');
+    await page.evaluate(async () => { await App.actions.loadSampleTour(); App.actions.setPhase('packen'); App.actions.go('packen'); }); await page.waitForTimeout(400);
+    if (await page.locator('.pthumb.add').count()) throw new Error('Kamera-Knopf in der Packliste');
+    await page.evaluate(async () => { await App.actions.discardTour(); App.actions.go('start'); }); await page.waitForTimeout(300);
+  });
   await click('Admin', '#mode-admin'); await expect('admin');
   await click('Tab Produkte', '.seg.tabs button:has-text("Produkte")');
   await click('Produkt hinzufügen', '#prod-add');

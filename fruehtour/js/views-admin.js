@@ -18,7 +18,7 @@
       if (!r || !r.ok) { setErr('Bitte Straße und Hausnummer eintragen.'); return; }
       close();
       if (r.existed) U.toast('Diese Adresse gibt es schon.');
-      V.openHelp(r.key, M().helpLabel(f.address.trim(), f.plz.trim(), f.city.trim()) || f.address.trim());
+      V.openHelp(r.key, M().helpLabel(f.address.trim(), f.plz.trim(), f.city.trim()) || f.address.trim(), { admin: true });
     };
     return html`<${Sheet} title="Neue Adresse" onClose=${close}
       foot=${html`<button type="button" class="btn" onClick=${close}>Abbrechen</button><button type="button" class="btn primary" style=${{ minHeight: '56px', fontSize: '20px' }} onClick=${go}>Weiter</button>`}>
@@ -31,8 +31,9 @@
       </div></${Sheet}>`;
   }
 
-  function Kartei({ s }) {
-    const admin = !!(s.caps && s.caps.isAdmin);
+  // admin: nur im Admin-Bereich gesetzt. Im Menüpunkt „Kundenkartei“ sieht auch ein Admin die Liste so wie jeder Fahrer.
+  function Kartei({ s, admin: inAdmin }) {
+    const admin = !!inAdmin && !!(s.caps && s.caps.isAdmin);
     const [q, setQ] = useState('');
     const [openTour, setOpenTour] = useState(false);
     const rows = SEL.kartei(s, q);
@@ -45,13 +46,13 @@
       <${Note} icon="info">${SEL.mayWrite(s) ? 'Die Kundenkartei ist für alle sichtbar, die diese Seite nutzen dürfen. Neue Einträge legst du beim Fahren an: beim Stopp auf „Hilfe ergänzen“ tippen.' : 'Du kannst hier nur lesen. Deine Änderungen bleiben auf diesem Gerät.'}</${Note}>
       ${admin ? html`<button type="button" class="btn block" id="kartei-new" onClick=${() => U.showSheet(NewAddressSheet, {})}><${Icon} n="plus" />Neue Adresse</button>` : null}
       ${tour.length ? html`<section class="panel flat stack-s"><button type="button" class="btn quiet block" style="justify-content:space-between;padding:0" aria-expanded=${openTour ? 'true' : 'false'} onClick=${() => setOpenTour(!openTour)}><span>Aktuelle Tour · ${tour.length} Stopps</span><${Icon} n=${openTour ? 'chevU' : 'chevD'} /></button>
-        ${openTour ? html`<ul class="list">${tour.map((t, i) => html`<li key=${t.key + i}><button type="button" class="item" onClick=${() => V.openHelp(t.key, t.label)}>
+        ${openTour ? html`<ul class="list">${tour.map((t, i) => html`<li key=${t.key + i}><button type="button" class="item" onClick=${() => V.openHelp(t.key, t.label, { admin })}>
           <span class="sign plain" style="min-width:40px;height:36px;font-size:20px">${t.no}</span>
           <span class="grow"><span class="t" style="display:block;font-size:18px">${t.label}</span></span>
           ${t.has ? html`<${Chip} tone="ok" icon="check">Eintrag</${Chip}>` : html`<${Chip}>noch leer</${Chip}>`}</button></li>`)}</ul>` : null}</section>` : null}
       <${Field} id="help-search" label="Suchen"><input class="input" id="help-search" type="search" placeholder="Straße, Ort oder Stichwort" value=${q} onInput=${e => setQ(e.target.value)} /></${Field}>
       ${rows.length ? html`<ul class="list">${rows.map(r => html`<li key=${r.key}>
-        <button type="button" class="item" onClick=${() => V.openHelp(r.key, r.label)}><span class="grow"><span class="t" style="display:block">${r.label}</span>
+        <button type="button" class="item" onClick=${() => V.openHelp(r.key, r.label, { admin })}><span class="grow"><span class="t" style="display:block">${r.label}</span>
           <span class="s" style="display:block">${sub(r)}</span>
           ${(r.help.unsynced || r.inTour) ? html`<span class="row wrapr" style="gap:6px;margin-top:4px">${r.inTour ? html`<${Chip} tone="info">in der Tour · Stopp ${r.stopNo}</${Chip}>` : null}${r.help.unsynced ? html`<${Chip} tone="warn">nur auf diesem Gerät</${Chip}>` : null}</span>` : null}</span><${Icon} n="edit" /></button>
         ${admin ? html`<button type="button" class="ib" style="align-self:center" aria-label=${'Eintrag ' + r.label + ' löschen'} onClick=${() => del(r)}><${Icon} n="trash" /></button>` : null}</li>`)}</ul>`
@@ -80,7 +81,7 @@
       <div class="muted" style="font-size:16px">${[r.tour, U.fmtDate(r.date), U.fmtTime(r.at), r.by].filter(Boolean).join(' · ')}</div>
       <div class="row wrapr" style="gap:8px;margin-top:4px">
         <button type="button" class="btn small grow" data-act="toggle" onClick=${toggle}><${Icon} n=${done ? 'undo' : 'check'} size=${22} />${done ? 'Wieder offen' : 'Erledigt'}</button>
-        ${r.helpKey ? html`<button type="button" class="btn small grow" data-act="help" onClick=${() => V.openHelp(r.helpKey, r.label)}><${Icon} n="key" size=${22} />${helpExists ? 'Hilfe öffnen' : 'Hilfe anlegen'}</button>` : null}
+        ${r.helpKey ? html`<button type="button" class="btn small grow" data-act="help" onClick=${() => V.openHelp(r.helpKey, r.label, { admin: true })}><${Icon} n="key" size=${22} />${helpExists ? 'Hilfe öffnen' : 'Hilfe anlegen'}</button>` : null}
       </div></section>`;
   }
   function Meldungen({ s }) {
@@ -152,7 +153,7 @@
     ];
     return html`<div class="wrap page stack">
       <${Seg} cls="tabs" label="Admin-Bereich" value=${tab} options=${opts} onChange=${v => A.setAdminTab(v)} />
-      ${tab === 'meldungen' ? html`<${Meldungen} s=${s} />` : tab === 'kartei' ? html`<${Kartei} s=${s} />` : tab === 'produkte' ? html`<${V.ProductGrid} s=${s} />` : html`<${Zentral} s=${s} />`}
+      ${tab === 'meldungen' ? html`<${Meldungen} s=${s} />` : tab === 'kartei' ? html`<${Kartei} s=${s} admin=${true} />` : tab === 'produkte' ? html`<${V.ProductGrid} s=${s} admin=${true} />` : html`<${Zentral} s=${s} />`}
     </div>`;
   }
 

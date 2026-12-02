@@ -33,9 +33,11 @@
     return html`<div class=${'pbig' + (bad ? ' soft' : '')}><img src=${src} alt=${alt} onError=${() => { if (!bad) setBad(true); }} /></div>`;
   }
 
-  function ProductSheet({ close, productKey, name }) {
+  // admin: das Blatt wurde aus dem Admin-Bereich geöffnet. Nur dort lassen sich Fotos und Beschreibung ändern;
+  // überall sonst sieht auch ein Admin das Produkt so wie jeder Fahrer.
+  function ProductSheet({ close, productKey, name, admin: fromAdmin }) {
     const s = App.useStore();
-    const admin = !!(s.caps && s.caps.isAdmin);
+    const admin = !!fromAdmin && !!(s.caps && s.caps.isAdmin);
     const info = infoFor(s, productKey, name);
     const [i, setI] = useState(0);
     const [nm, setNm] = useState(info.name);
@@ -100,17 +102,15 @@
         </div>` : null}
       </div></${Sheet}>`;
   }
-  function openProduct(key, name) { U.showSheet(ProductSheet, { productKey: key, name }); }
+  function openProduct(key, name, admin) { U.showSheet(ProductSheet, { productKey: key, name, admin: !!admin }); }
 
   // ---------- Vorschaubild in Artikelzeilen ----------
   function ThumbBtn({ s, name }) {
     const info = SEL.productInfo(s, name);
-    const admin = !!(s.caps && s.caps.isAdmin);
-    const open = () => openProduct(info.key, name);
+    const open = () => openProduct(info.key, name, false);
     if (info.thumb) return html`<button type="button" class="pthumb" aria-label=${'Produktbild ' + name} onClick=${open}><img src=${info.thumb} alt="" /></button>`;
     if (info.has) return html`<button type="button" class="pthumb empty" aria-label=${'Produktinfo ' + name} onClick=${open}><${Icon} n="info" size=${24} /></button>`;
-    if (admin) return html`<button type="button" class="pthumb empty add" aria-label=${'Foto für ' + name + ' anlegen'} onClick=${open}><${Icon} n="camera" size=${24} /></button>`;
-    return null;
+    return null; // Fotos legt der Admin im Admin-Bereich an
   }
   // Abhak-Zeile mit Vorschaubild: kein Knopf im Knopf
   function ArticleRow({ s, checked, onToggle, qty, name }) {
@@ -131,31 +131,34 @@
       if (!key) { setErr('Bitte einen Namen eintragen.'); return; }
       const r = await A.saveProduct(key, { name });
       if (!r || !r.ok) { setErr(reasonText(r)); return; }
-      close(); openProduct(key, name);
+      close(); openProduct(key, name, true);
     };
     return html`<${Sheet} title="Produkt hinzufügen" onClose=${close}
       foot=${html`<button type="button" class="btn" onClick=${close}>Abbrechen</button><button type="button" class="btn primary" style=${{ minHeight: '56px', fontSize: '20px' }} onClick=${go}>Weiter</button>`}>
       <${Field} id="newprod-name" label="Name des Produkts" hint=${err || 'Danach kannst du Fotos und eine Beschreibung ergänzen.'}><input class="input" id="newprod-name" autocomplete="off" value=${nm} onInput=${e => { setNm(e.target.value); setErr(''); }} /></${Field}></${Sheet}>`;
   }
 
-  function ProductGrid({ s }) {
-    const admin = !!(s.caps && s.caps.isAdmin);
+  // admin: nur im Admin-Bereich gesetzt (Admin → Produkte). Im Menüpunkt „Produkte“ ist das Raster für alle nur zum Ansehen.
+  function ProductGrid({ s, admin: inAdmin }) {
+    const admin = !!inAdmin && !!(s.caps && s.caps.isAdmin);
     const [q, setQ] = useState(''); const [nophoto, setNophoto] = useState(false);
     const hasPic = p => !!(p.thumb || (p.photos && p.photos.length));
-    let list = SEL.productList(s);
+    const all = SEL.productList(s);
+    const missing = all.filter(p => !hasPic(p)).length;
+    let list = all;
     const qq = q.trim().toLowerCase();
     if (qq) list = list.filter(p => (p.name + ' ' + (p.text || '')).toLowerCase().includes(qq));
     if (admin && nophoto) list = list.slice().sort((a, b) => (hasPic(a) ? 1 : 0) - (hasPic(b) ? 1 : 0));
     return html`<div class="stack">
+      ${admin ? html`<button type="button" class="btn block" id="prod-add" onClick=${() => U.showSheet(NewProductSheet, {})}><${Icon} n="plus" />Produkt hinzufügen</button>` : null}
       <${Field} id="prod-search" label="Suchen"><input class="input" id="prod-search" type="search" placeholder="Produktname" value=${q} onInput=${e => setQ(e.target.value)} /></${Field}>
-      ${admin ? html`<div class="stack-s">
-        <button type="button" class="btn small block" aria-pressed=${nophoto ? 'true' : 'false'} style=${nophoto ? { borderColor: 'var(--accent)' } : null} onClick=${() => setNophoto(!nophoto)}>Ohne Foto zuerst</button>
-        <button type="button" class="btn small block" id="prod-add" onClick=${() => U.showSheet(NewProductSheet, {})}><${Icon} n="plus" size=${22} />Produkt hinzufügen</button></div>` : null}
-      ${list.length ? html`<ul class="pgrid">${list.map(p => html`<li key=${p.key}><button type="button" class="ptile" onClick=${() => openProduct(p.key, p.name)}>
-        <span class=${'img' + (p.thumb ? '' : ' empty')}>${p.thumb ? html`<img src=${p.thumb} alt="" />` : html`<${Icon} n=${p.text ? 'info' : 'image'} size=${32} />`}</span>
+      ${admin && all.length ? html`<div class="row repbar"><span class="grow" id="prod-missing">${missing ? `${missing} von ${all.length} ohne Foto` : 'Alle Produkte haben ein Foto'}</span>
+        ${missing ? html`<button type="button" class="btn small quiet" id="prod-sort" aria-pressed=${nophoto ? 'true' : 'false'} onClick=${() => setNophoto(!nophoto)}>${nophoto ? 'Nach Name sortieren' : 'Diese zuerst zeigen'}</button>` : null}</div>` : null}
+      ${list.length ? html`<ul class="pgrid">${list.map(p => html`<li key=${p.key}><button type="button" class="ptile" onClick=${() => openProduct(p.key, p.name, admin)}>
+        <span class=${'img' + (p.thumb ? '' : ' empty')}>${p.thumb ? html`<img src=${p.thumb} alt="" />` : html`<${Icon} n=${admin ? 'camera' : (p.text ? 'info' : 'image')} size=${32} />`}</span>
         <span class="nm">${p.name}</span>
         ${p.inTour ? html`<span class="tq">${p.qty} × heute</span>` : null}</button></li>`)}</ul>`
-        : html`<p class="muted">${q ? 'Nichts gefunden.' : 'Noch keine Produkte.'}</p>`}
+        : html`<p class="muted">${q ? 'Nichts gefunden.' : (admin ? 'Noch keine Produkte. Lies eine Liste ein oder füg ein Produkt hinzu.' : 'Noch keine Produkte.')}</p>`}
     </div>`;
   }
   function Produkte({ s }) {

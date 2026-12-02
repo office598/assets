@@ -25,13 +25,14 @@
     const lat = parseFloat(m[1].replace(',', '.')), lng = parseFloat(m[2].replace(',', '.'));
     return (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) ? { lat, lng } : null;
   }
-  function HelpEditor({ close, helpKey, title }) {
+  // admin: der Editor wurde aus dem Admin-Bereich geöffnet (nur dort gibt es das Namensfeld)
+  function HelpEditor({ close, helpKey, title, admin: fromAdmin }) {
     const s = App.useStore();
     const h = (s.helps && s.helps[helpKey]) || {};
     const [text, setText] = useState(h.text || '');
     const [code, setCode] = useState(h.code || '');
     const [kname, setKname] = useState(h.name || '');
-    const admin = !!(s.caps && s.caps.isAdmin);
+    const admin = !!fromAdmin && !!(s.caps && s.caps.isAdmin);
     const extra = () => (admin ? { name: kname.trim() } : {});
     const [nav, setNav] = useState(h.navPoint ? h.navPoint.lat + ', ' + h.navPoint.lng : '');
     const [busy, setBusy] = useState(false);
@@ -75,7 +76,7 @@
   const NAMES_KEY = 'fruehtour-helpnames';
   function readNames() { try { return JSON.parse(root.localStorage.getItem(NAMES_KEY) || '{}') || {}; } catch (e) { return {}; } }
   function rememberName(k, n) { try { const m = readNames(); if (m[k] !== n) { m[k] = n; root.localStorage.setItem(NAMES_KEY, JSON.stringify(m)); } } catch (e) { /* egal */ } }
-  function openHelp(helpKey, title) { rememberName(helpKey, title); U.showSheet(HelpEditor, { helpKey, title }); }
+  function openHelp(helpKey, title, opts) { rememberName(helpKey, title); U.showSheet(HelpEditor, { helpKey, title, admin: !!(opts && opts.admin) }); }
 
   // ---------- Problem melden ----------
   const REASONS = ['Niemand angetroffen', 'Adresse nicht gefunden', 'Kein Zugang', 'Annahme verweigert'];
