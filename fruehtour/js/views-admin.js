@@ -72,7 +72,8 @@
       U.toast(ok ? 'Gelöscht' : 'Das hat nicht geklappt.', ok ? {} : { bad: true });
     };
     return html`<section class=${'panel stack-s report' + (done ? ' is-done' : '')} aria-label=${'Meldung Stopp ' + r.no}>
-      <div class="row wrapr" style="gap:6px">${done ? html`<${Chip} tone="ok" icon="check">erledigt</${Chip}>` : html`<${Chip} tone="bad" icon="alert">offen</${Chip}>`}${r.sample ? html`<${Chip} tone="info">Beispiel-Tour</${Chip}>` : null}</div>
+      <div class="row head"><div class="row wrapr grow" style="gap:6px">${done ? html`<${Chip} tone="ok" icon="check">erledigt</${Chip}>` : html`<${Chip} tone="bad" icon="alert">offen</${Chip}>`}${r.sample ? html`<${Chip} tone="info">Beispiel-Tour</${Chip}>` : null}</div>
+        <button type="button" class="ib" data-act="del" aria-label="Meldung löschen" onClick=${del}><${Icon} n="trash" /></button></div>
       <div class="why">${r.reason || 'Problem'}</div>
       <div class="t2">Stopp ${r.no} · ${r.label}</div>
       ${r.name ? html`<div>${r.name}</div>` : null}
@@ -80,7 +81,6 @@
       <div class="row wrapr" style="gap:8px;margin-top:4px">
         <button type="button" class="btn small grow" data-act="toggle" onClick=${toggle}><${Icon} n=${done ? 'undo' : 'check'} size=${22} />${done ? 'Wieder offen' : 'Erledigt'}</button>
         ${r.helpKey ? html`<button type="button" class="btn small grow" data-act="help" onClick=${() => V.openHelp(r.helpKey, r.label)}><${Icon} n="key" size=${22} />${helpExists ? 'Hilfe öffnen' : 'Hilfe anlegen'}</button>` : null}
-        <button type="button" class="btn small danger" data-act="del" aria-label="Meldung löschen" onClick=${del}><${Icon} n="trash" size=${22} />Löschen</button>
       </div></section>`;
   }
   function Meldungen({ s }) {
@@ -95,8 +95,10 @@
     else if (st === 'fehler') body = html`<${Note} tone="bad" icon="alert">Die Meldungen konnten nicht geladen werden. Versuch es später nochmal.</${Note}>`;
     else if (!list.length) body = html`<p class="muted">${filter === 'offen' ? (all.length ? 'Keine offenen Meldungen.' : 'Noch keine Meldungen.') : 'Noch keine Meldungen.'}</p>`;
     else body = html`<div class="stack">${list.map(r => html`<${ReportCard} key=${r.owner + r.id} r=${r} helpExists=${!!(s.helps && s.helps[r.helpKey])} />`)}</div>`;
+    const openCount = all.filter(r => r.status !== 'erledigt').length, doneCount = all.length - openCount;
     return html`<div class="stack">
-      <${Seg} label="Filter" value=${filter} onChange=${setFilter} options=${[{ value: 'offen', label: 'Offen' }, { value: 'alle', label: 'Alle' }]} />
+      ${st === 'bereit' && all.length ? html`<div class="row repbar"><span class="grow" id="rep-count">${openCount} offen${doneCount ? ' · ' + doneCount + ' erledigt' : ''}</span>
+        ${doneCount ? html`<button type="button" class="btn small quiet" id="rep-filter" aria-pressed=${filter === 'alle' ? 'true' : 'false'} onClick=${() => setFilter(filter === 'alle' ? 'offen' : 'alle')}>${filter === 'alle' ? 'Erledigte ausblenden' : 'Erledigte zeigen'}</button>` : null}</div>` : null}
       ${body}</div>`;
   }
 
@@ -129,7 +131,7 @@
         <${Field} id="z-label" label="Bezeichnung der Bäckerei"><input class="input" id="z-label" value=${f.label} placeholder="Bäckerei" onInput=${e => set('label', e.target.value)} /></${Field}>
         <${Field} id="z-address" label="Startadresse"><input class="input" id="z-address" autocomplete="off" placeholder="z. B. Musterweg 3, 5300 Hallwang" value=${f.address} onInput=${e => set('address', e.target.value)} /></${Field}></section>
       <section class="stack-s"><h3 class="h3">Vergütung</h3>
-        <div class="row"><div class="grow"><${Field} id="z-pp" label="Je Stück (€)"><input class="input" id="z-pp" inputmode="decimal" autocomplete="off" placeholder="z. B. 0,50" value=${f.perPiece} onInput=${e => set('perPiece', e.target.value)} /></${Field}></div>
+        <div class="row top"><div class="grow"><${Field} id="z-pp" label="Je Stück (€)"><input class="input" id="z-pp" inputmode="decimal" autocomplete="off" placeholder="z. B. 0,50" value=${f.perPiece} onInput=${e => set('perPiece', e.target.value)} /></${Field}></div>
           <div class="grow"><${Field} id="z-min" label="Mindestbetrag je Tour (€)"><input class="input" id="z-min" inputmode="decimal" autocomplete="off" placeholder="z. B. 40" value=${f.min} onInput=${e => set('min', e.target.value)} /></${Field}></div></div></section>
       <section class="stack-s"><h3 class="h3">Meldungen</h3>
         <${Field} id="z-wa" label="WhatsApp-Nummer für Meldungen" hint="Mit Landesvorwahl, z. B. +43 660 0000000. Dorthin gehen die Probleme per WhatsApp."><input class="input" id="z-wa" inputmode="tel" autocomplete="off" value=${f.wa} onInput=${e => set('wa', e.target.value)} /></${Field}></section>

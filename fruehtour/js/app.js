@@ -15,21 +15,26 @@
   }
   App.resolveTheme = resolveTheme;
 
-  const TITLES = { start: 'Frühtour', einlesen: 'Liste einlesen', pruefen: 'Prüfen', packen: 'Packen', fahren: 'Fahren', fertig: 'Fertig', hilfen: 'Zugangshilfen', einstellungen: 'Einstellungen' };
+  const TITLES = { start: 'Frühtour', einlesen: 'Liste einlesen', pruefen: 'Prüfen', packen: 'Packen', fahren: 'Fahren', fertig: 'Fertig', hilfen: 'Kundenkartei', einstellungen: 'Einstellungen', admin: 'Admin-Bereich', produkte: 'Produkte', fahrtenbuch: 'Fahrtenbuch' };
   const BACK = { einlesen: 'start', pruefen: 'start', packen: 'pruefen', fahren: 'start', fertig: 'fahren' };
-  let lastMain = 'start'; // wohin „Zurück“ aus Zugangshilfen/Einstellungen führt
+  const SIDE = ['hilfen', 'einstellungen', 'admin', 'produkte', 'fahrtenbuch'];
+  let lastMain = 'start'; // wohin „Zurück“ aus den Nebenbildschirmen führt
   let interacted = false;
 
   function Menu({ close }) {
+    const s = App.useStore();
     const go = sc => { close(); App.actions.go(sc); };
     return html`<${U.Sheet} title="Menü" onClose=${close}><div class="menu-list">
       <button type="button" class="btn block" onClick=${() => go('start')}><${Icon} n="home" />Start</button>
-      <button type="button" class="btn block" id="menu-hilfen" onClick=${() => go('hilfen')}><${Icon} n="key" />Zugangshilfen</button>
-      <button type="button" class="btn block" id="menu-settings" onClick=${() => go('einstellungen')}><${Icon} n="settings" />Einstellungen</button></div></${U.Sheet}>`;
+      <button type="button" class="btn block" id="menu-produkte" onClick=${() => go('produkte')}><${Icon} n="bag" />Produkte</button>
+      <button type="button" class="btn block" id="menu-hilfen" onClick=${() => go('hilfen')}><${Icon} n="key" />Kundenkartei</button>
+      <button type="button" class="btn block" id="menu-fahrtenbuch" onClick=${() => go('fahrtenbuch')}><${Icon} n="book" />Fahrtenbuch</button>
+      <button type="button" class="btn block" id="menu-settings" onClick=${() => go('einstellungen')}><${Icon} n="settings" />Einstellungen</button>
+      ${s.caps && s.caps.isAdmin ? html`<button type="button" class="btn block" id="menu-admin" onClick=${() => go('admin')}><${Icon} n="shield" />Admin-Bereich</button>` : null}</div></${U.Sheet}>`;
   }
 
   function TopBar({ screen, tour }) {
-    const side = screen === 'hilfen' || screen === 'einstellungen';
+    const side = SIDE.indexOf(screen) >= 0;
     const back = side ? lastMain : BACK[screen];
     const goBack = () => {
       if (screen === 'packen') App.actions.setPhase('pruefen');
@@ -43,8 +48,17 @@
     </div></header>`;
   }
 
+  // Zweite Zeile nur für Admins: Fahrer | Admin
+  function ModeBar({ screen, open }) {
+    const adminMode = screen === 'admin';
+    return html`<div class="modebar"><div class="wrap"><div class="seg slim" role="group" aria-label="Ansicht" id="modebar">
+      <button type="button" id="mode-driver" aria-pressed=${!adminMode ? 'true' : 'false'} onClick=${() => { if (adminMode) App.actions.go(lastMain); }}>Fahrer</button>
+      <button type="button" id="mode-admin" aria-pressed=${adminMode ? 'true' : 'false'} onClick=${() => App.actions.go('admin')}>Admin${open > 0 ? html`<span class="badge" aria-label=${open + ' offene Meldungen'}>${open}</span>` : null}</button>
+    </div></div></div>`;
+  }
+
   function Screen({ s }) {
-    const m = { start: V.Start, einlesen: V.Einlesen, pruefen: V.Pruefen, packen: V.Packen, fahren: V.Fahren, fertig: V.Fertig, hilfen: V.Hilfen, einstellungen: V.Einstellungen };
+    const m = { start: V.Start, einlesen: V.Einlesen, pruefen: V.Pruefen, packen: V.Packen, fahren: V.Fahren, fertig: V.Fertig, hilfen: V.Hilfen, einstellungen: V.Einstellungen, admin: V.Admin, produkte: V.Produkte, fahrtenbuch: V.Fahrtenbuch };
     const C = m[s.screen] || V.Start;
     return html`<${C} s=${s} key=${s.screen} />`;
   }
@@ -52,7 +66,7 @@
   function Root() {
     const s = App.useStore();
     const screen = s.screen || 'start';
-    if (screen !== 'hilfen' && screen !== 'einstellungen') lastMain = screen;
+    if (SIDE.indexOf(screen) < 0) lastMain = screen;
     const prevScreen = useRef(screen);
 
     // Darstellung: sofort und alle paar Minuten neu bestimmen
@@ -77,6 +91,7 @@
 
     return html`<${U.Boundary}><div class="shell">
       <${TopBar} screen=${screen} tour=${s.tour} />
+      ${s.caps && s.caps.isAdmin && screen !== 'fahren' ? html`<${ModeBar} screen=${screen} open=${App.sel.openReports(s)} />` : null}
       <main id="main"><${U.Boundary}><${Screen} s=${s} /></${U.Boundary}></main>
     </div><${U.SheetHost} /><${U.ToastHost} /></${U.Boundary}>`;
   }

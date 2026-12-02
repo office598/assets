@@ -115,6 +115,9 @@
   function timeOf(v) { if (!v) return ''; if (typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v)) return v; return U.fmtTime(v); }
 
   // Doppeltipp-Schutz: gemeinsame Sperre für alles, was einen Stopp verbucht oder die Etappe wechselt
+  // Die Sperre gilt auch direkt nach dem Start einer Navigation: Dort wechselt der Hauptknopf an derselben
+  // Stelle von „Navigation starten“ bzw. „Tour starten“ zu „Zugestellt & weiter“ – ein zweiter schneller
+  // Tipp darf den Stopp nicht verbuchen.
   let lastBook = 0;
   function booking(fn) {
     return e => {
@@ -124,6 +127,9 @@
       fn(e);
     };
   }
+  // für Aktionen, die nur eine Navigation starten: nie gesperrt, aber sie lösen die Sperre aus
+  function starting(fn) { return e => { lastBook = Date.now(); fn(e); }; }
+  V.navStarted = () => { lastBook = Date.now(); };
 
   function Fahren({ s }) {
     if (!s.tour) return html`<${V.Empty} />`;
@@ -150,7 +156,8 @@
     const finishIfDone = () => { const t = getState().tour; if (t && !SEL.currentStop(t)) A.finishTour(); };
     const onDone = booking(() => { A.markDone(cur.id); undoToast(`Stopp ${cur.no} erledigt`); finishIfDone(); });
     const onDoneNav = booking(() => { A.markDoneNav(cur.id); undoToast(`Stopp ${cur.no} erledigt`); finishIfDone(); });
-    const onProblem = () => U.showSheet(ProblemSheet, { stop: cur, onDone: async r => {
+    // kurz nach einem Start oder einer Verbuchung liegt „Problem“ oft genau dort, wo eben noch der Hauptknopf war
+    const onProblem = () => Date.now() - lastBook < 1000 ? null : U.showSheet(ProblemSheet, { stop: cur, onDone: async r => {
       const no = cur.no, pr = A.markProblem(cur.id, r);
       finishIfDone();
       let res = null;
@@ -172,13 +179,13 @@
           ? html`<a class="btn primary block" data-role="etappe" id="next-etappe" href=${et.nextUrl} target="_blank" rel="noopener" onClick=${booking(() => { A.startEtappe(); A.markEtappeNav(); })}>${NavIcon('route')}Nächste Etappe öffnen</a>`
           : html`<button type="button" class="btn primary block" data-role="etappe" id="next-etappe" onClick=${booking(() => { A.startEtappe(); U.toast('Nächste Etappe gestartet.'); })}>${NavIcon('route')}Nächste Etappe starten</button>`;
       } else if (!et.opened && et.url) {
-        main = html`<a class="btn primary block" data-role="etappe" id="etappe-main" href=${et.url} target="_blank" rel="noopener" onClick=${() => A.markEtappeNav()}>${NavIcon('route')}Etappe in Google Maps öffnen</a>`;
+        main = html`<a class="btn primary block" data-role="etappe" id="etappe-main" href=${et.url} target="_blank" rel="noopener" onClick=${starting(() => A.markEtappeNav())}>${NavIcon('route')}Etappe in Google Maps öffnen</a>`;
       } else {
         main = html`<button type="button" class="btn primary block" data-role="done" id="done" onClick=${onDone}>${NavIcon('check')}${isLastOpen ? 'Zugestellt · Tour fertig' : 'Zugestellt'}</button>`;
       }
       second = navNow;
     } else if (!cur.navAt && curUrl) {
-      main = html`<a class="btn primary block" data-role="nav" id="nav-start" href=${curUrl} target="_blank" rel="noopener" onClick=${() => A.markNav(cur.id)}>${NavIcon('nav')}Navigation starten</a>`;
+      main = html`<a class="btn primary block" data-role="nav" id="nav-start" href=${curUrl} target="_blank" rel="noopener" onClick=${starting(() => A.markNav(cur.id))}>${NavIcon('nav')}Navigation starten</a>`;
       second = doneLink('btn', 'Zugestellt', html`<${Icon} n="check" size=${24} />`);
     } else {
       main = isLastOpen

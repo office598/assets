@@ -1,4 +1,5 @@
 // Screenshot. node tools/shot.mjs --port 4200 --screen start --out datei.png [--width 390 --height 844] [--dark|--light] [--mock] [--full] [--eval "JS"]
+// Mock-Hebel: --level owner|admin|interact|view, --seed datei.json (Datenbank vorbelegen), --user u_x.
 // --eval läuft nach dem Start (darf Promise zurückgeben); --screen wechselt danach mit App.actions.go.
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -22,6 +23,13 @@ try { srv = await listen(port); } catch { /* läuft schon */ }
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: theme === 'dark' ? 'dark' : 'light' });
 const page = await ctx.newPage();
+if (flag('mock')) {
+  const cfg = {};
+  if (opt('level', '')) cfg.level = opt('level');
+  if (opt('user', '')) cfg.userId = opt('user');
+  if (opt('seed', '')) cfg.seed = JSON.parse((await import('node:fs')).readFileSync(opt('seed'), 'utf8'));
+  await page.addInitScript(c => { globalThis.__mockClaudeConfig = c; }, cfg);
+}
 if (flag('mock')) await page.addInitScript({ path: path.join(HERE, 'mock-claude.js') });
 page.on('pageerror', e => console.error('PAGEERROR', e.message));
 page.on('console', m => { if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) console.error('CONSOLE', m.text()); });

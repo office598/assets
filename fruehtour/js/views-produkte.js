@@ -148,9 +148,9 @@
     if (admin && nophoto) list = list.slice().sort((a, b) => (hasPic(a) ? 1 : 0) - (hasPic(b) ? 1 : 0));
     return html`<div class="stack">
       <${Field} id="prod-search" label="Suchen"><input class="input" id="prod-search" type="search" placeholder="Produktname" value=${q} onInput=${e => setQ(e.target.value)} /></${Field}>
-      ${admin ? html`<div class="row wrapr">
-        <button type="button" class="btn small grow" aria-pressed=${nophoto ? 'true' : 'false'} style=${nophoto ? { borderColor: 'var(--accent)' } : null} onClick=${() => setNophoto(!nophoto)}>Ohne Foto zuerst</button>
-        <button type="button" class="btn small grow" id="prod-add" onClick=${() => U.showSheet(NewProductSheet, {})}><${Icon} n="plus" size=${22} />Produkt hinzufügen</button></div>` : null}
+      ${admin ? html`<div class="stack-s">
+        <button type="button" class="btn small block" aria-pressed=${nophoto ? 'true' : 'false'} style=${nophoto ? { borderColor: 'var(--accent)' } : null} onClick=${() => setNophoto(!nophoto)}>Ohne Foto zuerst</button>
+        <button type="button" class="btn small block" id="prod-add" onClick=${() => U.showSheet(NewProductSheet, {})}><${Icon} n="plus" size=${22} />Produkt hinzufügen</button></div>` : null}
       ${list.length ? html`<ul class="pgrid">${list.map(p => html`<li key=${p.key}><button type="button" class="ptile" onClick=${() => openProduct(p.key, p.name)}>
         <span class=${'img' + (p.thumb ? '' : ' empty')}>${p.thumb ? html`<img src=${p.thumb} alt="" />` : html`<${Icon} n=${p.text ? 'info' : 'image'} size=${32} />`}</span>
         <span class="nm">${p.name}</span>
