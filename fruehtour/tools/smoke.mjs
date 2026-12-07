@@ -123,8 +123,7 @@ function stepper(page, errs) {
 
   const lbl = await page.evaluate(() => document.getElementById('app').innerText);
   const hasRead = /Liste einlesen/.test(lbl);
-  if (mock && !hasRead) errs.push('Mit Claude fehlt „Liste einlesen“');
-  if (!mock && hasRead) errs.push('Ohne Claude sollte „Liste einlesen“ fehlen');
+  if (!hasRead) errs.push('„Liste einlesen“ fehlt' + (mock ? '' : ' (PDFs lesen geht auch ohne Claude)'));
   if (!/Beispiel-Tour laden/.test(lbl)) errs.push('„Beispiel-Tour laden“ fehlt');
   if (!/von Hand/.test(lbl)) errs.push('Handeingabe fehlt');
   await click('Beispiel laden', 'button:has-text("Beispiel-Tour laden")'); await expect('pruefen');
@@ -274,6 +273,63 @@ function stepper(page, errs) {
   if (after.hist !== 0) errs.push('Beispiel-Tour kam ins Fahrtenbuch');
   failures += errs.length;
   console.log(`${errs.length ? 'FEHLER' : 'ok    '} Geschichte Start bis Fertig${mock ? ' (mit Claude-Ersatz)' : ' (ohne Claude)'}` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+  await ctx.close();
+}
+
+// ---- PDF direkt lesen: echte Dateieingabe, ohne Claude-Aufruf ----
+{
+  const errs = [];
+  const { ctx, page } = await open(390, 844, errs, false, mock ? { seed: SEED } : {});
+  const { step, click, expect } = stepper(page, errs);
+  const FIX = path.join(HERE, 'fixtures');
+  await click('Liste einlesen', '#read'); await expect('einlesen');
+  const claudeCalls = () => page.evaluate(() => globalThis.__mockClaude ? __mockClaude.calls.length : 0);
+  const body = () => page.evaluate(() => document.getElementById('app').innerText);
+  await step('Oberfläche Einlesen', async () => {
+    const t = await body();
+    if (!/PDFs liest die App direkt auf dem Handy/.test(t)) throw new Error('Hinweis zu PDF fehlt');
+    const cam = await page.locator('#file-cam').count();
+    if (mock && !cam) throw new Error('Mit Claude fehlt die Kamera');
+    if (!mock && cam) throw new Error('Ohne Claude sollte es keine Kamera geben');
+    if (!(await page.locator('#file-any').count())) throw new Error('PDF-Auswahl fehlt');
+  });
+  const c0 = await claudeCalls();
+  await page.setInputFiles('#file-any', path.join(FIX, 'beispiel-liste.pdf'));
+  await step('Seiten erscheinen', async () => { await page.waitForFunction(() => App.store.getState().import.pages.length === 5, null, { timeout: 20000 }); });
+  await click('Auslesen', '#import-run');
+  await step('Prüfen mit Tour', async () => { await page.waitForFunction(() => App.store.getState().screen === 'pruefen' && App.store.getState().tour, null, { timeout: 20000 }); });
+  await step('Tour stimmt', async () => {
+    const r = await page.evaluate(() => { const t = App.store.getState().tour; return { n: t.stops.length, by: t.readBy, sample: t.sample, ok: App.model.totalsCheck(t).ok, pcs: App.model.tourPieces(t), nos: t.stops.map(x => x.no).join(',') }; });
+    if (r.n !== 35) throw new Error('Stopps: ' + r.n);
+    if (r.by !== 'pdf') throw new Error('readBy: ' + r.by);
+    if (r.sample) throw new Error('als Beispiel markiert');
+    if (!r.ok) throw new Error('Summen stimmen nicht');
+    if (r.pcs !== 211) throw new Error('Stück: ' + r.pcs);
+    if (r.nos !== Array.from({ length: 35 }, (_, i) => i + 1).join(',')) throw new Error('Nummern');
+    await page.waitForTimeout(200);
+    const t = await body();
+    if (!/aus PDF gelesen/.test(t)) throw new Error('Chip „aus PDF gelesen“ fehlt');
+    if (!/Summen stimmen/.test(t)) throw new Error('Prüfzeile fehlt');
+    if (!/35 Stopps/.test(t)) throw new Error('Kopfzeile ohne 35 Stopps');
+  });
+  if ((await claudeCalls()) !== c0) errs.push('Claude wurde für ein lesbares PDF aufgerufen');
+  // PDF ohne Textebene: ohne Claude erscheint ein Fehlertext, mit Claude geht es zum Ersatzweg
+  await page.evaluate(() => App.actions.discardTour()); await page.evaluate(() => App.actions.go('einlesen')); await page.waitForTimeout(200);
+  await page.setInputFiles('#file-any', path.join(FIX, 'ohne-text.pdf'));
+  await step('Seite erscheint', async () => { await page.waitForFunction(() => App.store.getState().import.pages.length === 1, null, { timeout: 20000 }); });
+  await click('Auslesen (ohne Text)', '#import-run');
+  if (!mock) {
+    await step('Fehlertext ohne Claude', async () => {
+      await page.waitForFunction(() => /kein Text/.test(App.store.getState().import.error), null, { timeout: 15000 });
+      if ((await page.evaluate(() => App.store.getState().screen)) !== 'einlesen') throw new Error('Bildschirm gewechselt');
+    });
+  } else {
+    await step('Claude als Ersatzweg', async () => {
+      await page.waitForFunction(() => __mockClaude.calls.length > 0, null, { timeout: 15000 });
+    });
+  }
+  failures += errs.length;
+  console.log(`${errs.length ? 'FEHLER' : 'ok    '} PDF lesen ohne Claude${mock ? ' (mit Claude-Ersatz: kein Aufruf, Ersatzweg bei Scan)' : ''}` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
   await ctx.close();
 }
 

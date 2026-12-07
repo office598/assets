@@ -192,7 +192,7 @@
     opts = opts || {};
     return M.newTour({
       title: m.head.tour, date: m.head.datum || M.todayISO(), depot: m.head.depot, km: m.head.km, partner: m.head.partner,
-      totals: m.totals, stops: m.stops, readTier: opts.tier || 'default'
+      totals: m.totals, stops: m.stops, readTier: opts.tier || 'default', readBy: opts.readBy || 'claude'
     });
   }
 
@@ -277,6 +277,57 @@
     return { pages: out, total: total };
   }
 
+  // ---------- PDF lokal lesen (Textebene, ohne Claude) ----------
+  var LOCAL_MAX_PAGES = 60;
+  var MIN_TEXT_ITEMS = 20;      // weniger Text: gescanntes PDF
+  // pdf.js getTextContent().items -> Textstücke für App.pdfparse (y von oben gemessen, h = Schriftgröße)
+  function textItems(items, viewHeight) {
+    var out = [];
+    (items || []).forEach(function (it) {
+      if (!it || typeof it.str !== 'string' || !Array.isArray(it.transform)) return;
+      var tr = it.transform;
+      out.push({
+        str: it.str, x: tr[4], y: viewHeight - tr[5], w: it.width || 0,
+        h: Math.hypot(tr[2], tr[3]) || it.height || 0, font: it.fontName || ''
+      });
+    });
+    return out;
+  }
+  // PDF-Dateien -> { ok, tour, problems, noText }. Wirft nur, wenn das PDF nicht zu öffnen ist.
+  async function readPdfLocal(files, onPage) {
+    var lib = await ensurePdfJs();
+    var pages = [], textCount = 0, rotated = false;
+    for (var f = 0; f < files.length; f++) {
+      var buf = await files[f].arrayBuffer();
+      var pdf = await lib.getDocument({ data: buf }).promise;
+      var n = Math.min(pdf.numPages, LOCAL_MAX_PAGES);
+      if (pdf.numPages > n) { try { pdf.destroy(); } catch (e) { /* egal */ } return { ok: false, tour: null, noText: false, problems: ['Das PDF hat mehr als ' + LOCAL_MAX_PAGES + ' Seiten.'] }; }
+      for (var i = 1; i <= n; i++) {
+        var page = await pdf.getPage(i);
+        var vp = page.getViewport({ scale: 1 });
+        if (page.rotate % 360 !== 0) rotated = true;
+        var content = await page.getTextContent();
+        var items = textItems(content.items, vp.height);
+        items.forEach(function (t) { if (t.str.trim()) textCount += 1; });
+        pages.push({ width: vp.width, height: vp.height, items: items });
+        if (onPage) onPage(pages.length);
+        try { page.cleanup(); } catch (e) { /* egal */ }
+      }
+      try { pdf.destroy(); } catch (e) { /* egal */ }
+    }
+    if (textCount < MIN_TEXT_ITEMS) return { ok: false, tour: null, noText: true, problems: ['Im PDF steht kein Text (gescannt oder Foto).'] };
+    if (rotated) return { ok: false, tour: null, noText: false, problems: ['Das PDF ist gedreht gespeichert.'] };
+    var res = App.pdfparse.parse(pages);
+    return { ok: res.ok, tour: res.tour, problems: res.problems, noText: false };
+  }
+
+  // Fehlertext, wenn die lokale Lesung scheitert und Claude fehlt
+  function localErrorText(res) {
+    if (res && res.noText) return 'Im PDF steht kein Text, es ist vermutlich ein Scan. Gib die Stopps von Hand ein oder öffne die Seite in Claude und lies Fotos der Seiten ein.';
+    var list = ((res && res.problems) || []).slice(0, 3).join(' ');
+    return 'Die App konnte das PDF nicht sicher lesen. ' + (list ? list + ' ' : '') + 'Gib die Stopps von Hand ein oder öffne die Seite in Claude.';
+  }
+
   // ---------- Reihenfolge-Vorschlag ----------
   function orderKeys(stops) {
     var seen = {}, unique = true;
@@ -320,7 +371,7 @@
     MAX_SIDE: MAX_SIDE, HALF_TOP: HALF_TOP, HALF_BOTTOM: HALF_BOTTOM, PDF_WIDTH: PDF_WIDTH,
     pagePrompt: pagePrompt, errorText: errorText, mapAnswer: mapAnswer, mapStop: mapStop, toISODate: toISODate,
     mergePages: mergePages, toTour: toTour, countStops: countStops,
-    preparePage: preparePage, readPage: readPage, renderPdf: renderPdf,
+    preparePage: preparePage, readPage: readPage, renderPdf: renderPdf, readPdfLocal: readPdfLocal, textItems: textItems, localErrorText: localErrorText,
     buildOrderPrompt: buildOrderPrompt, mapOrder: mapOrder, suggestOrder: suggestOrder
   };
 })();

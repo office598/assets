@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import fs from 'node:fs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -15,7 +16,7 @@ globalThis.localStorage = {
   removeItem: (k) => { mem.delete(k); }
 };
 
-for (const f of ['model', 'maps', 'platform', 'extract', 'store']) await import(path.join(root, 'js', f + '.js'));
+for (const f of ['model', 'maps', 'platform', 'pdfparse', 'extract', 'store']) await import(path.join(root, 'js', f + '.js'));
 const App = globalThis.App;
 const { model: M, maps: MAPS, extract: X, platform: P, sel: S } = App;
 const mock = require(path.join(here, 'mock-claude.js'));
@@ -1104,6 +1105,148 @@ await t('Führung: guideSeen wird gespeichert und geladen, Vorgabe ist falsch', 
   eq(fresh().getState().settings.guideSeen, true);
   mem.set('fruehtour-v1', JSON.stringify({ v: 1, settings: { name: 'Alt' } }));
   eq(fresh().getState().settings.guideSeen, false, 'alter Stand ohne das Feld');
+});
+
+console.log('\nPDF lokal lesen (anonymisierte Beispiellisten)');
+const PP = App.pdfparse;
+const fx = (n) => JSON.parse(fs.readFileSync(path.join(here, 'fixtures', n), 'utf8'));
+const clonePages = (p) => JSON.parse(JSON.stringify(p));
+const sumsOf = (tour) => { const m = {}; tour.stops.forEach((s) => s.items.forEach((i) => { m[M.productKey(i.name)] = (m[M.productKey(i.name)] || 0) + i.qty; })); return m; };
+const bodyOf = (pg) => { const kom = pg.items.find((i) => /^Kommissionierzone/.test(i.str)); return pg.items.filter((i) => i.y > kom.y + 2); };
+await t('Liste A: 35 Stopps, 211 Stück, Summen stimmen', () => {
+  const r = PP.parse(fx('liste-a.json'));
+  eq(r.problems, []);
+  ok(r.ok && r.tour);
+  eq(r.tour.stops.length, 35);
+  eq(M.tourPieces(r.tour), 211);
+  ok(M.totalsCheck(r.tour).ok, 'Summenvergleich');
+  eq(r.tour.stops.map((s) => s.no), Array.from({ length: 35 }, (_, i) => i + 1));
+  eq([r.tour.sample, r.tour.readBy, r.tour.phase], [false, 'pdf', 'pruefen']);
+  eq([r.tour.title, r.tour.partner, r.tour.depot, r.tour.date, r.tour.km], ['3. Wallersee Nord', 'Beispiel-Logistik GmbH', 'Backstube Musterhausen', '2026-12-07', 69]);
+  r.tour.stops.forEach((s) => ok(s.helpKey && s.id, 'Zugangshilfe-Schlüssel und ID'));
+});
+await t('Liste B (anderes Bild: umbrechende Adresse, Vermerk): 26 Stopps, 162 Stück', () => {
+  const r = PP.parse(fx('liste-b.json'));
+  eq(r.problems, []);
+  ok(r.ok);
+  eq(r.tour.stops.length, 26);
+  eq(M.tourPieces(r.tour), 162);
+  ok(M.totalsCheck(r.tour).ok);
+});
+await t('Summenliste: umbrechende Namen, Menge steht mittig daneben', () => {
+  const tot = Object.fromEntries(PP.parse(fx('liste-a.json')).tour.totals.map((x) => [x.name, x.qty]));
+  eq(tot['Dampfi-Semmel'], 14);
+  eq(tot['Dinkel-VK 500g'], 2);
+  eq(tot['Jourgebäck (nur auf Anfrage)'], 30);
+  eq(tot['Salz-Stangerl'], 4);
+  eq(Object.keys(tot).length, 52);
+});
+await t('Stopp mit zweizeiligem Hinweis, Ort mit Umbruch, Artikel mit Umbruch', () => {
+  const s = PP.parse(fx('liste-a.json')).tour.stops;
+  eq([s[0].address, s[0].note, s[0].name, s[0].plz, s[0].city], ['Musterweg 1', 'Zufahrt von links, Holzbox neben dem Gartentor', 'Hofmeier, Anna', '5203', 'Köstendorf bei Salzburg']);
+  eq(s[0].items, [{ name: 'Nuss-Weckerl', qty: 1, packed: false }, { name: 'Buttercroissant', qty: 3, packed: false }, { name: 'Krapfen', qty: 1, packed: false }]);
+  eq(s[2].items.map((i) => i.qty + ' ' + i.name), ['2 Dampfi-Semmel', '1 Mohn-Weckerl', '1 Schuster groß', '2 Protein-Weckerl', '1 Dinkel-VK 500g']);
+  eq(s[7].note, 'Blaues Tor, hinterer Eingang, Beutel an den Haken');
+  eq(s[34].note, '');
+  ok(s.some((x) => x.city === 'Neumarkt am Wallersee'), 'Ort mit Umbruch in der Mitte');
+});
+await t('Adresse über zwei Zeilen (Nummer mittig), Vermerk neben dem Namen wird nicht zum Namen', () => {
+  const r = PP.parse(fx('liste-b.json')), s = r.tour.stops[16];
+  eq([s.no, s.address, s.name, s.plz, s.city, s.isNew], [17, 'Fichtenweg 21 (Hinterhaus, 1. Stock)', 'Leeb, Josef', '5023', 'Salzburg-Gnigl', false]);
+  eq(s.items.length, 5);
+  eq(r.tour.stops[17].note, 'Blaues Tor, hinterer Eingang, Beutel an den Haken');
+});
+await t('Leerzeichen-Textstücke und leere Textstücke stören nicht', () => {
+  const pages = clonePages(fx('liste-a.json'));
+  pages.forEach((pg) => {
+    const add = [];
+    pg.items.forEach((i, k) => { if (k % 3 === 0) { add.push({ str: ' ', x: i.x + i.w, y: i.y, w: 2.78, h: i.h, font: i.font }); add.push({ str: '', x: i.x, y: i.y, w: 0, h: i.h, font: i.font }); } });
+    pg.items = pg.items.concat(add).reverse(); // Reihenfolge der Textstücke ist egal
+  });
+  const r = PP.parse(pages);
+  eq(r.problems, []);
+  eq(r.tour.stops.length, 35);
+});
+await t('Marker NEU neben dem Namen: isNew', () => {
+  const pages = clonePages(fx('liste-a.json'));
+  const num = bodyOf(pages[1]).find((i) => i.str === '8' && i.x < 70);
+  ok(num, 'Stoppnummer 8');
+  pages[1].items.push({ str: 'NEU', x: 470, y: num.y, w: 20, h: 10, font: 'g_d0_f3' });
+  const r = PP.parse(pages);
+  ok(r.ok, r.problems.join(' '));
+  eq(r.tour.stops.filter((s) => s.isNew).map((s) => s.no), [8]);
+  eq(r.tour.stops[7].name, 'Pammer, Maria');
+});
+await t('Stopp über den Seitenumbruch: Artikel auf der nächsten Seite werden angehängt', () => {
+  const pages = clonePages(fx('liste-a.json'));
+  // letzte Stoppnummer von Seite 2 suchen, ihre Artikelzeilen an den Anfang von Seite 3 schieben
+  const rows = PP.parts.findStopRows(bodyOf(pages[1]));
+  const last = rows[rows.length - 1];
+  const rightX = PP.parts.median(rows.map((r) => bodyOf(pages[1]).find((i) => Math.abs(i.y - r.y) < 1.6 && i.x > 300 && i.x < 340).x));
+  const st = PP.parts.readStop(last, bodyOf(pages[1]).filter((i) => i.y >= last.y - 13), rightX);
+  const moved = pages[1].items.filter((i) => st.bodyTokens.some((b) => b.x === i.x && b.y === i.y && b.str === i.str));
+  ok(moved.length > 4, 'Artikel gefunden');
+  const top = Math.min(...moved.map((i) => i.y)), bottom = Math.max(...moved.map((i) => i.y));
+  pages[1].items = pages[1].items.filter((i) => moved.indexOf(i) < 0);
+  const kom = pages[2].items.find((i) => /^Kommissionierzone/.test(i.str));
+  const shift = bottom - top + 24;
+  pages[2].items.forEach((i) => { if (i.y > kom.y + 2) i.y += shift; });
+  moved.forEach((i) => { i.y = i.y - top + kom.y + 21; });
+  pages[2].items = pages[2].items.concat(moved);
+  const r = PP.parse(pages);
+  eq(r.problems, []);
+  ok(r.ok);
+  eq(r.tour.stops.length, 35);
+  eq(M.tourPieces(r.tour), 211);
+});
+await t('Fehler: fehlende Stoppnummer -> ok:false mit Hinweis', () => {
+  const pages = clonePages(fx('liste-a.json'));
+  pages[1].items = pages[1].items.filter((i) => !(i.str === '9' && i.x < 70 && i.y > 110));
+  const r = PP.parse(pages);
+  eq(r.ok, false);
+  eq(r.tour, null);
+  ok(r.problems.some((x) => /Stopp-Nummern fehlen: 9\./.test(x)), r.problems.join('|'));
+});
+await t('Fehler: Menge weicht von der Summenliste ab -> ok:false', () => {
+  const pages = clonePages(fx('liste-a.json'));
+  const q = bodyOf(pages[2]).filter((i) => /^\d$/.test(i.str) && i.x > 75 && i.x < 90)[3];
+  q.str = String(+q.str + 1);
+  const r = PP.parse(pages);
+  eq(r.ok, false);
+  ok(r.problems.some((x) => /Summen stimmen nicht/.test(x)), r.problems.join('|'));
+});
+await t('Fehler: doppelte Stoppnummer, fehlende Postleitzahl, kein Text, keine Ausfahrliste', () => {
+  const a = clonePages(fx('liste-a.json'));
+  a[1].items.filter((i) => i.str === '7' && i.x < 70 && i.y > 110).forEach((i) => { i.str = '6'; });
+  const r1 = PP.parse(a);
+  eq(r1.ok, false); ok(r1.problems.some((x) => /doppelt/.test(x)));
+  const b = clonePages(fx('liste-a.json'));
+  b[0].items = b[0].items.filter((i) => !/^A-5203/.test(i.str));
+  const r2 = PP.parse(b);
+  eq(r2.ok, false); ok(r2.problems.some((x) => /Postleitzahl/.test(x)));
+  eq(PP.parse([]).ok, false);
+  const r3 = PP.parse([{ width: 595, height: 842, items: [{ str: 'Hallo', x: 10, y: 20, w: 30, h: 10, font: 'f' }] }]);
+  eq(r3.ok, false); ok(r3.problems.length > 0);
+  const c = clonePages(fx('liste-a.json')); c[0].items = c[0].items.filter((i) => !/AUSFAHRLISTE/.test(i.str));
+  eq(PP.parse(c).ok, false);
+});
+await t('Textstücke aus pdf.js werden normiert (y von oben, Größe aus der Schrift)', () => {
+  const out = X.textItems([{ str: 'A', transform: [10, 0, 0, 10, 50, 800], width: 7, height: 10, fontName: 'g_d0_f1' }, { type: 'beginMarkedContent' }], 842);
+  eq(out, [{ str: 'A', x: 50, y: 42, w: 7, h: 10, font: 'g_d0_f1' }]);
+});
+await t('Fehlertexte der lokalen Lesung', () => {
+  ok(/kein Text/.test(X.localErrorText({ noText: true, problems: [] })));
+  ok(/Stopp 3/.test(X.localErrorText({ noText: false, problems: ['Stopp 3: Name fehlt.'] })));
+});
+await t('Tour vom PDF läuft durch den Speicher wie eine von Claude gelesene', () => {
+  const r = PP.parse(fx('liste-a.json'));
+  const st = fresh();
+  st.setState({ tour: r.tour, screen: 'pruefen' }); st.flush();
+  const back = fresh().getState().tour;
+  eq(back.readBy, 'pdf');
+  eq(back.stops.length, 35);
+  eq(M.newTour({ title: 'x' }).readBy, 'hand');
+  eq(X.toTour(X.mergePages([X.mapAnswer({ stopps: [{ nr: 1, adresse: 'a', name: 'b', plz: '5020', ort: 'c', artikel: [{ menge: 1, artikel: 'x' }] }] })])).readBy, 'claude');
 });
 
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');

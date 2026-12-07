@@ -8,11 +8,11 @@
   const A = new Proxy({}, { get: (_, k) => (...a) => App.actions[k](...a) }); // späte Bindung an App.actions
   const SEL = new Proxy({}, { get: (_, k) => (...a) => App.sel[k](...a) });
   const getState = () => App.store.getState();
-  const canRead = s => !!(s.caps && s.caps.sample && s.caps.images);
-  const readNote = 'Auslesen braucht Claude – öffne die Seite in Claude.';
+  const canClaude = s => !!(s.caps && s.caps.sample && s.caps.images); // Fotos und Kamera lesen nur mit Claude
+  const canRead = () => true; // PDFs liest die App selbst, Einlesen gibt es also immer
   const PHASE_SCREEN = { pruefen: 'pruefen', packen: 'packen', fahren: 'fahren', fertig: 'fertig' };
   const num = v => (typeof v === 'number' && isFinite(v)) ? v : 0;
-  V.canRead = canRead;
+  V.canRead = canRead; V.canClaude = canClaude;
 
   function NavLink({ href, icon = 'nav', cls = 'btn block', children, onClick }) {
     return html`<a class=${cls} href=${href} target="_blank" rel="noopener" onClick=${onClick}><${Icon} n=${icon} />${children}</a>`;
@@ -69,8 +69,6 @@
         <button type="button" class="btn primary block" id="continue" onClick=${() => A.go(PHASE_SCREEN[tour.phase] || 'pruefen')}>Tour fortsetzen<${Icon} n="chevR" size=${28} /></button>
       </section>` : (read ? html`<button type="button" class="btn primary block" id="read" data-guide="start-read" onClick=${() => A.go('einlesen')}><${Icon} n="camera" size=${28} />Liste einlesen</button>` : null)}
 
-      ${!tour && s.caps.ready && !read ? html`<${Note} tone="info" icon="info">${readNote}</${Note}>` : null}
-
       <div class="stack-s">
         ${tour && read ? html`<button type="button" class="btn block" onClick=${newList}><${Icon} n="camera" />Neue Liste einlesen</button>` : null}
         <button type="button" class="btn block" id="manual" onClick=${manual}><${Icon} n="edit" />Stopps von Hand eingeben</button>
@@ -94,7 +92,7 @@
   // ===================================================================== Einlesen
   function Einlesen({ s }) {
     const imp = s.import; const pages = imp.pages || [];
-    const read = canRead(s);
+    const claude = canClaude(s);
     const onFiles = e => { const f = Array.from(e.target.files || []); e.target.value = ''; if (f.length) A.importAdd(f); };
     const running = imp.running;
     const done = pages.filter(p => p.status === 'fertig').length;
@@ -105,21 +103,19 @@
       if (p.status === 'fehler') return html`<${Chip} tone="bad" icon="alert">Fehler</${Chip}>`;
       return html`<${Chip}>wartet</${Chip}>`;
     };
-    if (!read) return html`<div class="wrap page stack">
-      <${Note} tone="info" icon="info">${readNote} Bis dahin kannst du die Stopps von Hand eingeben oder die Beispiel-Tour laden.</${Note}>
-      <button type="button" class="btn block" onClick=${async () => { await A.newEmptyTour(); A.go('pruefen'); }}><${Icon} n="edit" />Stopps von Hand eingeben</button>
-      <button type="button" class="btn block" onClick=${async () => { await A.loadSampleTour(); A.go('pruefen'); }}><${Icon} n="list" />Beispiel-Tour laden</button></div>`;
     return html`<div class="wrap page has-bar stack">
       <div class="row" data-guide="einlesen-add">
-        <label class="btn filebtn grow stack-label" style="min-height:72px"><${Icon} n="image" size=${28} />Fotos / PDF<input type="file" id="file-any" accept="image/*,application/pdf" multiple onChange=${onFiles} disabled=${running} /></label>
-        <label class="btn filebtn grow stack-label" style="min-height:72px"><${Icon} n="camera" size=${28} />Kamera<input type="file" id="file-cam" accept="image/*" capture="environment" onChange=${onFiles} disabled=${running} /></label>
+        ${claude ? html`<label class="btn filebtn grow stack-label" style="min-height:72px"><${Icon} n="image" size=${28} />Fotos / PDF<input type="file" id="file-any" accept="image/*,application/pdf" multiple onChange=${onFiles} disabled=${running} /></label>
+        <label class="btn filebtn grow stack-label" style="min-height:72px"><${Icon} n="camera" size=${28} />Kamera<input type="file" id="file-cam" accept="image/*" capture="environment" onChange=${onFiles} disabled=${running} /></label>`
+          : html`<label class="btn filebtn grow stack-label" style="min-height:72px"><${Icon} n="file" size=${28} />PDF wählen<input type="file" id="file-any" accept="application/pdf" multiple onChange=${onFiles} disabled=${running} /></label>`}
       </div>
-      <${Note} icon="info">Zum Auslesen gehen die Bilder an Claude. Die Tour selbst bleibt nur auf deinem Gerät.</${Note}>
+      <${Note} icon="info">PDFs liest die App direkt auf dem Handy – ohne Claude und ohne Internet.</${Note}>
+      ${claude ? html`<${Note} icon="info">Fotos gehen zum Auslesen an Claude. Die Tour selbst bleibt nur auf deinem Gerät.</${Note}>` : null}
       ${pages.length ? html`<div class="thumbs" aria-label="Seiten">${pages.map((p, i) => html`<div class="thumb" key=${p.id}>
           ${p.thumbUrl ? html`<img src=${p.thumbUrl} alt=${'Seite ' + (i + 1)} />` : html`<${Icon} n="file" size=${36} />`}
           <div class="st">${stChip(p)}</div>
           ${running ? null : html`<button type="button" class="rm" aria-label=${'Seite ' + (i + 1) + ' entfernen'} onClick=${() => A.importRemove(p.id)}><i><${Icon} n="x" size=${20} /></i></button>`}
-        </div>`)}</div>` : html`<p class="muted">Fotografiere jede Seite der Ausfahrliste, oder wähle Screenshots oder ein PDF. Mehrere Seiten gehen zusammen.</p>`}
+        </div>`)}</div>` : html`<p class="muted">${claude ? 'Fotografiere jede Seite der Ausfahrliste, oder wähle Screenshots oder ein PDF. Mehrere Seiten gehen zusammen.' : 'Wähle das PDF der Ausfahrliste.'}</p>`}
       ${pages.filter(p => p.status === 'fehler' && p.error).map(p => html`<${Note} tone="bad" icon="alert" key=${p.id}>${p.error}</${Note}>`)}
       ${imp.error ? html`<${Note} tone="bad" icon="alert">${imp.error}</${Note}>` : null}
       <div class="stack-s" style="margin-top:24px">
@@ -188,7 +184,7 @@
     const [moving, setMoving] = useState(false);
     const [busy, setBusy] = useState(false);
     if (!tour) return html`<${Empty} />`;
-    const read = canRead(s);
+    const read = canClaude(s);
     const chk = SEL.totalsCheck(tour); const gaps = SEL.gaps(tour) || [];
     const pieces = SEL.tourPieces(tour);
     const rowsBad = chk.hasTotals ? chk.rows.filter(r => r.diff) : [];
@@ -202,7 +198,7 @@
     const flags = st => html`${st.isNew ? html`<${Chip} tone="info">NEU</${Chip}>` : null}${(st.unsure || st.cut) ? html`<${Chip} tone="warn" icon="alert">${st.cut ? 'abgeschnitten' : 'prüfen'}</${Chip}>` : null}`;
     return html`<div class="wrap page has-bar stack">
       <div>
-        <div class="row"><h2 class="h2 grow">${tour.title || 'Tour'}</h2>${tour.sample ? html`<${Chip} tone="info">Beispiel</${Chip}>` : null}</div>
+        <div class="row"><h2 class="h2 grow">${tour.title || 'Tour'}</h2>${tour.sample ? html`<${Chip} tone="info">Beispiel</${Chip}>` : null}${tour.readBy === 'pdf' ? html`<${Chip} tone="info" icon="file">aus PDF gelesen</${Chip}>` : null}</div>
         <div class="muted">${[U.fmtDate(tour.date), tour.depot, U.plural(tour.stops.length, 'Stopp', 'Stopps'), pieces + ' Stück'].filter(Boolean).join(' · ')}</div>
       </div>
 

@@ -127,7 +127,7 @@
       totals: (p.totals || []).map(function (t) { return { name: str(t.name), qty: toInt(t.qty, 0) }; }),
       stops: (p.stops || []).map(newStop),
       phase: 'pruefen', mode: 'einzeln', etappeStart: null, load: {}, startedAt: null, finishedAt: null,
-      suggestion: null, readTier: p.readTier || 'default', history: [], kmDriven: null, etappeNav: null
+      suggestion: null, readTier: p.readTier || 'default', readBy: p.readBy === 'pdf' || p.readBy === 'claude' ? p.readBy : 'hand', history: [], kmDriven: null, etappeNav: null
     };
   }
   function defaultState() {

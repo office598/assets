@@ -325,7 +325,7 @@
     var storage = opts.storage || P.ls;
     var listeners = [];
     var persistTimer = null;
-    var mem = { blobs: {}, results: {}, ctl: null, token: 0, wantAdmin: false, retriedOnReady: false, inflight: {}, retrying: false, demo: false, saved: null };
+    var mem = { blobs: {}, results: {}, pdfFiles: [], pdfDirty: false, ctl: null, token: 0, wantAdmin: false, retriedOnReady: false, inflight: {}, retrying: false, demo: false, saved: null };
 
     // ---------- Wiederherstellen ----------
     function restore() {
@@ -448,7 +448,7 @@
     function resetImport(s) {
       (s.import.pages || []).forEach(function (p) { revoke(p.thumbUrl); });
       s.import = { pages: [], running: false, error: '', progress: '' };
-      mem.blobs = {}; mem.results = {};
+      mem.blobs = {}; mem.results = {}; mem.pdfFiles = []; mem.pdfDirty = false;
     }
     function revoke(u) { try { if (u && typeof URL !== 'undefined' && u.indexOf('blob:') === 0) URL.revokeObjectURL(u); } catch (e) { /* egal */ } }
 
@@ -513,6 +513,7 @@
           setImport({ progress: 'PDF wird geöffnet …' });
           try {
             var r = await X.renderPdf(f);
+            mem.pdfFiles.push(f);
             r.pages.forEach(function (pg) {
               if (state.import.pages.length >= MAX_PAGES) { skipped += 1; return; }
               addPage('pdf-page', pg.name, pg.blob); added += 1;
@@ -531,6 +532,7 @@
       var pg = state.import.pages.filter(function (p) { return p.id === pageId; })[0];
       if (!pg) return;
       revoke(pg.thumbUrl);
+      if (pg.kind === 'pdf-page') mem.pdfDirty = true; // nicht mehr das ganze PDF: die lokale Lesung passt nicht mehr
       delete mem.blobs[pageId]; delete mem.results[pageId];
       commit(['import'], function (s) { s.import.pages = s.import.pages.filter(function (p) { return p.id !== pageId; }); }, true);
     }
@@ -543,10 +545,32 @@
         s.import.pages.forEach(function (p) { if (p.status === 'liest') { p.status = 'wartet'; p.found = 0; } });
       }, true);
     }
+    // Nur PDFs und alle Seiten noch da: die Textebene lässt sich ohne Claude lesen
+    function localPdfReady() {
+      var pg = state.import.pages;
+      return !mem.pdfDirty && mem.pdfFiles.length > 0 && pg.length > 0 && pg.every(function (p) { return p.kind === 'pdf-page'; });
+    }
     async function runImport(tier, reset) {
       if (state.import.running) return;
       var pages = state.import.pages.slice();
       if (!pages.length) return;
+      if (!reset && localPdfReady()) {
+        var lt = (mem.token += 1);
+        setImport({ running: true, error: '', progress: 'PDF wird gelesen …' });
+        var local;
+        try { local = await X.readPdfLocal(mem.pdfFiles.slice()); }
+        catch (e) { local = { ok: false, tour: null, noText: false, problems: ['Das PDF konnte nicht gelesen werden.'] }; }
+        if (lt !== mem.token) return;
+        if (local.ok && local.tour) {
+          commit(['import'], function (s) {
+            s.tour = local.tour; s.screen = 'pruefen';
+            s.import.running = false; s.import.progress = ''; s.import.error = '';
+          });
+          return;
+        }
+        if (!P.ask.available()) { setImport({ running: false, progress: '', error: X.localErrorText(local) }); return; }
+        setImport({ running: false, progress: '' });
+      }
       if (!P.ask.available()) { setImport({ error: X.errorText('not_granted') }); return; }
       if (reset) {
         mem.results = {};
@@ -602,7 +626,7 @@
         setImport({ running: false, progress: '', error: 'Auf den Seiten habe ich keine Stopps erkannt. Nimm die Liste näher und gerade auf, oder gib die Stopps von Hand ein.' });
         return;
       }
-      var tour = X.toTour(merged, { tier: tier });
+      var tour = X.toTour(merged, { tier: tier, readBy: 'claude' });
       commit(['import'], function (s) {
         s.tour = tour; s.screen = 'pruefen';
         s.import.running = false; s.import.progress = ''; s.import.error = '';
