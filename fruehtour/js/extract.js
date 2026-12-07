@@ -24,19 +24,19 @@
     'Aufbau der Liste:',
     '- Kopf: "* AUSFAHRLISTE *", "Seite N", "Tour: …", "Logistikpartner: …", Datum (TT.MM.JJ), "Kommissionierzone: …" (das ist die Bäckerei bzw. das Lager) und km.',
     '- Nur auf Seite 1: eine Summenliste in mehreren Spalten mit Zeilen "Menge Artikel" (Gesamtstück je Artikel für die ganze Tour).',
-    '- Danach die Stopps, jeder zwischen gestrichelten Linien. Links: Stoppnummer, daneben Straße und Hausnummer. Darunter steht optional ein Ablage- oder Weghinweis über ein bis zwei Zeilen (z. B. "Sackerl an Tür"). Rechts: "Nachname, Vorname", darunter "A-PLZ Ort" (kann umbrechen). Steht rechts beim Stopp der Vermerk "NEU" (fett, mit oder ohne Rahmen), ist der Stopp neu.',
+    '- Danach die Stopps, jeder zwischen gestrichelten Linien. Links: Stoppnummer, daneben Straße und Hausnummer. Darunter steht optional ein Ablage- oder Weghinweis über ein bis zwei Zeilen (z. B. "Sackerl an Tür"). Rechts: "Nachname, Vorname", darunter "A-PLZ Ort" (kann umbrechen). Rechts neben dem Namen stehen manchmal fette Vermerke in Großbuchstaben (mit oder ohne Rahmen), auch mehrere: "PRO" = Probe, "NEU" = Neukunde (kann umrahmt sein), "RKL" = Reklamation, "TRG" = Trinkgeld.',
     '- Unter jedem Stopp stehen die Artikel als "Menge Artikel" in mehreren Spalten. Lies sie zeilenweise von links nach rechts. Ein Artikelname kann über zwei Zeilen umbrechen: "Salz-" und darunter "Stangerl" ist ein Artikel, "Salz-Stangerl".',
     '',
     'Regeln:',
     '- Handschriftliche Häkchen, Striche und Notizen sind keine Daten. Ignoriere sie.',
     '- Übernimm Text genau wie gedruckt. Erfinde nichts. Fehlt ein Feld, schreibe "" (Zahlen: 0). Bist du bei einem Wert unsicher, nenne das kurz im Feld "unsicher" des Stopps.',
     '- Ist ein Stopp am Bildrand abgeschnitten, gib ihn mit dem, was zu sehen ist, und "abgeschnitten":true aus. Fehlende Artikel lässt du weg.',
-    '- "plz" nur die vier Ziffern ohne "A-". "datum" wie gedruckt (TT.MM.JJ). "neu":true nur bei NEU.',
+    '- "plz" nur die vier Ziffern ohne "A-". "datum" wie gedruckt (TT.MM.JJ). "vermerke": die Vermerke des Stopps als Liste von Codes, z. B. ["PRO","NEU"], sonst [].',
     '- Steht keine Summenliste auf dem Bild, ist "summen" leer. Ohne Kopf lässt du die Kopffelder leer.',
     '',
     'Antworte nur mit JSON, ohne Text davor oder danach. Aufbau:',
-    '{"seite":1,"tour":"","datum":"TT.MM.JJ","partner":"","depot":"","km":0,"summen":[{"menge":15,"artikel":"Semmel"}],"stopps":[{"nr":1,"adresse":"","hinweis":"","name":"","plz":"","ort":"","neu":false,"artikel":[{"menge":1,"artikel":""}],"unsicher":"","abgeschnitten":false}]}',
-    'Beispiel eines Stopps: {"nr":3,"adresse":"Lindenallee 12","hinweis":"Sackerl an Tür","name":"Bauer, Eva","plz":"5020","ort":"Salzburg","neu":false,"artikel":[{"menge":4,"artikel":"Semmel"},{"menge":2,"artikel":"Breze"}],"unsicher":"","abgeschnitten":false}'
+    '{"seite":1,"tour":"","datum":"TT.MM.JJ","partner":"","depot":"","km":0,"summen":[{"menge":15,"artikel":"Semmel"}],"stopps":[{"nr":1,"adresse":"","hinweis":"","name":"","plz":"","ort":"","vermerke":[],"artikel":[{"menge":1,"artikel":""}],"unsicher":"","abgeschnitten":false}]}',
+    'Beispiel eines Stopps: {"nr":3,"adresse":"Lindenallee 12","hinweis":"Sackerl an Tür","name":"Bauer, Eva","plz":"5020","ort":"Salzburg","vermerke":["PRO"],"artikel":[{"menge":4,"artikel":"Semmel"},{"menge":2,"artikel":"Breze"}],"unsicher":"","abgeschnitten":false}'
   ].join('\n');
 
   var ORDER_PROMPT = [
@@ -118,7 +118,8 @@
     var stop = {
       no: M.toInt(s.nr != null ? s.nr : s.no, 0), address: str(s.adresse != null ? s.adresse : s.address),
       note: str(s.hinweis != null ? s.hinweis : s.note), name: str(s.name), plz: plz, city: city,
-      isNew: s.neu === true || /^(true|ja|neu)$/i.test(String(s.neu || '')),
+      marks: M.normMarks(Array.isArray(s.vermerke) ? s.vermerke : (typeof s.vermerke === 'string' ? s.vermerke.split(/[\s,;]+/) : []),
+        s.neu === true || /^(true|ja|neu)$/i.test(String(s.neu || ''))),
       items: mapItems(s.artikel != null ? s.artikel : s.items), unsure: str(s.unsicher), cut: s.abgeschnitten === true
     };
     if (!stop.no && !stop.address && !stop.name && !stop.items.length) return null;
@@ -178,7 +179,7 @@
         // fehlende Felder aus den anderen Lesungen auffüllen
         vs.forEach(function (v) {
           ['address', 'note', 'name', 'plz', 'city'].forEach(function (f) { if (!best[f] && v[f]) best[f] = v[f]; });
-          if (v.isNew) best.isNew = true;
+          best.marks = M.normMarks((best.marks || []).concat(v.marks || []));
         });
         best.cut = vs.every(function (v) { return v.cut; });
         var msg = 'Doppelt gelesen (Seitenrand), bitte prüfen.';

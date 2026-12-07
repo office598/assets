@@ -124,7 +124,8 @@
     var parts = ['Stopp ' + stop.no + '.'];
     parts.push([stop.address, stop.city].filter(Boolean).join(', ') + '.');
     if (stop.name) parts.push(flipName(stop.name) + '.');
-    if (stop.isNew) parts.push('Neu auf der Liste.');
+    if (M.hasMark(stop, 'NEU')) parts.push('Neu auf der Liste.');
+    if (M.hasMark(stop, 'RKL')) parts.push('Reklamation, bitte sorgfältig.');
     if (stop.note) parts.push('Hinweis: ' + stop.note + '.');
     var h = helpFor(state, stop);
     if (h && h.text) parts.push('Zugang: ' + h.text + '.');
@@ -355,6 +356,8 @@
         t.etappeNav = t.etappeNav || null;
         t.stops.forEach(function (x) {
           x.navAt = typeof x.navAt === 'number' ? x.navAt : null;
+          x.marks = M.normMarks(x.marks, x.isNew);
+          x.isNew = x.marks.indexOf('NEU') >= 0;
           x.report = x.report && x.report.id ? { id: String(x.report.id), sent: !!x.report.sent } : null;
         });
         s.tour = t;
@@ -653,7 +656,7 @@
     }
 
     // ---------- Prüfen ----------
-    var STOP_FIELDS = { no: 'int', address: 's', plz: 's', city: 's', name: 's', note: 's', isNew: 'b', unsure: 's', cut: 'b' };
+    var STOP_FIELDS = { no: 'int', address: 's', plz: 's', city: 's', name: 's', note: 's', isNew: 'b', marks: 'l', unsure: 's', cut: 'b' };
     function clearSuggestion(t) { t.suggestion = null; }
     function updateStop(id, patch) {
       patch = patch || {};
@@ -663,7 +666,9 @@
         Object.keys(patch).forEach(function (k) {
           var kind = STOP_FIELDS[k];
           if (!kind) return;
+          if (k === 'marks') { s.marks = M.normMarks(patch[k]); s.isNew = s.marks.indexOf('NEU') >= 0; return; }
           s[k] = kind === 'int' ? M.toInt(patch[k], 0) : kind === 'b' ? !!patch[k] : M.str(patch[k]);
+          if (k === 'isNew') s.marks = M.normMarks(s.marks.filter(function (c) { return c !== 'NEU'; }), s.isNew);
         });
         if ('address' in patch || 'plz' in patch) s.helpKey = M.helpKey(s.address, s.plz);
       });

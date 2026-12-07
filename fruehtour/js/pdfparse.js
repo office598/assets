@@ -194,12 +194,12 @@
   // Aufbau: Zeile 1 = Nummer, Adresse (kann umbrechen), Name, alles mittig zur Nummer; Zeile 2 = Hinweis links,
   // "A-PLZ Ort" rechts; danach etwa 15 tiefer die Artikel.
   function readStop(row, tokens, rightX) {
-    var no = parseInt(row.num.str, 10), problems = [], marks = [], markTokens = [], isNewMark = false;
+    var no = parseInt(row.num.str, 10), problems = [], marks = [], markTokens = [];
     tokens = tokens.filter(function (t) {
       if (t === row.num) return false;
       // Vermerke in Großbuchstaben rechts neben dem Namen (z. B. NEU) sind keine Adress- oder Namensdaten
       if (t.x > rightX + 5 && Math.abs(t.y - row.y) <= TOL && /^[A-ZÄÖÜ]{2,}$/.test(t.str)) {
-        if (t.str === 'NEU') isNewMark = true; else marks.push(t.str);
+        marks.push(t.str);
         markTokens.push(t);
         return false;
       }
@@ -240,7 +240,7 @@
       rightLines.slice(plzAt + 1).forEach(function (l) { cityParts.push(l.text); });
     }
     return {
-      no: no, address: address, note: note, name: joinLines(nameParts), plz: plz, city: joinLines(cityParts), isNew: isNewMark,
+      no: no, address: address, note: note, name: joinLines(nameParts), plz: plz, city: joinLines(cityParts),
       marks: marks, bodyTokens: bodyTokens, problems: problems, label: 'Stopp ' + no,
       parts: { addr: addrLines, notes: notes, right: rightLines, marks: markTokens }
     };
@@ -295,7 +295,7 @@
         items = items.concat(g.items.map(function (it) { return { name: it.name, qty: it.qty }; }));
       });
       stops.push({
-        nr: st.no, adresse: st.address, hinweis: st.note, name: st.name, plz: st.plz, ort: st.city, neu: st.isNew,
+        nr: st.no, adresse: st.address, hinweis: st.note, name: st.name, plz: st.plz, ort: st.city, vermerke: st.marks,
         artikel: items.map(function (it) { return { menge: it.qty, artikel: it.name }; }), page: sg2.page
       });
     });

@@ -148,7 +148,10 @@
           <div class="grow"><${Field} id="edit-city" label="Ort"><input class="input" id="edit-city" value=${st.city || ''} onInput=${e => set('city', e.target.value)} /></${Field}></div></div>
         <${Field} id="edit-name" label="Name"><input class="input" id="edit-name" value=${st.name || ''} onInput=${e => set('name', e.target.value)} /></${Field}>
         <${Field} id="edit-note" label="Ablage- oder Weghinweis"><textarea class="textarea" id="edit-note" style="min-height:72px" value=${st.note || ''} onInput=${e => set('note', e.target.value)}></textarea></${Field}>
-        <${CheckRow} id="edit-new" checked=${!!st.isNew} onToggle=${() => set('isNew', !st.isNew)}>Neu auf der Liste (NEU)</${CheckRow}>
+        <${Field} id="edit-marks" label="Vermerke">
+          <div class="markbtns" role="group" aria-label="Vermerke">${['PRO', 'NEU', 'RKL', 'TRG'].map(c => { const on = (st.marks || []).includes(c);
+            return html`<button type="button" key=${c} id=${'edit-mark-' + c} class="btn markbtn" aria-pressed=${on ? 'true' : 'false'}
+              onClick=${() => set('marks', on ? st.marks.filter(x => x !== c) : (st.marks || []).concat(c))}>${on ? html`<${Icon} n="check" size=${20} />` : null}<b>${c}</b><span>${App.model.MARKS[c].label}</span></button>`; })}</div></${Field}>
         <h3 class="h3" style="margin-top:20px">Artikel</h3>
         ${(st.items || []).map((it, i) => html`<div class="row" key=${i}>
           <input class="input qty" id=${'edit-qty-' + i} inputmode="numeric" aria-label=${'Menge ' + (i + 1)} value=${it.qty || ''} onInput=${e => A.setItem(stopId, i, { name: it.name, qty: parseInt(e.target.value, 10) || 0 })} />
@@ -157,6 +160,13 @@
         <button type="button" class="btn block" onClick=${() => A.addItem(stopId)}><${Icon} n="plus" />Artikel hinzufügen</button>
       </div></${Sheet}>`;
   }
+
+  // Chips für alle Vermerke eines Stopps (unbekannte Codes als schlichter Chip)
+  V.MarkChips = function MarkChips({ stop }) {
+    const MK = App.model.MARKS;
+    return (stop.marks || []).map(c => { const m = MK[c];
+      return html`<${Chip} key=${c} tone=${m ? (m.tone === 'muted' ? '' : m.tone) : ''} icon=${c === 'RKL' ? 'alert' : undefined}>${m ? m.label : c}</${Chip}>`; });
+  };
 
   function SuggestPanel({ tour }) {
     const sg = tour.suggestion; const [open, setOpen] = useState(false);
@@ -195,7 +205,7 @@
       const id = A.addStop(afterId);
       if (id) U.showSheet(StopEdit, { stopId: id });
     };
-    const flags = st => html`${st.isNew ? html`<${Chip} tone="info">NEU</${Chip}>` : null}${(st.unsure || st.cut) ? html`<${Chip} tone="warn" icon="alert">${st.cut ? 'abgeschnitten' : 'prüfen'}</${Chip}>` : null}`;
+    const flags = st => html`${V.MarkChips({ stop: st })}${(st.unsure || st.cut) ? html`<${Chip} tone="warn" icon="alert">${st.cut ? 'abgeschnitten' : 'prüfen'}</${Chip}>` : null}`;
     return html`<div class="wrap page has-bar stack">
       <div>
         <div class="row"><h2 class="h2 grow">${tour.title || 'Tour'}</h2>${tour.sample ? html`<${Chip} tone="info">Beispiel</${Chip}>` : null}${tour.readBy === 'pdf' ? html`<${Chip} tone="info" icon="file">aus PDF gelesen</${Chip}>` : null}</div>
@@ -250,6 +260,8 @@
     const load = SEL.loadList(tour) || [];
     let total = 0, packed = 0;
     tour.stops.forEach(st => (st.items || []).forEach(it => { total++; if (it.packed) packed++; }));
+    const tasks = st => App.model.packTasks(st);
+    const extra = App.model.packSummary(tour);
     const loadDone = load.filter(l => l.checked).length;
     const pct = tab === 'lade' ? (load.length ? loadDone / load.length * 100 : 0) : (total ? packed / total * 100 : 0);
     const label = tab === 'lade' ? `${loadDone} von ${load.length} Artikeln geladen` : `${packed} von ${total} Positionen gepackt`;
@@ -257,10 +269,13 @@
       <${Seg} label="Ansicht" value=${tab} onChange=${setTab} options=${[{ value: 'lade', label: 'Ladeliste' }, { value: 'sack', label: 'Sackerl' }]} />
       <div class="stack-s"><div class="row"><span class="grow" style="font-weight:600">${label}</span></div><${Progress} value=${pct} tone="ok" /></div>
       ${tab === 'lade' ? html`<div class="stack-s">${load.map((l, i) => html`<${V.ArticleRow} key=${l.key} s=${s} guide=${i < 3 ? 'load-first' : undefined} checked=${l.checked} qty=${l.qty} name=${l.name} onToggle=${() => A.toggleLoad(l.key)} />`)}
-          ${!load.length ? html`<p class="muted">Keine Artikel in dieser Tour.</p>` : null}</div>`
+          ${!load.length ? html`<p class="muted">Keine Artikel in dieser Tour.</p>` : null}
+          ${extra.length ? html`<div class="packtask" id="load-extra" role="note"><b>Dazu:</b> ${extra.join(' · ')}</div>` : null}</div>`
         : html`<div class="stack">${tour.stops.map((st, si) => { const all = (st.items || []).every(it => it.packed) && (st.items || []).length > 0;
           return html`<section class="panel stack-s" key=${st.id} data-guide=${si === 0 ? 'sack-first' : undefined} aria-label=${'Sackerl Stopp ' + st.no}>
-            <div class="row"><span class=${'sign' + (all ? ' done' : '')}>${st.no}</span><div class="grow"><div class="num" style="font-size:22px;line-height:1.1">${st.address}</div><div class="muted" style="font-size:16px">${[st.city, st.name].filter(Boolean).join(' · ')}</div></div></div>
+            <div class="row"><span class=${'sign' + (all ? ' done' : '')}>${st.no}</span><div class="grow"><div class="num" style="font-size:22px;line-height:1.1">${st.address}</div><div class="muted" style="font-size:16px">${[st.city, st.name].filter(Boolean).join(' · ')}</div>
+              ${(st.marks || []).includes('RKL') ? html`<div style="margin-top:4px"><${Chip} tone="warn" icon="alert">Reklamation</${Chip}></div>` : null}</div></div>
+            ${tasks(st).length ? html`<div class="packtask" role="note"><b>Dazu:</b> ${tasks(st).join(' · ')}</div>` : null}
             ${(st.items || []).map((it, i) => html`<${V.ArticleRow} key=${i} s=${s} checked=${!!it.packed} qty=${it.qty} name=${it.name} onToggle=${() => A.togglePacked(st.id, i)} />`)}
             <button type="button" class="btn block small" disabled=${all} onClick=${() => A.packAll(st.id, true)}><${Icon} n="check" />${all ? 'Alles gepackt' : 'Alles gepackt'}</button>
           </section>`; })}</div>`}

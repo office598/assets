@@ -70,10 +70,54 @@ await t('Abbildung der Antwort: tolerant', () => {
   eq(m.datum, '2026-12-04'); eq(m.km, 63); eq(m.summen, [{ name: 'Semmel', qty: 15 }]);
   eq(m.stopps.length, 1);
   const s = m.stopps[0];
-  eq([s.no, s.address, s.plz, s.isNew], [3, 'Römerweg 9', '5202', true]);
+  eq([s.no, s.address, s.plz, s.marks], [3, 'Römerweg 9', '5202', ['NEU']]);
   eq(s.items, [{ name: 'Salz-Stangerl', qty: 2, packed: false }]);
   eq(X.mapAnswer({ stopps: [{ nr: 1, adresse: 'X 1', ort: 'A-5101 Bergheim', artikel: [] }] }).stopps[0].plz, '5101');
   eq(X.mapAnswer(null).stopps, []);
+});
+
+console.log('Vermerke');
+await t('newStop: marks normalisiert, isNew bleibt in beide Richtungen', () => {
+  eq(M.newStop({ marks: ['trg', 'PRO', 'pro', 'NEU', 'x1', 'ABCDE', 'qq'] }).marks, ['PRO', 'NEU', 'TRG', 'QQ']);
+  const a = M.newStop({ isNew: true });
+  eq([a.marks, a.isNew], [['NEU'], true]);
+  const b = M.newStop({ marks: ['RKL'], isNew: true });
+  eq([b.marks, b.isNew], [['NEU', 'RKL'], true]);
+  eq([M.newStop({}).marks, M.newStop({}).isNew], [[], false]);
+  eq(M.newStop({ marks: ['PRO'] }).isNew, false);
+});
+await t('packTasks und packSummary', () => {
+  eq(M.packTasks(M.newStop({ marks: ['NEU', 'PRO', 'RKL', 'TRG'] })), ['Preisliste beilegen', 'Isoliertasche beilegen']);
+  eq(M.packTasks(M.newStop({ marks: ['RKL', 'TRG'] })), []);
+  eq(M.packTasks(M.newStop({})), []);
+  eq(M.packSummary({ stops: [M.newStop({ marks: ['PRO'] }), M.newStop({ marks: ['PRO', 'NEU'] }), M.newStop({ marks: ['TRG'] })] }), ['2 Preislisten', '1 Isoliertasche']);
+  eq(M.packSummary({ stops: [M.newStop({ marks: ['RKL'] })] }), []);
+  const st = M.sampleTour().stops;
+  ok(st.some((x) => x.marks.includes('PRO')) && st.some((x) => x.marks.includes('RKL')) && st.some((x) => x.marks.includes('TRG')) && st.some((x) => x.marks.includes('NEU')));
+});
+await t('Claude-Antwort: vermerke und altes neu:true', () => {
+  const m = X.mapAnswer({ stopps: [{ nr: 1, adresse: 'A 1', vermerke: ['rkl', 'PRO'], artikel: [] }, { nr: 2, adresse: 'B 2', neu: true, vermerke: ['TRG'], artikel: [] }, { nr: 3, adresse: 'C 3', neu: false, artikel: [] }] });
+  eq(m.stopps.map((s) => s.marks), [['PRO', 'RKL'], ['NEU', 'TRG'], []]);
+  const tour = X.toTour(X.mergePages([m]));
+  eq(tour.stops.map((s) => s.isNew), [false, true, false]);
+  ok(/vermerke/.test(X.pagePrompt(false)) && /PRO/.test(X.pagePrompt(false)));
+});
+await t('Sprechtext: Reklamation', () => {
+  const S = App.sel;
+  ok(/Reklamation, bitte sorgfältig\./.test(S.speakText({}, M.newStop({ address: 'A 1', marks: ['RKL'] }))));
+  ok(!/Reklamation/.test(S.speakText({}, M.newStop({ address: 'A 1', marks: ['TRG'] }))));
+});
+
+await t('Wiederherstellen: alter Stopp mit isNew bekommt NEU, marks werden bereinigt', () => {
+  mem.set('fruehtour-v1', JSON.stringify({ v: 1, screen: 'pruefen', settings: {}, tour: { id: 't', stops: [
+    { id: 'a', no: 1, address: 'A 1', isNew: true, items: [] }, { id: 'b', no: 2, address: 'B 2', marks: ['trg', 'PRO', 'pro'], items: [] }, { id: 'c', no: 3, address: 'C 3', items: [] }] } }));
+  const t = fresh().getState().tour;
+  eq(t.stops.map((x) => x.marks), [['NEU'], ['PRO', 'TRG'], []]);
+  eq(t.stops.map((x) => x.isNew), [true, false, false]);
+  const st = fresh(); st.actions.updateStop('c', { marks: ['rkl', 'NEU'] });
+  eq([st.getState().tour.stops[2].marks, st.getState().tour.stops[2].isNew], [['NEU', 'RKL'], true]);
+  st.actions.updateStop('c', { isNew: false });
+  eq([st.getState().tour.stops[2].marks, st.getState().tour.stops[2].isNew], [['RKL'], false]);
 });
 
 console.log('Summen und Lücken');
@@ -1174,7 +1218,21 @@ await t('Marker NEU neben dem Namen: isNew', () => {
   pages[1].items.push({ str: 'NEU', x: 470, y: num.y, w: 20, h: 10, font: 'g_d0_f3' });
   const r = PP.parse(pages);
   ok(r.ok, r.problems.join(' '));
-  eq(r.tour.stops.filter((s) => s.isNew).map((s) => s.no), [8]);
+  eq(r.tour.stops.filter((s) => s.isNew).map((s) => s.no), [1, 8]);
+  eq(r.tour.stops[7].name, 'Pammer, Maria');
+});
+await t('Vermerke PRO, NEU, RKL, TRG neben dem Namen (auch mehrere, unbekannte Codes)', () => {
+  const r0 = PP.parse(fx('liste-a.json'));
+  ok(r0.ok, r0.problems.join(' '));
+  eq(r0.tour.stops.slice(0, 5).map((s) => s.marks), [['NEU'], ['PRO'], ['RKL'], ['PRO', 'TRG'], []]);
+  eq(r0.tour.stops[0].isNew, true);
+  eq(r0.tour.stops[3].name, r0.tour.stops[3].name.trim());
+  const pages = clonePages(fx('liste-a.json'));
+  const num = bodyOf(pages[1]).find((i) => i.str === '8' && i.x < 70);
+  pages[1].items.push({ str: 'XYZ', x: 470, y: num.y, w: 20, h: 10, font: 'g_d0_f3' });
+  const r = PP.parse(pages);
+  ok(r.ok, r.problems.join(' '));
+  eq(r.tour.stops[7].marks, ['XYZ']);
   eq(r.tour.stops[7].name, 'Pammer, Maria');
 });
 await t('Stopp über den Seitenumbruch: Artikel auf der nächsten Seite werden angehängt', () => {

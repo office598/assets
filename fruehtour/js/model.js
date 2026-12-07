@@ -100,13 +100,50 @@
       isAdmin: false, isOwner: false, canWrite: null, writeRefused: false
     };
   }
+  // ---------- Vermerke (rechts neben dem Namen auf der Liste) ----------
+  var MARKS = {
+    PRO: { label: 'Probe', task: 'Preisliste beilegen', tone: 'info' },
+    NEU: { label: 'Neukunde', task: 'Isoliertasche beilegen', tone: 'info' },
+    RKL: { label: 'Reklamation', hint: 'Letztes Mal ging etwas schief – besonders sorgfältig packen und zustellen.', tone: 'warn' },
+    TRG: { label: 'Trinkgeld', tone: 'muted' }
+  };
+  var MARK_ORDER = ['PRO', 'NEU', 'RKL', 'TRG'];
+  // Liste von Codes (und das alte isNew) -> eindeutig, groß, bekannte zuerst in fester Reihenfolge, unbekannte (A-Z, max. 4) danach
+  function normMarks(list, isNew) {
+    var seen = {}, known = [], other = [];
+    var arr = Array.isArray(list) ? list.slice() : [];
+    if (isNew) arr.push('NEU');
+    arr.forEach(function (c) {
+      c = String(c == null ? '' : c).trim().toUpperCase();
+      if (!/^[A-ZÄÖÜ]{1,4}$/.test(c) || seen[c]) return;
+      seen[c] = true;
+      if (MARKS[c]) known.push(c); else other.push(c);
+    });
+    known.sort(function (a, b) { return MARK_ORDER.indexOf(a) - MARK_ORDER.indexOf(b); });
+    return known.concat(other);
+  }
+  function hasMark(stop, code) { return !!stop && Array.isArray(stop.marks) && stop.marks.indexOf(code) >= 0; }
+  // Aufgaben beim Packen, in der Reihenfolge der Vermerke
+  function packTasks(stop) {
+    var out = [];
+    ((stop && stop.marks) || []).forEach(function (c) { if (MARKS[c] && MARKS[c].task) out.push(MARKS[c].task); });
+    return out;
+  }
+  var PACK_NOUN = { PRO: ['Preisliste', 'Preislisten'], NEU: ['Isoliertasche', 'Isoliertaschen'] };
+  // Für die Ladeliste: was der Fahrer zusätzlich mitnehmen muss, z. B. ['5 Preislisten', '2 Isoliertaschen']
+  function packSummary(tour) {
+    var n = {};
+    ((tour && tour.stops) || []).forEach(function (st) { ((st && st.marks) || []).forEach(function (c) { if (PACK_NOUN[c]) n[c] = (n[c] || 0) + 1; }); });
+    return MARK_ORDER.filter(function (c) { return n[c]; }).map(function (c) { return n[c] + ' ' + PACK_NOUN[c][n[c] === 1 ? 0 : 1]; });
+  }
   function newStop(p) {
     p = p || {};
+    var marks = normMarks(p.marks, p.isNew);
     var s = {
       id: p.id || uid('s'),
       no: toInt(p.no, 0),
       address: str(p.address), plz: str(p.plz), city: str(p.city), name: str(p.name), note: str(p.note),
-      isNew: !!p.isNew,
+      marks: marks, isNew: marks.indexOf('NEU') >= 0,
       items: (p.items || []).map(function (it) {
         return { name: str(it.name), qty: toInt(it.qty, 1), packed: !!it.packed };
       }),
@@ -204,14 +241,14 @@
 
   // ---------- Beispiel-Tour (alles erfunden) ----------
   var SAMPLE = [
-    [1, 'Bahnhofstraße 7', '5201', 'Seekirchen am Wallersee', 'Hinterleitner, Josef', '', false, [['Semmel', 10], ['Handsemmerl', 6], ['Breze', 2]]],
+    [1, 'Bahnhofstraße 7', '5201', 'Seekirchen am Wallersee', 'Hinterleitner, Josef', '', ['PRO'], [['Semmel', 10], ['Handsemmerl', 6], ['Breze', 2]]],
     [2, 'Schulstraße 22', '5201', 'Seekirchen am Wallersee', 'Brandstätter, Elfriede', 'Vor die Eingangstüre in Schachtel', false, [['Semmel', 8], ['Mohnweckerl', 4], ['Krapfen', 2]]],
-    [3, 'Gartenweg 5', '5203', 'Köstendorf', 'Pichler, Werner', 'Garageneinfahrt unten, auf Tonne mit rotem Deckel', false, [['Steinofenbrot 500 g', 1], ['Semmel', 6], ['Buttercroissant', 2]]],
+    [3, 'Gartenweg 5', '5203', 'Köstendorf', 'Pichler, Werner', 'Garageneinfahrt unten, auf Tonne mit rotem Deckel', ['RKL'], [['Steinofenbrot 500 g', 1], ['Semmel', 6], ['Buttercroissant', 2]]],
     [4, 'Lindenweg 9', '5202', 'Neumarkt am Wallersee', 'Aigner, Sabine', 'Sackerl an Tür', false, [['Kornweckerl', 4], ['Vitalweckerl', 4], ['Topfentascherl', 2]]],
     [5, 'Marktstraße 31', '5202', 'Neumarkt am Wallersee', 'Wimmer, Rupert', '', false, [['Semmel', 15], ['Salzstangerl', 10], ['Handsemmerl', 5], ['Kartoffelbrot 500 g', 1]]],
-    [6, 'Birkenweg 2', '5302', 'Henndorf am Wallersee', 'Seidl, Monika', 'Sackerl am Gartentor', true, [['Mohnweckerl', 6], ['Breze', 3], ['Buttercroissant', 3]]],
+    [6, 'Birkenweg 2', '5302', 'Henndorf am Wallersee', 'Seidl, Monika', 'Sackerl am Gartentor', ['NEU', 'PRO'], [['Mohnweckerl', 6], ['Breze', 3], ['Buttercroissant', 3]]],
     [7, 'Seestraße 18', '5163', 'Mattsee', 'Kainz, Thomas', '', false, [['Semmel', 8], ['Vitalweckerl', 6], ['Krapfen', 4]]],
-    [8, 'Kirchenweg 6', '5163', 'Mattsee', 'Oberhauser, Gerda', 'Sackerl an Tür', false, [['Steinofenbrot 500 g', 2], ['Handsemmerl', 4]]],
+    [8, 'Kirchenweg 6', '5163', 'Mattsee', 'Oberhauser, Gerda', 'Sackerl an Tür', ['TRG'], [['Steinofenbrot 500 g', 2], ['Handsemmerl', 4]]],
     [9, 'Wiesenweg 12', '5162', 'Obertrum am See', 'Strasser, Markus', 'Neben der Garage in die Kiste', false, [['Semmel', 20], ['Salzstangerl', 8], ['Kornweckerl', 6], ['Breze', 4], ['Buttercroissant', 4]]],
     [10, 'Feldgasse 4', '5161', 'Elixhausen', 'Lechner, Hildegard', '', false, [['Topfentascherl', 3], ['Mohnweckerl', 4], ['Semmel', 5]]],
     [11, 'Waldweg 8', '5161', 'Elixhausen', 'Reiter, Franz', 'Sackerl an Tür', false, [['Kartoffelbrot 500 g', 2], ['Steinofenbrot 500 g', 1]]],
@@ -225,7 +262,7 @@
   function sampleTour(date) {
     var stops = SAMPLE.map(function (r) {
       return {
-        no: r[0], address: r[1], plz: r[2], city: r[3], name: r[4], note: r[5], isNew: r[6],
+        no: r[0], address: r[1], plz: r[2], city: r[3], name: r[4], note: r[5], marks: r[6],
         items: r[7].map(function (it) { return { name: it[0], qty: it[1] }; })
       };
     });
@@ -256,7 +293,7 @@
     normKey: normKey, helpKey: helpKey, productKey: productKey, helpLabel: helpLabel,
     parseMoney: parseMoney, fmtMoney: fmtMoney, fmtKm: fmtKm, pad2: pad2,
     defaultSettings: defaultSettings, defaultCaps: defaultCaps, defaultState: defaultState,
-    newStop: newStop, newTour: newTour,
+    newStop: newStop, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packTasks: packTasks, packSummary: packSummary,
     pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress,
     totalsCheck: totalsCheck, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps
   };

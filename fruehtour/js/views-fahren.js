@@ -215,7 +215,8 @@
           <div class="grow"><div class="addr" id="stop-address">${cur.address}</div><div class="city">${[cur.plz, cur.city].filter(Boolean).join(' ')}</div></div></div>
         ${cur.name ? html`<div class="who">${cur.name}</div>` : null}
         ${cur.note ? html`<div class="hint-note"><${Icon} n="pin" size=${26} /><span>${cur.note}</span></div>` : null}
-        ${(cur.isNew || cur.unsure || cur.cut) ? html`<div class="chips">${cur.isNew ? html`<${Chip} tone="info">NEU</${Chip}>` : null}${cur.unsure ? html`<${Chip} tone="warn" icon="alert">Unsicher gelesen: ${cur.unsure}</${Chip}>` : null}${cur.cut ? html`<${Chip} tone="warn" icon="alert">Zettel abgeschnitten</${Chip}>` : null}</div>` : null}
+        ${((cur.marks || []).length || cur.unsure || cur.cut) ? html`<div class="chips">${V.MarkChips({ stop: cur })}${cur.unsure ? html`<${Chip} tone="warn" icon="alert">Unsicher gelesen: ${cur.unsure}</${Chip}>` : null}${cur.cut ? html`<${Chip} tone="warn" icon="alert">Zettel abgeschnitten</${Chip}>` : null}</div>` : null}
+        ${(cur.marks || []).includes('RKL') ? html`<div class="rkl-hint">${App.model.MARKS.RKL.hint}</div>` : null}
         ${(cur.items || []).length ? html`<div class="items" aria-label="Artikel">${cur.items.map((it, i) => html`<span class="q" key=${'q' + i}>${it.qty} ×</span><span class="n" key=${'n' + i}>${it.name}</span>`)}</div>` : null}
         ${help && (help.text || help.code || photos.length) ? html`<div class="help" data-guide="help"><div class="row" style="align-items:flex-start"><${Icon} n="key" size=${24} /><div class="grow">
             ${help.text ? html`<p>${help.text}</p>` : null}${help.code ? html`<div class="code">Code ${help.code}</div>` : null}</div></div>
