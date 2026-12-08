@@ -254,7 +254,7 @@
     const videos = (help && help.videos) || [];
     const open = expId === cur.id;
     const pcs = SEL.pieces(cur);
-    const nextHelp = (() => { const h = next ? SEL.helpFor(s, next) : null; return !!(h && (h.text || h.code || (h.photos || []).length)); })();
+    const nextHelp = (() => { const h = next ? SEL.helpFor(s, next) : null; return !!(h && (h.text || h.code || (h.photos || []).length || (h.videos || []).length)); })();
     const isLastOpen = prog.open <= 1;
     const nextUrl = next ? SEL.navUrl(s, next) : '';
     const curUrl = SEL.navUrl(s, cur);
