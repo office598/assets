@@ -277,6 +277,8 @@
               ${(st.marks || []).includes('RKL') ? html`<div style="margin-top:4px"><${Chip} tone="warn" icon="alert">Reklamation</${Chip}></div>` : null}</div></div>
             ${tasks(st).length ? html`<div class="packtask" role="note"><b>Dazu:</b> ${tasks(st).join(' · ')}</div>` : null}
             ${(st.items || []).map((it, i) => html`<${V.ArticleRow} key=${i} s=${s} checked=${!!it.packed} qty=${it.qty} name=${it.name} onToggle=${() => A.togglePacked(st.id, i)} />`)}
+            <div class="bagsrow"><span class="lbl">Sackerl</span>
+              <div class="seg" role="group" data-role="bags" aria-label=${'Anzahl Sackerl Stopp ' + st.no}>${[1, 2, 3, 4].map(n => html`<button type="button" key=${n} data-bags=${n} aria-pressed=${(st.bags || 1) === n ? 'true' : 'false'} onClick=${() => A.setBags(st.id, n)}>${n}</button>`)}</div></div>
             <button type="button" class="btn block small" disabled=${all} onClick=${() => A.packAll(st.id, true)}><${Icon} n="check" />${all ? 'Alles gepackt' : 'Alles gepackt'}</button>
           </section>`; })}</div>`}
       <${Bar}><${StartLink} s=${s} cls="btn primary block" id="start-tour" guide="start-tour">Tour starten<${Icon} n="chevR" size=${28} /></${StartLink}></${Bar}>

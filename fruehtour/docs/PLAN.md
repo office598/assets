@@ -400,3 +400,11 @@ Nach der ersten Tour als unnötig gestrichen: der Knopf „Vorlesen“ am Fahren
 - Store (nur Admin, ein zentraler Schreibvorgang je Aktion): `addHelpVideo(key, file)` (`max`, `forbidden`, `sizeMB`), `removeHelpVideo(key, id)` löscht auch das Asset; `removeHelp` löscht die Videos des Eintrags mit.
 - Hilfe-Editor (nur aus dem Admin-Bereich, mit `caps.assets`): „Videos (n von 3)“ mit Liste (Abspielen, Entfernen), „Aus Fotos“ und „Kamera“, Fortschrittsbalken mit „Abbrechen“ beim Verkleinern, Hinweis beim Hochladen, Meldung je Grund. Fahren-Bildschirm: Knopf „Video ansehen“ (bei mehreren „Video 1“ …) öffnet ein Fenster mit `<video controls playsinline preload="metadata">`, `src` erst beim Öffnen; bei Fehler Hinweistext. Kartei-Zeile: „1 Video“.
 - Nicht geprüft: echter Upload und echte Wiedergabe (Mock und Tests spielen kein Video ab).
+
+### 10.9 Anzahl Sackerl
+
+- Jeder Stopp hat `bags` (ganze Zahl 1 bis 4, Standard 1). `M.normBags` macht aus allem Ungültigen 1 und klemmt auf 1..4; `newStop` und das Laden gespeicherter Touren nutzen es, ältere Touren laden mit 1.
+- Aktion `setBags(stopId, n)` (klemmt auf 1..4): kein Rückgängig-Eintrag, der Gepackt-Stand bleibt unberührt.
+- Packen, Reiter „Sackerl“: je Stopp direkt über „Alles gepackt“ eine Zeile „Sackerl“ mit den Knöpfen 1 2 3 4 (`data-role="bags"`, `data-bags`, `aria-pressed`, mindestens 48 × 48 px). Ein Tipp setzt den Wert.
+- Fahren: Der Inhalt-Knopf zeigt „Inhalt · 20 Stück · 2 Sackerl“. Ab 2 Sackerl steht unter dem Namen ein auffälliger Block mit Sackerl-Symbol und „2 Sackerl“ (`#stop-bags`, Warnton); bei „Danach“ kommt dann der Hinweis „2 Sackerl“ zu den Markierungen.
+- Führung: Schritt „Ein Sackerl je Stopp“ nennt die Anzahl in einem Satz; es bleiben 27 Schritte.

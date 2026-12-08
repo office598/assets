@@ -74,7 +74,7 @@
       text: 'Fotos und Beschreibungen legt der Admin einmal zentral an. Danach sieht sie jeder Fahrer automatisch.',
       enter: () => { setStage('packen', { screen: 'packen', tab: 'lade' }); V.openProduct('semmel', 'Semmel', false); } },
     { ch: 'Packen', title: 'Ein Sackerl je Stopp', target: 'sack-first',
-      text: 'Für jeden Kunden steht da, was ins Sackerl gehört. Abhaken, und das Sackerl ist fertig.',
+      text: 'Für jeden Kunden steht da, was ins Sackerl gehört. Abhaken, und das Sackerl ist fertig. Mehr als ein Sackerl? Darunter die Anzahl antippen – sie steht dann beim Stopp.',
       enter: at('packen', 'packen', { tab: 'sack' }) },
     { ch: 'Packen', title: 'Tour starten', target: 'start-tour',
       text: 'Ein Tipp, und Google Maps führt zum ersten Stopp. Wer lieber Apple Karten oder Waze nimmt, stellt das in den Einstellungen um.',

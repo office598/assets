@@ -167,6 +167,12 @@
   }
   function reportText(r) { return r ? [r.reason, r.text].filter(Boolean).join(': ') : ''; }
 
+  // Anzahl Sackerl je Stopp: ganze Zahl 1..4, alles andere wird 1
+  function normBags(v) {
+    var n = toInt(v, 1);
+    return n < 1 ? 1 : n > 4 ? 4 : n;
+  }
+
   function newStop(p) {
     p = p || {};
     var marks = normMarks(p.marks, p.isNew);
@@ -178,7 +184,7 @@
       items: (p.items || []).map(function (it) {
         return { name: str(it.name), qty: toInt(it.qty, 1), packed: !!it.packed };
       }),
-      unsure: str(p.unsure), cut: !!p.cut,
+      unsure: str(p.unsure), cut: !!p.cut, bags: normBags(p.bags),
       status: p.status === 'done' || p.status === 'problem' ? p.status : 'open',
       doneAt: p.doneAt || null, problem: str(p.problem), helpKey: '',
       navAt: typeof p.navAt === 'number' ? p.navAt : null,
@@ -369,7 +375,7 @@
     normKey: normKey, helpKey: helpKey, productKey: productKey, helpLabel: helpLabel,
     parseMoney: parseMoney, fmtMoney: fmtMoney, fmtKm: fmtKm, pad2: pad2,
     defaultSettings: defaultSettings, defaultCaps: defaultCaps, defaultState: defaultState,
-    normReport: normReport, sameReport: sameReport, reportText: reportText, cleanText: cleanText, newStop: newStop, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packTasks: packTasks, packSummary: packSummary,
+    normReport: normReport, sameReport: sameReport, reportText: reportText, cleanText: cleanText, newStop: newStop, normBags: normBags, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packTasks: packTasks, packSummary: packSummary,
     pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress,
     totalsCheck: totalsCheck, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps,
     normTourList: normTourList, normStatus: normStatus, normAlarm: normAlarm, DEFAULT_ALARM: DEFAULT_ALARM

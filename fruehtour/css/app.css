@@ -206,6 +206,12 @@ svg { flex: none; }
 .stopcard .who { font-size: 22px; margin-top: 10px; font-weight: 500; }
 .stopcard .ablage { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--surface-2); border-left: 5px solid var(--accent); }
 .stopcard .ablage .lbl { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.stopcard .bagsblock { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--warn-soft); color: var(--warn); border-left: 5px solid var(--warn); display: flex; align-items: center; gap: 10px; font-size: 24px; line-height: 1.2; }
+.stopcard .bagsblock b { font-weight: 800; }
+.bagsrow { display: flex; align-items: center; gap: 12px; }
+.bagsrow .lbl { font-family: var(--font-head); font-weight: 600; font-size: 18px; flex: 0 0 auto; }
+.bagsrow .seg { flex: 1 1 auto; min-width: 0; max-width: 260px; margin-left: auto; }
+.bagsrow .seg > button { min-width: 48px; padding: 0; }
 .stopcard .ablage .txt { margin-top: 2px; font-size: 22px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .stopcard .hint-note { margin-top: 10px; font-size: 20px; font-weight: 600; display: flex; gap: 8px; align-items: flex-start; color: var(--accent-text); }
 .stopcard .contents { margin-top: 12px; border-top: 1px solid var(--line); }

@@ -143,6 +143,20 @@ function stepper(page, errs) {
   await click('Ladeliste abhaken', '.checkrow .check >> nth=0');
   await step('Vorschaubild-Knopf nicht im Abhak-Knopf', async () => { const n = await page.locator('.check .pthumb, button button').count(); if (n) throw new Error('Knopf im Knopf'); });
   await click('Sackerl', '.seg button:has-text("Sackerl")');
+  // Anzahl Sackerl: beim zweiten Stopp zwei Sackerl, ein Tipp in der Packansicht
+  let bagsId = '';
+  await step('Anzahl Sackerl setzen', async () => {
+    const info = await page.evaluate(() => { const st = App.store.getState().tour.stops[1]; return { id: st.id, no: st.no }; });
+    bagsId = info.id;
+    const grp = page.locator('[data-role=bags][aria-label="Anzahl Sackerl Stopp ' + info.no + '"]'); await grp.waitFor({ timeout: 3000 });
+    if ((await grp.locator('[aria-pressed=true]').getAttribute('data-bags')) !== '1') throw new Error('Standard nicht 1');
+    const b = await grp.locator('[data-bags="2"]').boundingBox();
+    if (!b || b.width < 48 || b.height < 48) throw new Error('Knopf zu klein ' + JSON.stringify(b));
+    await grp.locator('[data-bags="2"]').click(); await page.waitForTimeout(150);
+    if ((await grp.locator('[aria-pressed=true]').getAttribute('data-bags')) !== '2') throw new Error('2 nicht gedrückt');
+    const v = await page.evaluate((id) => App.store.getState().tour.stops.find(x => x.id === id).bags, info.id);
+    if (v !== 2) throw new Error('bags ' + v);
+  });
 
   // Tour starten: echter Link, öffnet genau die Navigation zum ersten Stopp
   const firstUrl = await urlOf('first');
@@ -211,6 +225,12 @@ function stepper(page, errs) {
     const tg = page.locator('#contents-toggle'); await tg.waitFor({ timeout: 3000 });
     if ((await tg.getAttribute('aria-expanded')) !== 'false') throw new Error('Inhalt nicht eingeklappt');
     if (!/^Inhalt · \d+ Stück/.test(await tg.innerText())) throw new Error('Text ' + await tg.innerText());
+    if (!/Sackerl/.test(await tg.innerText())) throw new Error('„Sackerl“ fehlt im Inhalt-Knopf: ' + await tg.innerText());
+    const curId = await page.evaluate(() => App.sel.currentStop(App.store.getState().tour).id);
+    if (curId !== bagsId) throw new Error('aktueller Stopp ist nicht der mit 2 Sackerl');
+    const sb = page.locator('#stop-bags'); await sb.waitFor({ timeout: 2000 });
+    if (!/2 Sackerl/.test(await sb.innerText())) throw new Error('#stop-bags: ' + await sb.innerText());
+    if (!/Inhalt · \d+ Stück · 2 Sackerl/.test(await tg.innerText())) throw new Error('Inhalt-Knopf ohne 2 Sackerl');
     if (await page.locator('.stopcard .items').count()) throw new Error('Artikel sichtbar');
     await tg.click(); await page.waitForTimeout(150);
     if ((await tg.getAttribute('aria-expanded')) !== 'true' || !(await page.locator('.stopcard .items').count())) throw new Error('Aufklappen geht nicht');

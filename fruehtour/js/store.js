@@ -406,6 +406,7 @@
         t.packAt = typeof t.packAt === 'number' ? t.packAt : null;
         t.stops.forEach(function (x) {
           x.navAt = typeof x.navAt === 'number' ? x.navAt : null;
+          x.bags = M.normBags(x.bags);
           x.marks = M.normMarks(x.marks, x.isNew);
           x.isNew = x.marks.indexOf('NEU') >= 0;
           x.report = M.normReport(x.report, x.status, x.problem);
@@ -849,6 +850,13 @@
       tourCommit(function (t) {
         var s = findStop(t, stopId), it = s && s.items[index];
         if (it) { it.packed = !it.packed; if (it.packed && !t.packAt) t.packAt = Date.now(); }
+      });
+    }
+    // Anzahl Sackerl (1..4): kein Rückgängig-Eintrag, Gepackt-Stand bleibt unberührt
+    function setBags(stopId, n) {
+      tourCommit(function (t) {
+        var s = findStop(t, stopId);
+        if (s) s.bags = M.normBags(n);
       });
     }
     function packAll(stopId, value) {
@@ -1545,7 +1553,7 @@
       updateStop: updateStop, addStop: addStop, removeStop: removeStop, moveStop: moveStop,
       setItem: setItem, addItem: addItem, removeItem: removeItem,
       suggestOrder: suggestOrder, applySuggestion: applySuggestion, dismissSuggestion: dismissSuggestion, resetOrder: resetOrder,
-      setPhase: setPhase, togglePacked: togglePacked, packAll: packAll, toggleLoad: toggleLoad,
+      setPhase: setPhase, togglePacked: togglePacked, setBags: setBags, packAll: packAll, toggleLoad: toggleLoad,
       markDone: markDone, markProblem: markProblem, reportStop: reportStop, withdrawReport: withdrawReport, markDelivered: markDelivered, adoptReport: adoptReport, reopen: reopen, undo: undo, setMode: setMode,
       startEtappe: startEtappe, finishTour: finishTour, discardTour: discardTour,
       markNav: markNav, startDriving: startDriving, markDoneNav: markDoneNav, markEtappeNav: markEtappeNav,

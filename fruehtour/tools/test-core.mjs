@@ -1795,6 +1795,38 @@ await t('Tagesübersicht: alte Stände (über 14 Tage) werden beim Öffnen wegge
   const dr = await mockStore({ level: 'interact', seed }); eq(await dr.actions.cleanupStatus(), 0);
 });
 
+// =====================================================================
+console.log('\nAnzahl Sackerl');
+await t('bags: Standard und Klemmen', () => {
+  const b = (v) => M.newStop({ address: 'x', bags: v }).bags;
+  eq(M.newStop({ address: 'x' }).bags, 1);
+  eq([b(0), b(5), b('x'), b(2.7), b(-3), b(null), b('3'), b(4), b(1)], [1, 4, 1, 3, 1, 1, 3, 4, 1]);
+});
+await t('setBags: ändert nur bags, kein Rückgängig-Eintrag, packed bleibt', () => {
+  const st = storeWith(tourWith(3)), a = st.actions, id = idsOf(st);
+  a.togglePacked(id[1], 0);
+  const hist = st.getState().tour.history.length, stop = (i) => st.getState().tour.stops[i];
+  a.setBags(id[1], 3);
+  eq([stop(1).bags, stop(0).bags, stop(1).items[0].packed], [3, 1, true]);
+  a.setBags(id[1], 9); eq(stop(1).bags, 4);
+  a.setBags(id[1], 0); eq(stop(1).bags, 1);
+  a.setBags(id[1], 2);
+  eq(st.getState().tour.history.length, hist, 'keine Historie');
+  a.setBags('gibt-es-nicht', 3); eq(stop(1).bags, 2);
+  a.markDone(id[1]); a.undo(); eq(stop(1).bags, 2, 'Rückgängig lässt bags stehen');
+  const st2 = fresh(); st2.setState({ tour: null }); st2.actions.setBags(id[0], 2); eq(st2.getState().tour, null, 'ohne Tour: nichts');
+});
+await t('bags: Speichern und Laden, alte Touren ohne bags', () => {
+  const st = storeWith(tourWith(2)), id = idsOf(st);
+  st.actions.setBags(id[0], 3); st.flush();
+  eq(fresh().getState().tour.stops.map((x) => x.bags), [3, 1]);
+  const o = JSON.parse(mem.get('fruehtour-v1')); delete o.tour.stops[0].bags; o.tour.stops[1].bags = 'x';
+  mem.set('fruehtour-v1', JSON.stringify(o));
+  eq(fresh().getState().tour.stops.map((x) => x.bags), [1, 1]);
+  st.actions.updateStop(id[0], { name: 'Neu' }); st.actions.setBags(id[0], 2);
+  st.actions.updateStop(id[0], { name: 'Neuer' }); eq(st.getState().tour.stops[0].bags, 2, 'Bearbeiten behält bags');
+});
+
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');
 if (fail) { console.log('Fehlgeschlagen: ' + failures.join('; ')); process.exit(1); }
 process.exit(0);
