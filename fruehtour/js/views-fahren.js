@@ -113,7 +113,7 @@
     const pick = r => setChoice(choice === r ? '' : r);
     const photoSrc = preview || (oldPhoto && oldPhoto.url) || '';
     return html`<${Sheet} title=${'Melden · Stopp ' + stop.no} onClose=${close}
-      foot=${html`<button type="button" class="btn grow" id="report-send" disabled=${!can || busy} onClick=${() => send(false)}>Melden</button><button type="button" class="btn primary grow2" id="report-send-nd" disabled=${!can || busy} onClick=${() => send(true)}>Melden · nicht zugestellt</button>`}>
+      foot=${html`<button type="button" class="btn danger grow" id="report-send-nd" disabled=${!can || busy} onClick=${() => send(true)}>Melden · nicht zugestellt</button><button type="button" class="btn primary grow" id="report-send" style=${{ minHeight: '56px', fontSize: '20px' }} disabled=${!can || busy} onClick=${() => send(false)}>Melden</button>`}>
       <div class="stack-s">
         <div class="stack-s" role="group" aria-label="Was ist los?">${REASONS.map(r => html`<button type="button" class="btn block choice" style="justify-content:flex-start;min-height:56px" key=${r} aria-pressed=${choice === r ? 'true' : 'false'} onClick=${() => pick(r)}>${r}</button>`)}</div>
         <${Field} id="report-text" label="Was sollen die anderen wissen?"><textarea class="textarea" id="report-text" placeholder="z. B. Klingel ohne Namen, Sackerl vor die Tür gestellt" value=${text} onInput=${e => setText(e.target.value)}></textarea></${Field}>

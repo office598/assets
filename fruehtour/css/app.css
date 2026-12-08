@@ -201,7 +201,7 @@ svg { flex: none; }
 .drive-head .clock { margin-left: auto; font-family: var(--font-head); font-weight: 700; font-size: 26px; }
 .stopcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 18px 16px; }
 .stopcard .top { display: flex; align-items: flex-start; gap: 12px; }
-.stopcard .addr { font-family: var(--font-head); font-weight: 700; font-size: 34px; line-height: 1.05; overflow-wrap: anywhere; }
+.stopcard .addr { font-family: var(--font-head); font-weight: 700; font-size: 34px; line-height: 1.05; overflow-wrap: break-word; hyphens: auto; }
 .stopcard .city { font-family: var(--font-head); font-weight: 600; font-size: 24px; line-height: 1.15; margin-top: 4px; }
 .stopcard .who { font-size: 22px; margin-top: 10px; font-weight: 500; }
 .stopcard .ablage { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--surface-2); border-left: 5px solid var(--accent); }
@@ -230,7 +230,7 @@ svg { flex: none; }
 .after-tags .tag { display: inline-flex; align-items: center; gap: 4px; color: var(--info); }
 .after-tags .tag.warn { color: var(--warn); }
 .after-note { font-size: 16px; line-height: 1.3; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.photos.helpphotos { display: grid; grid-template-columns: repeat(2, minmax(140px, 1fr)); gap: 8px; }
+.photos.helpphotos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .photos.helpphotos button { width: 100%; height: auto; aspect-ratio: 4 / 3; }
 .btn.choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--surface-2); }
 .sheet-foot > .grow2 { flex: 1.5; min-height: 56px; font-size: 19px; }
@@ -382,6 +382,8 @@ svg { flex: none; }
   .bar .wrap { max-width: 520px; }
 }
 @media (max-width: 380px) {
+  .stopcard { padding-left: 12px; padding-right: 12px; }
+  .photos.helpphotos { margin-left: -8px; margin-right: -8px; }
   .stopcard .addr { font-size: 30px; }
   .sign.big { min-width: 64px; height: 64px; font-size: 40px; }
   .btn { padding: 0 12px; }
@@ -396,3 +398,6 @@ svg { flex: none; }
 .markbtn b { font-size: 20px; } .markbtn span { font-size: 15px; font-weight: 500; opacity: .85; }
 .markbtn[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--surface-2); }
 .stopcard .rkl-hint { margin-top: 8px; font-size: 18px; font-weight: 600; color: var(--warn); }
+
+/* Führung: Platz unter dem Inhalt, damit auch Ziele am Seitenende nach oben rücken und die Sprechblase darunter Platz hat */
+.shell[inert] .page { padding-bottom: 320px; }

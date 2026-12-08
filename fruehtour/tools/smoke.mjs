@@ -197,13 +197,60 @@ function stepper(page, errs) {
   for (const p of ctx.pages()) if (p !== page) await p.close().catch(() => {});
   await sleep(1100);
 
-  // Problem: danach ist der Hauptknopf „Navigation starten“ für den dann aktuellen Stopp
-  await step('Problem', async () => {
-    await page.locator('#problem').click(); await page.waitForTimeout(200);
-    await page.locator('[role=dialog] button:has-text("Kein Zugang")').click(); await page.waitForTimeout(500);
+  // Inhalt eingeklappt, Zugangshilfe und Ablage statt Artikelliste; Navigationsknöpfe grün
+  await step('Stoppkarte', async () => {
+    const tg = page.locator('#contents-toggle'); await tg.waitFor({ timeout: 3000 });
+    if ((await tg.getAttribute('aria-expanded')) !== 'false') throw new Error('Inhalt nicht eingeklappt');
+    if (!/^Inhalt · \d+ Stück/.test(await tg.innerText())) throw new Error('Text ' + await tg.innerText());
+    if (await page.locator('.stopcard .items').count()) throw new Error('Artikel sichtbar');
+    await tg.click(); await page.waitForTimeout(150);
+    if ((await tg.getAttribute('aria-expanded')) !== 'true' || !(await page.locator('.stopcard .items').count())) throw new Error('Aufklappen geht nicht');
+    await tg.click(); await page.waitForTimeout(100);
+    if (await page.locator('#help-edit').count()) throw new Error('„Hilfe bearbeiten“ in der Fahrer-Ansicht');
+    const go = await page.evaluate(() => { const a = document.querySelector('#nav-now'); return a ? getComputedStyle(a).backgroundColor + '|' + getComputedStyle(document.documentElement).getPropertyValue('--go').trim() : 'kein Knopf'; });
+    const [bg, tok] = go.split('|');
+    if (!tok || bg === 'kein Knopf') throw new Error('Navigation-Knopf: ' + go);
+    if (/255, 176, 32/.test(bg)) throw new Error('Navigation ist bernstein: ' + bg);
+  });
+  // Melden: der Stopp bleibt, danach geht „Zugestellt & weiter“ wie gewohnt; die Meldung bleibt und gilt als zugestellt
+  let reportedNo = 0;
+  await step('Melden (Stopp bleibt)', async () => {
+    reportedNo = await page.evaluate(() => App.sel.currentStop(App.store.getState().tour).no);
+    await page.locator('#problem').click(); await page.waitForTimeout(250);
+    if (!(await page.locator('#report-text').count())) throw new Error('Melden-Blatt fehlt');
+    if (!(await page.locator('#report-send').isDisabled())) throw new Error('Melden ohne Angabe möglich');
+    await page.locator('[role=dialog] button:has-text("Niemand angetroffen")').click();
+    await page.fill('#report-text', 'rang zweimal, Sackerl vor die Tür gestellt');
+    await page.locator('#report-send').click(); await page.waitForTimeout(500);
     const toast = await text('.toasts');
-    if (!/Problem (gemeldet|gespeichert)/.test(toast)) throw new Error('Hinweis fehlt: ' + toast);
+    if (!/Stopp \d+: (gemeldet|gespeichert)/.test(toast)) throw new Error('Hinweis fehlt: ' + toast);
+    const r = await page.evaluate(() => { const t = App.store.getState().tour, c = App.sel.currentStop(t); return { no: c.no, status: c.status, rep: c.report && c.report.reason, delivered: c.report && c.report.delivered }; });
+    if (r.no !== reportedNo || r.status !== 'open' || r.rep !== 'Niemand angetroffen' || r.delivered !== null) throw new Error('Stand ' + JSON.stringify(r));
+    if (!/gemeldet: Niemand angetroffen/.test(await text('.stopcard'))) throw new Error('Vermerk „gemeldet“ fehlt');
+    const a = page.locator('[data-role=done]').first();
+    if (!/Zugestellt & weiter/.test(await a.innerText())) throw new Error('Hauptknopf ' + await a.innerText());
+  });
+  await sleep(1100);
+  await step('Zugestellt & weiter nach Meldung', async () => {
+    const a = page.locator('[data-role=done]').first();
+    opened.length = 0;
+    await a.click({ noWaitAfter: true }); await page.waitForTimeout(500);
+    const r = await page.evaluate(n => { const x = App.store.getState().tour.stops.find(q => q.no === n); return { st: x.status, d: x.report && x.report.delivered, reason: x.report && x.report.reason }; }, reportedNo);
+    if (r.st !== 'done' || r.d !== true || r.reason !== 'Niemand angetroffen') throw new Error('Stand ' + JSON.stringify(r));
+  });
+  for (const p of ctx.pages()) if (p !== page) await p.close().catch(() => {});
+  await sleep(1100);
+
+  // Melden · nicht zugestellt: danach ist der Hauptknopf „Navigation starten“ für den dann aktuellen Stopp
+  await step('Melden · nicht zugestellt', async () => {
+    await page.locator('#problem').click(); await page.waitForTimeout(200);
+    await page.locator('[role=dialog] button:has-text("Kein Zugang")').click();
+    await page.locator('#report-send-nd').click(); await page.waitForTimeout(500);
+    const toast = await text('.toasts');
+    if (!/Stopp \d+: (gemeldet|gespeichert)/.test(toast)) throw new Error('Hinweis fehlt: ' + toast);
+    if ((await page.evaluate(() => App.sel.progress(App.store.getState().tour).problems)) !== 1) throw new Error('nicht als nicht zugestellt gezählt');
     const nav = page.locator('[data-role=nav]'); await nav.waitFor({ timeout: 3000 });
+    if (!/\bgo\b/.test(await nav.getAttribute('class'))) throw new Error('Navigation starten ist nicht grün');
     const want = await urlOf('cur');
     opened.length = 0;
     await nav.click({ noWaitAfter: true }); await page.waitForTimeout(400);
@@ -244,9 +291,26 @@ function stepper(page, errs) {
   await expect('fertig');
   const t = await page.evaluate(() => document.getElementById('app').innerText);
   if (!/Nach Hause navigieren|Tour abschließen/.test(t)) errs.push('Fertig-Bildschirm unvollständig');
-  for (const w of ['Kilometer', 'Stück', 'Verdienst', 'Probleme', 'Dauer', 'Per WhatsApp schicken']) if (!t.includes(w)) errs.push('Fertig: „' + w + '“ fehlt');
+  for (const w of ['Kilometer', 'Stück', 'Verdienst', 'nicht zugestellt', 'Meldungen dieser Tour', 'Dauer', 'Per WhatsApp schicken']) if (!t.includes(w)) errs.push('Fertig: „' + w + '“ fehlt');
   await step('WhatsApp-Link', async () => { const h = await page.locator('a:has-text("Per WhatsApp schicken")').getAttribute('href'); if (!/^https:\/\/wa\.me\//.test(h)) throw new Error(h); });
   if (!/gemeldet|nicht gesendet/.test(t)) errs.push('Sendestatus fehlt');
+  await step('Meldungen auf Fertig', async () => {
+    const li = page.locator('#report-list li');
+    if ((await li.count()) !== 2) throw new Error('Meldungen: ' + await li.count());
+    const first = await li.nth(0).innerText(), second = await li.nth(1).innerText();
+    const all = first + '\n' + second;
+    if (!/Niemand angetroffen/.test(all) || !/Kein Zugang/.test(all)) throw new Error(all);
+    const okLi = li.filter({ hasText: 'Niemand angetroffen' }), badLi = li.filter({ hasText: 'Kein Zugang' });
+    if (/nicht zugestellt/.test(await okLi.innerText()) || !/zugestellt/.test(await okLi.innerText())) throw new Error('Stopp mit Meldung und Zustellung: ' + await okLi.innerText());
+    if (!/nicht zugestellt/.test(await badLi.innerText())) throw new Error('nicht zugestellt fehlt');
+    if (await page.locator('[aria-label*="wieder öffnen"]').count()) throw new Error('Pfeil „wieder öffnen“ noch da');
+    if (await okLi.locator('button:has-text("Doch zugestellt")').count()) throw new Error('„Doch zugestellt“ bei zugestelltem Stopp');
+    await badLi.locator('button:has-text("Doch zugestellt")').click(); await page.waitForTimeout(400);
+    const r = await page.evaluate(() => App.model && App.sel.tourReports(App.store.getState().tour).map(x => [x.status, x.report.delivered].join('/')).join(','));
+    if (r !== 'done/true,done/true') throw new Error('Stand ' + r);
+    if ((await page.evaluate(() => App.sel.progress(App.store.getState().tour).problems)) !== 0) throw new Error('weiter als nicht zugestellt gezählt');
+    if (await page.locator('#report-list button:has-text("Doch zugestellt")').count()) throw new Error('Knopf bleibt');
+  });
   // Kilometer eintragen
   await click('Kilometer-Kachel', '#km-tile');
   await step('Kilometer speichern', async () => {
@@ -337,28 +401,27 @@ function stepper(page, errs) {
 if (mock) {
   const errs = [];
   const { ctx, page } = await open(390, 844, errs, true, { level: 'view', seed: SEED });
-  const { step, click, expect } = stepper(page, errs);
+  const { step, click, expect, text } = stepper(page, errs);
   await step('kein Admin-Umschalter', async () => {
     if (await page.locator('#modebar').count()) throw new Error('Umschalter sichtbar');
     await page.locator('#menu').click(); await page.waitForTimeout(250);
     if (await page.locator('#menu-admin').count()) throw new Error('Menüpunkt Admin sichtbar');
-    if (!(await page.locator('#menu-produkte').count()) || !(await page.locator('#menu-fahrtenbuch').count())) throw new Error('Menüpunkte fehlen');
+    if (!(await page.locator('#menu-fahrtenbuch').count()) || !(await page.locator('#menu-settings').count())) throw new Error('Menüpunkte fehlen');
+    if ((await page.locator('#menu-produkte').count()) || (await page.locator('#menu-hilfen').count())) throw new Error('Menüpunkte Produkte/Kundenkartei sind noch da');
     await page.locator('[role=dialog] button[aria-label="Schließen"]').click();
     await page.evaluate(() => App.actions.go('admin')); await page.waitForTimeout(200);
   });
   await expect('start');
   await click('Beispiel laden', 'button:has-text("Beispiel-Tour laden")');
   await page.evaluate(() => { App.actions.setPhase('fahren'); App.actions.go('fahren'); }); await page.waitForTimeout(300);
-  await click('Hilfe ergänzen', '#help-edit');
-  await step('Hilfe bleibt auf dem Gerät', async () => {
-    await page.waitForSelector('#help-text', { timeout: 3000 });
-    await page.fill('#help-text', 'Hintere Tür'); await page.locator('[role=dialog] button:has-text("Speichern")').click(); await page.waitForTimeout(600);
-    await page.locator('#help-edit').click(); await page.waitForSelector('#help-text', { timeout: 3000 });
-    if (!/nur lesen/.test(await page.locator('[role=dialog]').innerText())) throw new Error('Nur-lesen-Hinweis fehlt');
-    await page.locator('[role=dialog] button:has-text("Abbrechen")').click(); await page.waitForTimeout(200);
-    const r = await page.evaluate(() => { const s = App.store.getState(); const k = App.sel.currentStop(s.tour).helpKey; return { h: s.helps[k], writes: __mockClaude.writes.length }; });
-    if (!r.h || r.h.text !== 'Hintere Tür') throw new Error('Hilfe nicht lokal gespeichert');
-    if (r.writes !== 0) throw new Error('Schreibvorgänge: ' + r.writes);
+  await step('Zugangshilfe beim Stopp, kein Bearbeiten', async () => {
+    const k = await page.evaluate(() => App.sel.currentStop(App.store.getState().tour).helpKey);
+    await page.evaluate(async k => { await App.actions.saveHelp(k, { text: 'Hintere Tür', code: '4711' }); }, k); await page.waitForTimeout(400);
+    const h = await text('.stopcard .help');
+    if (!/Hintere Tür/.test(h) || !/Code 4711/.test(h)) throw new Error('Zugangshilfe nicht sichtbar: ' + h);
+    if (await page.locator('#help-edit').count()) throw new Error('„Hilfe bearbeiten“ sichtbar');
+    const w = await page.evaluate(() => __mockClaude.writes.length);
+    if (w !== 0) throw new Error('Schreibvorgänge: ' + w);
   });
   await step('Produkte lesbar, kein Bearbeiten', async () => {
     await page.evaluate(() => App.actions.go('produkte')); await page.waitForTimeout(300);
@@ -426,11 +489,13 @@ if (mock) {
     if (!/Zentral gespeichert/.test(await text('main'))) throw new Error('Rückmeldung fehlt');
   });
   // Problem melden, im Admin-Bereich sehen, erledigen
-  await step('Problem melden', async () => {
+  await step('Melden', async () => {
     await page.evaluate(async () => { await App.actions.loadSampleTour(); App.actions.startDriving(); }); await page.waitForTimeout(400);
     await page.locator('#problem').click(); await page.waitForTimeout(200);
-    await page.locator('[role=dialog] button:has-text("Adresse nicht gefunden")').click(); await page.waitForTimeout(700);
-    if (!/Problem gemeldet/.test(await text('.toasts'))) throw new Error('Hinweis: ' + await text('.toasts'));
+    await page.locator('[role=dialog] button:has-text("Adresse nicht gefunden")').click();
+    await page.fill('#report-text', 'Hausnummer fehlt am Tor');
+    await page.locator('#report-send-nd').click(); await page.waitForTimeout(700);
+    if (!/Stopp \d+: gemeldet/.test(await text('.toasts'))) throw new Error('Hinweis: ' + await text('.toasts'));
   });
   await step('Meldung im Admin', async () => {
     await page.evaluate(() => { App.actions.go('start'); }); await page.waitForTimeout(300);
@@ -439,7 +504,13 @@ if (mock) {
     const card = page.locator('.report', { hasText: 'Adresse nicht gefunden' });
     await card.waitFor({ timeout: 4000 });
     if (!/Beispiel-Tour/.test(await card.innerText())) throw new Error('Chip Beispiel-Tour fehlt');
-    await card.locator('[data-act=toggle]').click(); await page.waitForTimeout(500);
+    const ct = await card.innerText();
+    if (!/Problem/.test(ct) || !/nicht zugestellt/.test(ct) || !/Hausnummer fehlt am Tor/.test(ct)) throw new Error('Karte: ' + ct);
+    if (await card.locator('button:has-text("Hilfe anlegen")').count()) throw new Error('alter Knopf „Hilfe anlegen“');
+    await card.locator('[data-act=adopt]').click();
+    await page.waitForSelector('#help-text', { timeout: 4000 });
+    if (!/Adresse nicht gefunden: Hausnummer fehlt am Tor/.test(await page.inputValue('#help-text'))) throw new Error('Text nicht übernommen: ' + await page.inputValue('#help-text'));
+    await page.locator('[role=dialog] button:has-text("Speichern")').click(); await page.waitForTimeout(400);
     await page.waitForFunction(() => App.store.getState().reports.some(r => r.reason === 'Adresse nicht gefunden' && r.status === 'erledigt'), null, { timeout: 4000 });
     await page.locator('#rep-filter').click(); await page.waitForTimeout(200);
     if (!/erledigt/.test(await text('main'))) throw new Error('erledigt nicht sichtbar');
