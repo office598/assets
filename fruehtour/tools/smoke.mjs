@@ -15,7 +15,7 @@ const port = Number(opt('port', 4200));
 const mock = flag('mock');
 const evalJs = opt('eval', '');
 const sizes = flag('quick') ? [[390, 844]] : [[390, 844], [360, 740], [1280, 800]];
-const SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'produkte', 'fahrtenbuch', 'admin:meldungen', 'admin:kartei', 'admin:produkte', 'admin:zentral'];
+const SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'produkte', 'fahrtenbuch', 'admin:heute', 'admin:meldungen', 'admin:kartei', 'admin:produkte', 'admin:zentral'];
 const ignore = t => /fonts\.g|fonts\.gstatic|ERR_NAME|ERR_INTERNET|ERR_CONNECTION|ERR_PROXY|ERR_TUNNEL|ERR_FAILED|Failed to load resource/.test(t);
 const NOW = Date.now();
 const SEED = {
@@ -95,6 +95,14 @@ for (const [w, h] of sizes) {
     if (m.boundary) errs.push('Fehlerkasten (.ui-error) sichtbar');
     if (m.txt.trim().length < 20) errs.push('Seite praktisch leer');
     if (s === 'admin' && (await page.evaluate(() => App.store.getState().screen)) !== 'admin') errs.push('Admin-Bildschirm nicht erreicht');
+    if (sc === 'admin:heute' && (!(await page.locator('#day-label').count()) || !/Heute, /.test(await page.locator('#day-label').innerText()))) errs.push('Heute: Datumszeile fehlt');
+    if (sc === 'admin:zentral' && !(await page.locator('#touren-form #tour-add').count())) errs.push('Zentral: Abschnitt „Touren“ fehlt');
+    if (s === 'admin') {
+      // fünf Reiter: nur die Reiterzeile scrollt, nie die Seite; keine sichtbare Leiste
+      const tabs = await page.evaluate(() => { const r = document.querySelector('.seg.tabs'); const cs = getComputedStyle(r); return r ? { n: r.children.length, sbw: r.offsetHeight - r.clientHeight - (parseFloat(cs.borderBottomWidth) || 0), ov: cs.overflowX, first: r.children[0].textContent.trim() } : null; });
+      if (!tabs || tabs.n !== 5 || tabs.first !== 'Heute') errs.push('Reiter: ' + JSON.stringify(tabs));
+      else if (tabs.sbw > 0) errs.push('Reiterzeile zeigt eine Leiste: ' + tabs.sbw);
+    }
     if (m.small.length) console.log(`   Hinweis kleine Tippflächen (${sc}): ${m.small.slice(0, 4).join('; ')}`);
     const bad = errs.slice(before);
     failures += bad.length;
@@ -520,8 +528,91 @@ if (mock) {
   await ctx.close();
 }
 
-// ---- Führung: alle 26 Schritte vor und zurück, Beenden an beliebiger Stelle, kein Schreiben, kein Claude ----
-const GUIDE_STEPS = 26;
+// ---- Stufe „owner“: Touren anlegen, Tour einlesen, Tagesübersicht ----
+if (mock) {
+  const errs = [];
+  const { ctx, page } = await open(390, 844, errs, true, { level: 'owner' });
+  const { step, click, expect, text } = stepper(page, errs);
+  const FIX = path.join(HERE, 'fixtures');
+  const board = () => text('#board');
+  const rowOf = n => page.locator('#board .trow', { hasText: n });
+  await page.evaluate(() => { App.actions.go('admin'); App.actions.setAdminTab('zentral'); }); await page.waitForTimeout(300);
+  await step('Zwei Touren anlegen', async () => {
+    await page.locator('#tour-add').click(); await page.locator('#tour-add').click(); await page.waitForTimeout(150);
+    const names = page.locator('.tedit-name');
+    if ((await names.count()) !== 2) throw new Error('Zeilen: ' + await names.count());
+    await names.nth(0).fill('3. Wallersee Nord'); await names.nth(1).fill('Tour Seeblick');
+    // Tour Seeblick fährt nur Montag bis Freitag
+    for (const d of [6, 0]) await page.locator('.tedit li').nth(1).locator('[data-day="' + d + '"]').click();
+    await page.fill('#tl-alarm', '23:59'); // spät, damit die Tour vor der Alarmzeit „fehlt“ noch nicht rot ist
+    const w0 = await page.evaluate(() => __mockClaude.writes.length);
+    await page.locator('#tl-save').click(); await page.waitForTimeout(500);
+    const r = await page.evaluate(() => ({ d: __mockClaude.db._docs.get('config/touren'), w: __mockClaude.writes.length }));
+    if (!r.d || r.d.list.length !== 2 || r.d.list[0].key !== '3wallerseenord' || r.d.alarm !== '23:59') throw new Error('config/touren: ' + JSON.stringify(r.d));
+    if (r.d.list[1].days.join() !== '1,2,3,4,5') throw new Error('Tage: ' + r.d.list[1].days);
+    if (r.w - w0 !== 1) throw new Error('Schreibvorgänge je Speichern: ' + (r.w - w0));
+    if (!/Touren zentral gespeichert/.test(await text('main'))) throw new Error('Rückmeldung fehlt');
+  });
+  await click('Tab Heute', '.seg.tabs button:has-text("Heute")');
+  await step('Board vor dem Einlesen', async () => {
+    await page.waitForSelector('#board .trow', { timeout: 3000 });
+    const b = await board();
+    if (!/3\. Wallersee Nord/.test(b) || !/Tour Seeblick/.test(b) || !/noch nicht da/.test(b)) throw new Error(b);
+    if (!/Hier erscheinen nur Touren von Fahrern/.test(await text('main'))) throw new Error('Hinweiszeile fehlt');
+  });
+  // das fiktive PDF laden: Tourname im Kopf = Name in der Liste
+  await page.evaluate(() => { App.actions.go('einlesen'); }); await page.waitForTimeout(250);
+  await page.setInputFiles('#file-any', path.join(FIX, 'beispiel-liste.pdf'));
+  await step('Seiten', async () => { await page.waitForFunction(() => App.store.getState().import.pages.length === 5, null, { timeout: 20000 }); });
+  await click('Auslesen', '#import-run');
+  await step('Tour da', async () => { await page.waitForFunction(() => App.store.getState().tour && App.store.getState().tour.title === '3. Wallersee Nord', null, { timeout: 20000 }); });
+  await step('Status da geschrieben', async () => {
+    await page.waitForFunction(() => [...__mockClaude.db._docs.keys()].some(k => /^status\//.test(k)), null, { timeout: 4000 });
+    const d = await page.evaluate(() => { const k = [...__mockClaude.db._docs.keys()].find(k => /^status\//.test(k)); return [k, __mockClaude.db._docs.get(k)]; });
+    if (d[1].phase !== 'da' || d[1].total !== 35 || d[1].tourKey !== '3wallerseenord') throw new Error(JSON.stringify(d));
+    if (/Hinterleitner|Birkenweg/.test(JSON.stringify(d[1]))) throw new Error('Kundendaten im Status');
+  });
+  await page.evaluate(() => { App.actions.go('admin'); App.actions.setAdminTab('heute'); }); await page.waitForTimeout(500);
+  await step('Board: da', async () => {
+    const r = rowOf('3. Wallersee Nord');
+    if (!/\bda\b/.test(await r.locator('.chip').last().innerText())) throw new Error('Chip: ' + await r.innerText());
+    if (!/da seit \d\d:\d\d/.test(await r.innerText())) throw new Error('Zeile: ' + await r.innerText());
+    if (!/1 von 2 Touren da/.test(await board())) throw new Error('Zähler: ' + await board());
+  });
+  // fahren und einen Stopp abhaken
+  await page.evaluate(() => { const A = App.actions; A.setPhase('packen'); A.startDriving(); }); await page.waitForTimeout(400);
+  await page.evaluate(() => { const A = App.actions; A.markDone(App.sel.currentStop(App.store.getState().tour).id); }); await page.waitForTimeout(400);
+  await page.evaluate(() => { App.actions.go('admin'); }); await page.waitForTimeout(500);
+  await step('Board: unterwegs', async () => {
+    const r = rowOf('3. Wallersee Nord');
+    const t = await r.innerText();
+    if (!/unterwegs · Stopp 2 von 35/.test(t)) throw new Error('Zeile: ' + t);
+    const pb = await r.locator('.progress').getAttribute('aria-valuenow');
+    if (+pb !== 3) throw new Error('Balken ' + pb);
+  });
+  await step('Tag wechseln', async () => {
+    await page.locator('#day-prev').click(); await page.waitForTimeout(400);
+    if (!/Gestern, /.test(await text('#day-label'))) throw new Error(await text('#day-label'));
+    if (/unterwegs/.test(await board())) throw new Error('Stand von heute am Vortag sichtbar');
+    await page.locator('#day-today').click(); await page.waitForTimeout(400);
+    if (!/unterwegs · Stopp 2 von 35/.test(await board())) throw new Error('Heute: ' + await board());
+  });
+  await step('Unbekannte Tour aufnehmen', async () => {
+    await page.evaluate(() => { App.actions.saveTourList({ list: [{ name: 'Tour Seeblick' }] }); }); await page.waitForTimeout(500);
+    const r = rowOf('3. Wallersee Nord');
+    if (!/nicht in der Liste/.test(await r.innerText())) throw new Error(await r.innerText());
+    await r.locator('[data-act=add-tour]').click(); await page.waitForTimeout(500);
+    if (/nicht in der Liste/.test(await board())) throw new Error('bleibt unbekannt');
+  });
+  const m = await metrics(page);
+  if (m.sw > m.cw + 1) errs.push('horizontales Scrollen');
+  failures += errs.length;
+  console.log(`${errs.length ? 'FEHLER' : 'ok    '} Stufe owner: Touren, Einlesen, Tagesübersicht (da, unterwegs, Tagwechsel)` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+  await ctx.close();
+}
+
+// ---- Führung: alle 27 Schritte vor und zurück, Beenden an beliebiger Stelle, kein Schreiben, kein Claude ----
+const GUIDE_STEPS = 27;
 async function guideCheck(page, i) {
   return page.evaluate(i => {
     const bad = [];

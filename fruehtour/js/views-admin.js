@@ -1,8 +1,8 @@
 (function (root) {
   const App = root.App = root.App || {};
-  const { html, useState, useEffect } = App.lib;
+  const { html, useState, useEffect, useRef } = App.lib;
   const U = App.ui;
-  const { Icon, Chip, Note, Field, Seg, Sheet } = U;
+  const { Icon, Chip, Note, Field, Seg, Sheet, Progress } = U;
   const V = App.views = App.views || {};
   const A = new Proxy({}, { get: (_, k) => (...a) => App.actions[k](...a) });
   const SEL = new Proxy({}, { get: (_, k) => (...a) => App.sel[k](...a) });
@@ -107,6 +107,136 @@
       ${body}</div>`;
   }
 
+  // ---------- Heute: Tagesübersicht der Touren (PLAN 10.6) ----------
+  const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Mo bis So
+  function shiftDay(iso, n) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    const d = m ? new Date(+m[1], +m[2] - 1, +m[3] + n) : new Date();
+    return M().todayISO(d);
+  }
+  function dayLabel(iso, now) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!m) return iso || '';
+    const today = M().todayISO(new Date(now));
+    const base = WD[new Date(+m[1], +m[2] - 1, +m[3]).getDay()] + ' ' + m[3] + '.' + m[2] + '.';
+    if (iso === today) return 'Heute, ' + base;
+    if (iso === shiftDay(today, -1)) return 'Gestern, ' + base;
+    if (iso === shiftDay(today, 1)) return 'Morgen, ' + base;
+    return base;
+  }
+  function hm(ts) { return ts ? U.fmtTime(ts) : ''; }
+  // Chip, Detailzeile und Fortschritt einer Zeile
+  function rowInfo(r, board) {
+    const st = r.status;
+    if (r.phase === 'fehlt') {
+      if (r.late) return { tone: 'bad', icon: 'alert', chip: 'fehlt', detail: 'noch nicht da · fällig seit ' + board.alarm };
+      if (!board.isToday && board.date < M().todayISO()) return { tone: 'warn', chip: 'fehlt', detail: 'an diesem Tag nicht gemeldet' };
+      return { tone: '', chip: 'offen', detail: 'noch nicht da' };
+    }
+    const handled = st.done + st.notDelivered;
+    if (r.phase === 'da') return { tone: 'info', chip: 'da', detail: 'da seit ' + (hm(st.arrivedAt) || '–') };
+    if (r.phase === 'packt') return { tone: 'info', chip: 'packt', detail: 'packt seit ' + (hm(st.packAt) || '–') };
+    if (r.phase === 'unterwegs') {
+      return { tone: 'acc', chip: 'unterwegs', pct: st.total ? handled / st.total * 100 : 0,
+        detail: st.curNo > 0 ? 'unterwegs · Stopp ' + st.curNo + ' von ' + st.total : 'unterwegs · alle ' + st.total + ' Stopps erledigt' };
+    }
+    return { tone: 'ok', icon: 'check', chip: 'fertig', pct: 100, ok: true,
+      detail: 'fertig ' + (hm(st.finishedAt) || '–') + ' · ' + st.done + ' von ' + st.total + ' zugestellt' };
+  }
+  function TourRow({ r, board }) {
+    const info = rowInfo(r, board);
+    const st = r.status;
+    const add = async () => {
+      const ok = await A.addTourToList(r.name);
+      U.toast(ok ? 'In die Liste aufgenommen' : 'Nur auf diesem Gerät gespeichert', ok ? {} : { bad: true });
+    };
+    return html`<section class=${'trow panel' + (r.late ? ' late' : '') + (r.expected || r.listed ? '' : ' unlisted')} data-phase=${r.phase} data-key=${r.key} aria-label=${'Tour ' + r.name}>
+      <div class="trow-head"><h3 class="tname">${r.name}</h3>
+        <span class="trow-chips">${!r.listed ? html`<${Chip} tone="warn">nicht in der Liste</${Chip}>` : null}<span class=${'chip ' + info.tone}>${info.icon ? html`<${U.Icon} n=${info.icon} size=${16} />` : null}${info.chip}</span></span></div>
+      ${st ? html`<div class="tdrv"><span class=${'tdn' + (st.by ? '' : ' muted')}>${st.by || 'ohne Namen'}</span><span class="muted">Stand ${hm(st.updatedAt) || '–'}</span></div>` : null}
+      <div class="tdet">${info.detail}</div>
+      ${info.pct != null ? html`<${Progress} value=${info.pct} tone=${info.ok ? 'ok' : ''} label=${'Fortschritt ' + r.name} />` : null}
+      ${!r.listed ? html`<button type="button" class="btn small block" data-act="add-tour" onClick=${add}><${Icon} n="plus" size=${22} />In die Liste aufnehmen</button>` : null}
+    </section>`;
+  }
+  function Heute({ s }) {
+    const [now, setNow] = useState(() => Date.now());
+    // einmal pro Minute neu zeichnen, solange der Reiter sichtbar ist (nur Anzeige, kein Schreiben)
+    useEffect(() => {
+      const tick = () => { if (typeof document === 'undefined' || !document.hidden) setNow(Date.now()); };
+      const id = setInterval(tick, 60000);
+      document.addEventListener('visibilitychange', tick);
+      return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
+    }, []);
+    const board = SEL.dayBoard(s, now);
+    const st = s.dayStatusState || 'aus';
+    const noList = !board.hasList;
+    let top = null;
+    if (st === 'bereit' && board.expected > 0) {
+      top = board.afterAlarm && board.missing > 0
+        ? html`<${Note} tone="bad" icon="alert">${board.missing === 1 ? '1 Tour fehlt noch' : board.missing + ' Touren fehlen noch'}</${Note}>`
+        : html`<p class="tsum" role="status">${board.missing === 0 && board.expected > 1 ? 'Alle ' + board.expected + ' Touren da' : board.present + ' von ' + board.expected + (board.expected === 1 ? ' Tour da' : ' Touren da')}</p>`;
+    } else if (st === 'bereit' && !noList) top = html`<p class="tsum muted">An diesem Tag fährt keine Tour der Liste.</p>`;
+    let body = null;
+    if (st === 'aus') body = html`<${Note} icon="info">Der Tagesstand wird nur geladen, wenn die zentrale Datenbank erreichbar ist.</${Note}>`;
+    else if (st === 'laedt') body = html`<p class="muted" role="status">Der Tagesstand wird geladen …</p>`;
+    else if (st === 'fehler') body = html`<${Note} tone="bad" icon="alert">Der Tagesstand konnte nicht geladen werden. Versuch es später nochmal.</${Note}>`;
+    return html`<div class="stack">
+      <div class="daynav" data-guide="heute-day">
+        <button type="button" class="ib boxed" id="day-prev" aria-label="Vorheriger Tag" onClick=${() => A.setDay(shiftDay(board.date, -1))}><${Icon} n="chevL" /></button>
+        <div class="daylabel" id="day-label" role="status" aria-live="polite">${dayLabel(board.date, now)}</div>
+        <button type="button" class="ib boxed" id="day-next" aria-label="Nächster Tag" onClick=${() => A.setDay(shiftDay(board.date, 1))}><${Icon} n="chevR" /></button>
+      </div>
+      ${!board.isToday ? html`<button type="button" class="btn small quiet block" id="day-today" onClick=${() => A.setDay(M().todayISO(new Date(now)))}>Zu heute</button>` : null}
+      ${noList ? html`<${Note} icon="info">Du hast noch keine Touren angelegt. Lege sie unter „Zentral“ an, dann siehst du hier, welche Tour da ist und welche fehlt.
+        <div style="margin-top:10px"><button type="button" class="btn small" id="heute-to-zentral" onClick=${() => A.setAdminTab('zentral')}>Zu „Zentral“</button></div></${Note}>` : null}
+      ${body}
+      ${st === 'bereit' ? html`<div class="stack-s" id="board" data-guide="heute-board">${top}${board.rows.map(r => html`<${TourRow} key=${r.key} r=${r} board=${board} />`)}</div>` : null}
+      ${st === 'bereit' && !board.rows.length && noList ? html`<p class="muted">Noch hat sich keine Tour gemeldet.</p>` : null}
+      <p class="hint">Hier erscheinen nur Touren von Fahrern, die zentral speichern dürfen.</p>
+    </div>`;
+  }
+
+  // ---------- Zentral: Touren und Alarmzeit ----------
+  let rowSeq = 0;
+  const toRows = tl => ((tl && tl.list) || []).map(t => ({ id: 'r' + (++rowSeq), name: t.name, days: t.days.slice() }));
+  function TourenForm({ s }) {
+    const tl = s.tourList;
+    const [rows, setRows] = useState(() => toRows(tl));
+    const [alarm, setAlarm] = useState((tl && tl.alarm) || M().DEFAULT_ALARM);
+    const [busy, setBusy] = useState(false);
+    const [saved, setSaved] = useState(null);
+    const stamp = tl ? tl.updatedAt : 0;
+    useEffect(() => { setRows(toRows(tl)); setAlarm((tl && tl.alarm) || M().DEFAULT_ALARM); }, [stamp]);
+    const touch = fn => { setRows(fn); setSaved(null); };
+    const setName = (id, v) => touch(rs => rs.map(r => r.id === id ? Object.assign({}, r, { name: v }) : r));
+    const toggle = (id, d) => touch(rs => rs.map(r => r.id !== id ? r : Object.assign({}, r, { days: r.days.indexOf(d) >= 0 ? r.days.filter(x => x !== d) : r.days.concat([d]) })));
+    const remove = id => touch(rs => rs.filter(r => r.id !== id));
+    const add = () => { touch(rs => rs.concat([{ id: 'r' + (++rowSeq), name: '', days: [0, 1, 2, 3, 4, 5, 6] }])); setTimeout(() => { const els = document.querySelectorAll('.tedit-name'); const l = els[els.length - 1]; if (l) l.focus(); }, 30); };
+    const save = async () => {
+      setBusy(true);
+      try {
+        const ok = await A.saveTourList({ list: rows.map(r => ({ name: r.name, days: r.days })), alarm });
+        setSaved(ok ? 'zentral' : 'lokal');
+        U.toast(ok ? 'Touren zentral gespeichert' : 'Nur auf diesem Gerät gespeichert', ok ? {} : { bad: true });
+      } finally { setBusy(false); }
+    };
+    return html`<section class="stack-s" id="touren-form"><h3 class="h3">Touren</h3>
+      <p class="hint" style="margin-top:0">Der Name muss so heißen wie die Tour im Kopf der Ausfahrliste. Dann erkennt die Übersicht „Heute“ die Tour.</p>
+      ${rows.length ? html`<ul class="tedit">${rows.map(r => html`<li key=${r.id}>
+        <div class="row"><input class="input grow tedit-name" aria-label="Name der Tour" placeholder="z. B. Tour Nord" autocomplete="off" value=${r.name} onInput=${e => setName(r.id, e.target.value)} />
+          <button type="button" class="ib" aria-label=${'Tour ' + (r.name || 'ohne Namen') + ' entfernen'} data-act="remove-tour" onClick=${() => remove(r.id)}><${Icon} n="trash" /></button></div>
+        <div class="days" role="group" aria-label=${'Fahrtage von ' + (r.name || 'der Tour')}>${DAY_ORDER.map(d => html`<button type="button" key=${d} aria-pressed=${r.days.indexOf(d) >= 0 ? 'true' : 'false'} data-day=${d} onClick=${() => toggle(r.id, d)}>${WD[d]}</button>`)}</div></li>`)}</ul>`
+        : html`<p class="muted">Noch keine Tour in der Liste.</p>`}
+      <button type="button" class="btn block" id="tour-add" onClick=${add}><${Icon} n="plus" />Tour hinzufügen</button>
+      <${Field} id="tl-alarm" label="Alarmzeit" hint="Ab dieser Uhrzeit gelten fehlende Touren als überfällig."><input class="input" id="tl-alarm" type="time" value=${alarm} onInput=${e => { setAlarm(e.target.value); setSaved(null); }} /></${Field}>
+      <button type="button" class="btn block" id="tl-save" disabled=${busy} onClick=${save}>Touren speichern</button>
+      ${saved === 'zentral' ? html`<${Note} tone="ok" icon="check">Touren zentral gespeichert.</${Note}>` : null}
+      ${saved === 'lokal' ? html`<${Note} tone="warn" icon="alert">Nur auf diesem Gerät gespeichert. Die Übersicht der anderen Admins zeigt es noch nicht.</${Note}>` : null}
+    </section>`;
+  }
+
   // ---------- Zentral ----------
   function Zentral({ s }) {
     const c = s.central;
@@ -144,20 +274,31 @@
       ${saved === 'zentral' ? html`<${Note} tone="ok" icon="check">Zentral gespeichert.</${Note}>` : null}
       ${saved === 'lokal' ? html`<${Note} tone="warn" icon="alert">Nur auf diesem Gerät gespeichert. Die anderen Fahrer sehen es noch nicht.</${Note}>` : null}
       <p class="hint">Diese Vorgaben gelten für alle, die in den Einstellungen nichts Eigenes eingetragen haben.</p>
+      <hr class="rule" />
+      <${TourenForm} s=${s} />
     </div>`;
   }
 
   // ---------- Admin-Bereich ----------
   function Admin({ s }) {
     const open = SEL.openReports(s);
-    const tab = s.adminTab || 'meldungen';
+    const tab = s.adminTab || 'heute';
+    const tabsRef = useRef(null);
+    // den gewählten Reiter in die Mitte der Reiterzeile rücken (die Zeile scrollt seitlich, ohne Leiste)
+    useEffect(() => {
+      const row = tabsRef.current && tabsRef.current.querySelector('.seg.tabs');
+      const b = row && row.querySelector('[aria-pressed="true"]');
+      if (!row || !b || row.scrollWidth <= row.clientWidth) return;
+      row.scrollLeft = Math.max(0, b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2);
+    }, [tab]);
     const opts = [
+      { value: 'heute', label: 'Heute' },
       { value: 'meldungen', label: html`Meldungen${open > 0 ? html`<span class="badge">${open}</span>` : null}` },
       { value: 'kartei', label: 'Kartei' }, { value: 'produkte', label: 'Produkte' }, { value: 'zentral', label: 'Zentral' }
     ];
     return html`<div class="wrap page stack">
-      <${Seg} cls="tabs" label="Admin-Bereich" value=${tab} options=${opts} onChange=${v => A.setAdminTab(v)} />
-      ${tab === 'meldungen' ? html`<${Meldungen} s=${s} />` : tab === 'kartei' ? html`<${Kartei} s=${s} admin=${true} />` : tab === 'produkte' ? html`<${V.ProductGrid} s=${s} admin=${true} />` : html`<${Zentral} s=${s} />`}
+      <div ref=${tabsRef}><${Seg} cls="tabs" label="Admin-Bereich" value=${tab} options=${opts} onChange=${v => A.setAdminTab(v)} /></div>
+      ${tab === 'heute' ? html`<${Heute} s=${s} />` : tab === 'meldungen' ? html`<${Meldungen} s=${s} />` : tab === 'kartei' ? html`<${Kartei} s=${s} admin=${true} />` : tab === 'produkte' ? html`<${V.ProductGrid} s=${s} admin=${true} />` : html`<${Zentral} s=${s} />`}
     </div>`;
   }
 

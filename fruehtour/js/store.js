@@ -7,7 +7,7 @@
 
   var LS_KEY = 'fruehtour-v1';
   var SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'admin', 'produkte', 'fahrtenbuch'];
-  var ADMIN_TABS = ['meldungen', 'kartei', 'produkte', 'zentral'];
+  var ADMIN_TABS = ['heute', 'meldungen', 'kartei', 'produkte', 'zentral'];
   var TOUR_SCREENS = ['pruefen', 'packen', 'fahren', 'fertig'];
   var PHASES = ['pruefen', 'packen', 'fahren', 'fertig'];
   var HISTORY_MAX = 20;
@@ -312,6 +312,43 @@
     return { text: text, url: 'https://wa.me/' + digits + '?text=' + encodeURIComponent(text) };
   }
 
+  // ---------- Tagesübersicht (PLAN 10.6) ----------
+  function isoParts(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    return m ? { y: +m[1], m: +m[2], d: +m[3] } : null;
+  }
+  function weekdayOf(iso) { var p = isoParts(iso); return p ? new Date(p.y, p.m - 1, p.d).getDay() : 0; }
+  function alarmMinutes(alarm) { var m = /^(\d{1,2}):(\d{2})$/.exec(alarm || ''); return m ? +m[1] * 60 + +m[2] : null; }
+  // Eine Zeile je Tour des gewählten Tages: erwartete Touren der Liste zuerst (in Listenreihenfolge), dann Touren der Liste,
+  // die an diesem Wochentag nicht fahren, aber gemeldet sind, dann gemeldete Touren, die nicht in der Liste stehen.
+  function dayBoard(state, now) {
+    now = now == null ? Date.now() : now;
+    var nowD = new Date(now), today = M.todayISO(nowD);
+    var date = isoParts(state && state.dayDate) ? state.dayDate : today;
+    var tl = (state && state.tourList) || null;
+    var list = (tl && tl.list) || [];
+    var alarm = (tl && tl.alarm) || M.DEFAULT_ALARM;
+    var wd = weekdayOf(date);
+    var am = alarmMinutes(alarm);
+    var afterAlarm = date === today && am != null && nowD.getHours() * 60 + nowD.getMinutes() >= am;
+    var byKey = {};
+    ((state && state.dayStatus) || []).forEach(function (st) { if (st && st.tourKey && (!st.date || st.date === date)) byKey[st.tourKey] = st; });
+    var rows = [], used = {};
+    function row(key, name, listed, expected, st) {
+      used[key] = true;
+      var phase = st ? (st.phase === 'packt' || st.phase === 'unterwegs' || st.phase === 'fertig' ? st.phase : 'da') : 'fehlt';
+      return { key: key, name: name, listed: listed, expected: expected, status: st || null, phase: phase, late: expected && !st && afterAlarm };
+    }
+    list.forEach(function (t) { if (t.days.indexOf(wd) >= 0) rows.push(row(t.key, t.name, true, true, byKey[t.key])); });
+    list.forEach(function (t) { if (t.days.indexOf(wd) < 0 && byKey[t.key]) rows.push(row(t.key, t.name, true, false, byKey[t.key])); });
+    Object.keys(byKey).filter(function (k) { return !used[k]; })
+      .sort(function (a, b) { return String(byKey[a].title).localeCompare(String(byKey[b].title), 'de'); })
+      .forEach(function (k) { rows.push(row(k, byKey[k].title || k, false, false, byKey[k])); });
+    var expected = rows.filter(function (r) { return r.expected; });
+    var missing = expected.filter(function (r) { return !r.status; }).length;
+    return { date: date, alarm: alarm, afterAlarm: afterAlarm, isToday: date === today, hasList: list.length > 0, rows: rows, missing: missing, expected: expected.length, present: expected.length - missing, weekday: wd };
+  }
+
   App.sel = {
     currentStop: currentStop, nextStop: nextStop, progress: progress,
     pieces: M.pieces, tourPieces: M.tourPieces, totalsCheck: M.totalsCheck, gaps: M.gaps,
@@ -319,7 +356,7 @@
     helpFor: helpFor, speakText: speakText, packProgress: packProgress, loadList: loadList, itemsText: M.itemsText,
     eff: eff, mayWrite: mayWrite, startUrl: startUrl, productInfo: productInfo, productList: productList,
     kartei: kartei, tourAddresses: tourAddresses, earnings: earnings, distance: distance, duration: duration,
-    months: months, monthStats: monthStats, openReports: openReports, tourReports: tourReports, unsentReports: unsentReports, problemShare: problemShare
+    months: months, monthStats: monthStats, dayBoard: dayBoard, openReports: openReports, tourReports: tourReports, unsentReports: unsentReports, problemShare: problemShare
   };
 
   // =====================================================================
@@ -330,7 +367,7 @@
     var storage = opts.storage || P.ls;
     var listeners = [];
     var persistTimer = null;
-    var mem = { blobs: {}, results: {}, pdfFiles: [], pdfDirty: false, ctl: null, token: 0, wantAdmin: false, retriedOnReady: false, inflight: {}, retrying: false, demo: false, saved: null };
+    var mem = { blobs: {}, results: {}, pdfFiles: [], pdfDirty: false, ctl: null, token: 0, wantAdmin: false, retriedOnReady: false, inflight: {}, retrying: false, demo: false, saved: null, statusSig: {}, dayWatch: { date: null, unsub: null }, dayOpened: false, cleanAt: 0 };
 
     // ---------- Wiederherstellen ----------
     function restore() {
@@ -358,6 +395,10 @@
         if (PHASES.indexOf(t.phase) < 0) t.phase = 'pruefen';
         t.kmDriven = typeof t.kmDriven === 'number' && isFinite(t.kmDriven) ? t.kmDriven : null;
         t.etappeNav = t.etappeNav || null;
+        // Tagesübersicht: alte Touren ohne die Felder bekommen das heutige Datum und die Ladezeit
+        t.statusDate = /^\d{4}-\d{2}-\d{2}$/.test(t.statusDate || '') ? t.statusDate : M.todayISO();
+        t.arrivedAt = typeof t.arrivedAt === 'number' ? t.arrivedAt : Date.now();
+        t.packAt = typeof t.packAt === 'number' ? t.packAt : null;
         t.stops.forEach(function (x) {
           x.navAt = typeof x.navAt === 'number' ? x.navAt : null;
           x.marks = M.normMarks(x.marks, x.isNew);
@@ -396,6 +437,8 @@
     }
     state.products = P.products.get();
     state.central = P.central.get();
+    if (opts.platform !== false) { try { P.touren.init(); } catch (e) { /* egal */ } }
+    state.tourList = P.touren.get();
     state.caps = Object.assign(M.defaultCaps(), P.caps());
 
     // ---------- Grundfunktionen ----------
@@ -405,6 +448,7 @@
       else if (mem.wantAdmin && state.caps.isAdmin) { mem.wantAdmin = false; if (state.screen === 'start') go('admin'); }
       else if (mem.wantAdmin && c.ready) mem.wantAdmin = false;
       if (c.ready && !mem.retriedOnReady) { mem.retriedOnReady = true; retryReports(); }
+      statusCheck(); syncDayWatch();
     }
     function getState() { return state; }
     function notify() { listeners.slice().forEach(function (fn) { try { fn(state); } catch (e) { /* egal */ } }); }
@@ -439,6 +483,7 @@
       state = s;
       notify();
       if (!noPersist) schedulePersist();
+      if (state.tour) statusCheck();
     }
     function setState(patch) {
       commit([], function (s) { Object.assign(s, typeof patch === 'function' ? patch(s) : patch); });
@@ -483,10 +528,12 @@
       if (TOUR_SCREENS.indexOf(screen) >= 0 && !state.tour) screen = 'start';
       if (screen === 'admin' && !state.caps.isAdmin) screen = 'start';
       commit([], function (s) { s.screen = screen; });
+      if (screen === 'admin') dayEntered();
     }
     function setAdminTab(tab) {
       if (ADMIN_TABS.indexOf(tab) < 0) return;
       commit([], function (s) { s.adminTab = tab; });
+      if (state.screen === 'admin' && tab === 'heute') dayEntered();
     }
 
     // ---------- Einlesen ----------
@@ -796,17 +843,17 @@
     function togglePacked(stopId, index) {
       tourCommit(function (t) {
         var s = findStop(t, stopId), it = s && s.items[index];
-        if (it) it.packed = !it.packed;
+        if (it) { it.packed = !it.packed; if (it.packed && !t.packAt) t.packAt = Date.now(); }
       });
     }
     function packAll(stopId, value) {
       tourCommit(function (t) {
         var s = findStop(t, stopId);
-        if (s) s.items.forEach(function (it) { it.packed = value !== false; });
+        if (s) { s.items.forEach(function (it) { it.packed = value !== false; }); if (value !== false && !t.packAt) t.packAt = Date.now(); }
       });
     }
     function toggleLoad(key) {
-      tourCommit(function (t) { if (t.load[key]) delete t.load[key]; else t.load[key] = true; });
+      tourCommit(function (t) { if (t.load[key]) delete t.load[key]; else { t.load[key] = true; if (!t.packAt) t.packAt = Date.now(); } });
     }
 
     // ---------- Fahren ----------
@@ -1274,7 +1321,7 @@
       mem.token += 1;
       commit(['import'], function (s) { resetImport(s); });
       try { storage.del && storage.del(LS_KEY); } catch (e) { /* egal */ }
-      P.helps.clearLocal(); P.products.clearLocal(); P.central.clearLocal();
+      P.helps.clearLocal(); P.products.clearLocal(); P.central.clearLocal(); P.touren.clearLocal(); mem.statusSig = {};
       try { if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase('fruehtour'); } catch (e) { /* egal */ }
       if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
       var fresh = M.defaultState();
@@ -1284,10 +1331,115 @@
     }
 
 
+    // ---------- Tagesstand der eigenen Tour (status/<Datum>_<tourKey>) ----------
+    // Jede Änderung des Stands (Tour angelegt, erstes Abhaken, Tour starten, Stopp erledigt/nicht zugestellt/rückgängig, Ende)
+    // läuft über commit() und führt zu höchstens einem Schreibvorgang; unveränderte Stände werden nie nochmal geschrieben.
+    function statusPhase(t) {
+      if (t.phase === 'fertig' || t.finishedAt) return 'fertig';
+      if (t.phase === 'fahren') return 'unterwegs';
+      return t.packAt ? 'packt' : 'da';
+    }
+    function statusId(t) {
+      var key = M.normKey(t && t.title).slice(0, 80);
+      return t && key && /^\d{4}-\d{2}-\d{2}$/.test(t.statusDate || '') ? { key: key, id: t.statusDate + '_' + key } : null;
+    }
+    function buildStatus(t, key) {
+      var p = progress(t), cur = currentStop(t);
+      return {
+        date: t.statusDate, tourKey: key, title: M.str(t.title).slice(0, 120), by: M.str(state.settings.name).slice(0, 80), phase: statusPhase(t),
+        total: p.total, done: p.done, notDelivered: p.problems, curNo: cur ? M.toInt(cur.no, 0) : 0,
+        arrivedAt: t.arrivedAt || null, packAt: t.packAt || null, startedAt: t.startedAt || null, finishedAt: t.finishedAt || null, updatedAt: Date.now()
+      };
+    }
+    function statusSig(d) { return JSON.stringify([d.date, d.tourKey, d.title, d.by, d.phase, d.total, d.done, d.notDelivered, d.curNo]); }
+    function statusCheck() {
+      var t = state.tour;
+      if (mem.demo || !t || t.sample || !mayWrite(state)) return;
+      var ids = statusId(t);
+      if (!ids) return;
+      var doc = buildStatus(t, ids.key), sig = statusSig(doc);
+      if (mem.statusSig[ids.id] === sig) return;
+      mem.statusSig[ids.id] = sig;
+      var res;
+      try { res = P.status.write(ids.id, doc); } catch (e) { res = Promise.resolve({ ok: false }); }
+      // Fehlschlag: beim nächsten echten Zustandswechsel wird es nochmal versucht, nie in einer Schleife
+      Promise.resolve(res).then(function (r) { if (!r || !r.ok) { if (mem.statusSig[ids.id] === sig) delete mem.statusSig[ids.id]; } }, function () { if (mem.statusSig[ids.id] === sig) delete mem.statusSig[ids.id]; });
+    }
+    // der gespeicherte Stand gilt als schon gemeldet (nach dem Neuladen wird nichts unverändert nochmal geschrieben)
+    function seedStatusSig() {
+      var t = state.tour, ids = t && !t.sample ? statusId(t) : null;
+      if (ids) mem.statusSig[ids.id] = statusSig(buildStatus(t, ids.key));
+    }
+    seedStatusSig();
+
+    // ---------- Tagesübersicht für Admins ----------
+    // Genau ein Listener auf den gewählten Tag; neu abonniert wird nur, wenn sich der Tag ändert. Nur für Admins, solange der
+    // Reiter „Heute“ offen ist oder einmal geöffnet war. Nie aus dem Rendern.
+    function wantDayWatch() {
+      if (mem.demo || opts.platform === false || !state.caps.isAdmin || !state.caps.db) return false;
+      return mem.dayOpened || (state.screen === 'admin' && state.adminTab === 'heute');
+    }
+    function syncDayWatch() {
+      if (mem.demo || opts.platform === false) return;
+      var want = wantDayWatch() ? state.dayDate : null;
+      if (want === mem.dayWatch.date) return;
+      if (mem.dayWatch.unsub) { try { mem.dayWatch.unsub(); } catch (e) { /* egal */ } mem.dayWatch.unsub = null; }
+      mem.dayWatch.date = want;
+      if (!want) { commit([], function (s) { s.dayStatus = []; s.dayStatusState = 'aus'; }, true); return; }
+      mem.dayOpened = true;
+      commit([], function (s) { s.dayStatus = []; s.dayStatusState = 'laedt'; }, true);
+      mem.dayWatch.unsub = P.status.watchDay(want, function (r) {
+        if (mem.demo || mem.dayWatch.date !== want) return;
+        commit([], function (s) { s.dayStatus = r.list; s.dayStatusState = r.state; }, true);
+      });
+    }
+    // Admin öffnet „Heute“: alte Stände wegräumen, höchstens einmal pro Stunde und Besuch
+    function maybeCleanup() {
+      if (mem.demo || !state.caps.isAdmin || !mayWrite(state) || state.screen !== 'admin' || state.adminTab !== 'heute') return;
+      if (Date.now() - mem.cleanAt < 3600000) return;
+      mem.cleanAt = Date.now();
+      P.status.cleanup().catch(function () { /* egal */ });
+    }
+    function dayEntered() { syncDayWatch(); maybeCleanup(); }
+    function setDay(dateISO) {
+      if (mem.demo || !/^\d{4}-\d{2}-\d{2}$/.test(dateISO || '') || dateISO === state.dayDate) return;
+      commit([], function (s) { s.dayDate = dateISO; }, true);
+      syncDayWatch();
+    }
+    function cleanupStatus() {
+      if (mem.demo || !state.caps.isAdmin || !mayWrite(state)) return Promise.resolve(0);
+      mem.cleanAt = Date.now();
+      return P.status.cleanup();
+    }
+
+    // ---------- Tourenliste (nur Admin) ----------
+    // patch: { list:[{ name, days }], alarm:'HH:MM' } -> Promise<boolean> (true = in der Datenbank). Ein Schreibvorgang je Aufruf.
+    async function saveTourList(patch) {
+      if (mem.demo || !state.caps.isAdmin) return false;
+      patch = patch || {};
+      var cur = state.tourList || { list: [], alarm: M.DEFAULT_ALARM };
+      var next = M.normTourList({
+        list: Array.isArray(patch.list) ? patch.list : cur.list,
+        alarm: 'alarm' in patch ? patch.alarm : cur.alarm
+      });
+      next.updatedAt = Date.now(); next.by = state.settings.name || '';
+      return P.touren.save(next);
+    }
+    // Tour mit diesem Namen an die Liste hängen (fährt an allen Tagen); gibt es sie schon, bleibt alles
+    async function addTourToList(name) {
+      if (mem.demo || !state.caps.isAdmin) return false;
+      var nm = M.str(name), key = M.normKey(nm);
+      if (!nm || !key) return false;
+      var list = ((state.tourList && state.tourList.list) || []).slice();
+      if (list.some(function (t) { return t.key === key; })) return true;
+      list.push({ key: key, name: nm, days: [0, 1, 2, 3, 4, 5, 6] });
+      return saveTourList({ list: list });
+    }
+
     // ---------- Führung (Vorführmodus) ----------
     // Während der Führung ändert sich nur der Arbeitsspeicher. Der echte Zustand wird gemerkt und beim Beenden
     // unverändert zurückgegeben; nur was von der Plattform kommt, wird frisch gelesen.
-    var GUIDE_KEYS = ['screen', 'tour', 'adminTab', 'helps', 'products', 'central', 'reports', 'reportsState', 'history', 'guideView', 'lastTour', 'import', 'settings', 'caps'];
+    var GUIDE_KEYS = ['screen', 'tour', 'adminTab', 'helps', 'products', 'central', 'reports', 'reportsState', 'history', 'guideView', 'lastTour', 'import', 'settings', 'caps', 'tourList', 'dayDate', 'dayStatus', 'dayStatusState'];
     var GUIDE_CAPS = ['sample', 'images', 'maxImages', 'db', 'canWrite', 'writeRefused', 'isAdmin', 'isOwner', 'tts'];
     function guideStart() {
       if (mem.demo || state.import.running) return false;
@@ -1311,6 +1463,7 @@
             Object.keys(v || {}).forEach(function (ck) { if (GUIDE_CAPS.indexOf(ck) >= 0) c[ck] = v[ck]; });
             s.caps = c;
           } else if (k === 'settings') s.settings = Object.assign({}, s.settings, M.clone(v));
+          else if (k === 'dayDate') { if (/^\d{4}-\d{2}-\d{2}$/.test(v || '')) s.dayDate = v; }
           else if (k === 'guideView') s.guideView = v ? { packTab: v.packTab === 'sack' ? 'sack' : 'lade' } : null;
           else s[k] = v == null ? v : M.clone(v);
         });
@@ -1338,12 +1491,17 @@
         next.helps = P.helps.get(); next.products = P.products.get(); next.central = P.central.get();
         next.caps = Object.assign(M.defaultCaps(), P.caps());
         next.reports = P.reports.list(); next.reportsState = P.reports.state();
+        next.tourList = P.touren.get();
+        var dw = P.status.day();
+        next.dayStatus = mem.dayWatch.date && dw.date === mem.dayWatch.date ? dw.list : []; next.dayStatusState = mem.dayWatch.date ? dw.state : 'aus';
       }
+      next.dayDate = saved.dayDate;
       next.demo = false; next.guide = null; next.guideView = null;
       state = next;
       applyCaps(state.caps);
       flush();
       notify();
+      if (state.screen === 'admin') dayEntered();
       return true;
     }
 
@@ -1363,7 +1521,7 @@
       setKm: setKm, removeHistory: removeHistory, setAdminTab: setAdminTab,
       saveHelp: saveHelp, createHelp: createHelp, addHelpPhoto: addHelpPhoto, removeHelpPhoto: removeHelpPhoto, removeHelp: removeHelp,
       saveProduct: saveProduct, addProductPhoto: addProductPhoto, removeProductPhoto: removeProductPhoto, removeProduct: removeProduct,
-      saveCentral: saveCentral,
+      saveCentral: saveCentral, saveTourList: saveTourList, addTourToList: addTourToList, setDay: setDay, cleanupStatus: cleanupStatus,
       speak: speak, stopSpeaking: stopSpeaking, resetAll: resetAll
     };
 
@@ -1378,6 +1536,7 @@
       P.helps.onChange(function (map) { if (!mem.demo) commit([], function (s) { s.helps = map; }, true); });
       P.products.onChange(function (map) { if (!mem.demo) commit([], function (s) { s.products = map; }, true); });
       P.central.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.central = c; }, true); });
+      P.touren.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.tourList = c; }, true); });
       P.reports.watch(function (r) { if (!mem.demo) commit([], function (s) { s.reports = r.list; s.reportsState = r.state; }, true); });
       Promise.resolve().then(function () { return P.probe(); }).catch(function () { /* egal */ });
     }

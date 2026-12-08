@@ -32,6 +32,7 @@
     return {
       settings: D.settings(now), products: D.products(now), helps: D.helps(now), central: centralFor(),
       reports: D.reports(now), reportsState: 'bereit', history: D.history(now), lastTour: null,
+      tourList: D.tourList(now), dayStatus: D.dayStatus(now), dayStatusState: 'bereit', dayDate: App.model.todayISO(new Date(now)),
       import: { pages: [], running: false, error: '', progress: '' }
     };
   }
@@ -108,6 +109,9 @@
     { ch: 'Admin', title: 'Der Admin-Bereich', target: 'modebar',
       text: 'Diesen Schalter sehen nur Admins. Dahinter liegt alles, was zentral für alle Fahrer gepflegt wird.',
       enter: at('fertig', 'admin', { admin: true, adminTab: 'meldungen' }) },
+    { ch: 'Admin', title: 'Heute', target: 'heute-board',
+      text: 'Welche Tour ist da, wer packt, wer ist bei welchem Stopp – und welche fehlt noch. Nach der eingestellten Uhrzeit sind fehlende Touren rot markiert.',
+      enter: at('fertig', 'admin', { admin: true, adminTab: 'heute' }) },
     { ch: 'Admin', title: 'Meldungen', target: 'report-first',
       text: 'Jede Meldung erscheint hier mit Stopp, Adresse, Grund und Fahrer. Hinweise wandern mit einem Tipp in die Kundenkartei.',
       enter: at('fertig', 'admin', { admin: true, adminTab: 'meldungen' }) },

@@ -145,6 +145,35 @@
     return t;
   }
 
+  // ---------- Tagesübersicht: fünf erfundene Touren, eine fehlt ----------
+  var DAY_TOURS = ['Tour Nord', 'Tour Seeblick', 'Tour Ost', 'Tour Hügelland', 'Tour Süd'];
+  // Alarmzeit eine halbe Stunde vor jetzt, damit die fehlende Tour zu jeder Uhrzeit als „fehlt“ erscheint
+  function tourList(now) {
+    now = now || Date.now();
+    var d = new Date(now), mins = Math.max(0, d.getHours() * 60 + d.getMinutes() - 30);
+    return M.normTourList({
+      list: DAY_TOURS.map(function (n) { return { name: n, days: [0, 1, 2, 3, 4, 5, 6] }; }),
+      alarm: M.pad2(Math.floor(mins / 60)) + ':' + M.pad2(mins % 60), updatedAt: now, by: 'Beispiel'
+    });
+  }
+  function dayStatus(now) {
+    now = now || Date.now();
+    var date = M.todayISO(new Date(now));
+    function st(name, by, phase, total, done, nd, curNo, arrived, pack, started, fin) {
+      return M.normStatus({
+        date: date, tourKey: M.normKey(name), title: name, by: by, phase: phase, total: total, done: done, notDelivered: nd, curNo: curNo,
+        arrivedAt: now - arrived * MIN, packAt: pack ? now - pack * MIN : null, startedAt: started ? now - started * MIN : null, finishedAt: fin ? now - fin * MIN : null,
+        updatedAt: now - 3 * MIN
+      });
+    }
+    return [
+      st('Tour Nord', 'Anna K.', 'fertig', 54, 53, 1, 0, 230, 215, 190, 12),
+      st('Tour Seeblick', 'Max B.', 'unterwegs', 48, 24, 0, 25, 150, 135, 95, 0),
+      st('Tour Hügelland', '', 'unterwegs', 36, 8, 0, 9, 120, 100, 40, 0),
+      st('Tour Süd', 'Lena P.', 'packt', 41, 0, 0, 1, 25, 14, 0, 0)
+    ];
+  }
+
   // Einstellungen, die in der Führung unabhängig von den echten gelten
   // Der Lieferschluss liegt eine knappe Dreiviertelstunde nach dem voraussichtlichen Ende (Stand „fahren“: 11 Stopps zu je 8 Minuten),
   // damit die Anzeige zu jeder Uhrzeit stimmig aussieht
@@ -161,6 +190,6 @@
 
   App.demo = {
     PRODUCTS: PRODUCTS, CREDITS: CREDITS, HELP_PHOTO: HELP_PHOTO,
-    products: products, helps: helps, central: central, reports: reports, history: history, tourStage: tourStage, settings: settings
+    products: products, helps: helps, central: central, reports: reports, history: history, tourList: tourList, dayStatus: dayStatus, tourStage: tourStage, settings: settings
   };
 })();

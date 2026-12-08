@@ -294,8 +294,12 @@ svg { flex: none; }
 .seg.slim > button { min-height: 48px; font-size: 17px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 /* Reiter im Admin-Bereich: unterstrichen statt als Kapsel, damit sie sich vom Umschalter Fahrer | Admin abheben */
 .seg.tabs { background: transparent; padding: 0; gap: 0; border-radius: 0; border-bottom: 1px solid var(--line); justify-content: space-between; min-width: 0; }
-.seg.tabs > button { flex: 0 1 auto; min-width: 0; font-size: 16px; padding: 0 4px; border-radius: 0; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
-@media (min-width: 380px) { .seg.tabs > button { font-size: 17px; padding: 0 6px; } }
+/* fünf Reiter sollen auch bei 360 px ohne Wischen sichtbar sein; das Wischen bleibt nur als Rückfallebene */
+.seg.tabs > button { flex: 0 0 auto; min-width: 0; font-size: 15px; padding: 0 4px; border-radius: 0; display: flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
+@media (min-width: 380px) { .seg.tabs > button { font-size: 16px; padding: 0 5px; } }
+/* fünf Reiter: die Zeile selbst scrollt seitlich (ohne sichtbare Leiste), nie die Seite */
+.seg.tabs { overflow-x: auto; overflow-y: hidden; flex-wrap: nowrap; justify-content: space-between; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.seg.tabs::-webkit-scrollbar { display: none; }
 .seg.tabs > button[aria-pressed="true"] { background: transparent; color: var(--ink); box-shadow: inset 0 -3px 0 var(--accent); }
 .repbar { min-height: 48px; font-weight: 600; flex-wrap: wrap; }
 .repbar > .grow { white-space: nowrap; }
@@ -401,3 +405,34 @@ svg { flex: none; }
 
 /* Führung: Platz unter dem Inhalt, damit auch Ziele am Seitenende nach oben rücken und die Sprechblase darunter Platz hat */
 .shell[inert] .page { padding-bottom: 320px; }
+
+/* ---------- Heute: Tagesübersicht der Touren ---------- */
+.chip.acc { background: var(--accent); color: var(--accent-ink); }
+.daynav { display: flex; align-items: center; gap: 8px; }
+.daylabel { flex: 1; min-width: 0; text-align: center; font-family: var(--font-head); font-weight: 700; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tsum { margin: 0; font-size: 18px; font-weight: 600; }
+.trow { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
+.trow + .trow, .tsum + .trow, .note + .trow { margin-top: 8px; }
+.trow-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.trow-head .tname { font-size: 22px; line-height: 1.15; min-width: 0; overflow-wrap: anywhere; }
+.trow-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; max-width: 60%; }
+.trow-chips .chip { white-space: nowrap; }
+.tdrv { display: flex; justify-content: space-between; gap: 12px; font-size: 16px; }
+.tdrv .tdn { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.tdrv .muted { flex: none; font-variant-numeric: tabular-nums; }
+.tdet { font-size: 18px; font-variant-numeric: tabular-nums; }
+.trow.late { background: var(--bad-soft); border-color: var(--bad); }
+.trow.late .tdet { color: var(--bad); font-weight: 600; }
+.trow.unlisted { border-style: dashed; }
+.trow .progress { margin-top: 2px; }
+.trow .btn { margin-top: 4px; }
+
+/* Touren bearbeiten (Zentral) */
+.tedit { list-style: none; margin: 0; padding: 0; }
+.tedit > li { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.tedit > li:first-child { border-top: 1px solid var(--line); }
+.tedit .row { gap: 4px; }
+.tedit .row .ib { margin-right: -8px; color: var(--muted); }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+.days > button { min-height: 48px; padding: 0; border: 2px solid var(--line); border-radius: 10px; background: transparent; color: var(--muted); font-family: var(--font-head); font-weight: 600; font-size: 16px; }
+.days > button[aria-pressed="true"] { background: var(--surface-2); color: var(--ink); border-color: var(--surface-2); box-shadow: inset 0 -4px 0 var(--accent); }

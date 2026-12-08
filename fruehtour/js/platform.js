@@ -9,6 +9,7 @@
   var HELP_LS = 'fruehtour-hilfen-v1';
   var PRODUCT_LS = 'fruehtour-produkte-v1';
   var CENTRAL_LS = 'fruehtour-central-v1';
+  var TOUREN_LS = 'fruehtour-touren-v1';
   var DEVICE_LS = 'fruehtour-device';
   var PHOTO_MAX_SIDE = 1280;
   var PRODUCT_PHOTO_MAX_SIDE = 1000;
@@ -48,7 +49,7 @@
   // heißt dagegen nicht "abgemeldet": Gäste und von außen Eingeladene haben oft keine und lesen trotzdem.
   function maybeStartWatches() {
     if (!settled.db || !settled.user || !ns.db) return;
-    helps.startWatch(); products.startWatch(); central.startWatch();
+    helps.startWatch(); products.startWatch(); central.startWatch(); touren.startWatch();
     if (caps.isAdmin) reports.startWatch();
   }
   async function afterUse(name) {
@@ -603,6 +604,94 @@
     clearLocal: centralSync.clearLocal
   };
 
+  // ----- Tourenliste (Dokument config/touren, nur Admin schreibt) -----
+  var tourenSync = makeSynced({
+    name: 'config', docPath: 'config/touren', lsKey: TOUREN_LS, clean: function (h) { return M.normTourList(h); },
+    toDoc: function (h) { return { list: h.list, alarm: h.alarm, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
+  });
+  var touren = {
+    get: function () { return tourenSync.get().app || null; },
+    onChange: function (fn) { return tourenSync.onChange(function (m) { fn(m.app || null); }); },
+    init: function () { tourenSync.init(); return touren.get(); },
+    startWatch: tourenSync.startWatch,
+    save: function (doc) { return tourenSync.save('app', doc); },
+    clearLocal: tourenSync.clearLocal
+  };
+
+  // ----- Tagesstand der Touren (Sammlung status, ein Dokument je Datum und Tour) -----
+  // Jedes Gerät schreibt nur den Stand seiner eigenen echten Tour. Läuft ein Schreibvorgang noch, merkt sich die
+  // Plattform nur den neuesten Stand (kein Stau); danach folgt genau ein weiterer Schreibvorgang.
+  var stSlots = {};
+  var stDay = { date: '', list: [], state: 'aus' };
+  var STATUS_KEEP_DAYS = 14, STATUS_CLEAN_MAX = 30;
+  function stReason(r) { return r && r.error && r.error.code ? r.error.code : 'error'; }
+  function stRun(id, slot, doc, waiters) {
+    slot.running = true;
+    var path = 'status/' + id;
+    var db = ns.db;
+    return writeChain(path, function () { return db.doc(path).set(doc); }).then(function (r) {
+      slot.running = false;
+      var res = r.ok ? { ok: true } : { ok: false, reason: stReason(r) };
+      waiters.forEach(function (w) { w(res); });
+      if (slot.pending) {
+        var next = slot.pending, ws = slot.waiters;
+        slot.pending = null; slot.waiters = [];
+        if (canPush()) stRun(id, slot, next, ws);
+        else ws.forEach(function (w) { w({ ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' }); });
+      }
+      return res;
+    });
+  }
+  var status = {
+    // doc: Tagesstand ohne Kundendaten -> { ok, reason }
+    write: function (id, doc) {
+      if (demo) return Promise.resolve({ ok: false, reason: 'demo' });
+      if (!ns.db) return Promise.resolve({ ok: false, reason: 'no_db' });
+      if (!canPush()) return Promise.resolve({ ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' });
+      var slot = stSlots[id] = stSlots[id] || { running: false, pending: null, waiters: [] };
+      if (slot.running) { slot.pending = doc; return new Promise(function (res) { slot.waiters.push(res); }); }
+      return stRun(id, slot, doc, []);
+    },
+    // Admin: ein onSnapshot auf alle Stände eines Tages; gibt die Abmeldung zurück. fn({ list, state })
+    watchDay: function (date, fn) {
+      var dead = false, unsub = null;
+      stDay = { date: date, list: [], state: 'laedt' };
+      var out = function () { if (!dead) { stDay = { date: date, list: stDay.list, state: stDay.state }; try { fn({ list: stDay.list.slice(), state: stDay.state }); } catch (e) { /* egal */ } } };
+      if (demo || !ns.db) { stDay.state = 'aus'; return function () { }; }
+      try {
+        unsub = ns.db.collection('status').where('date', '==', date).onSnapshot(function (snap) {
+          if (dead) return;
+          var list = [];
+          snap.docs.forEach(function (d) {
+            var v = d.data();
+            if (!v) return;
+            var n = M.normStatus(v);
+            if (n.date === date && n.tourKey) { n.id = d.id; list.push(n); }
+          });
+          stDay.list = list; stDay.state = 'bereit'; out();
+        }, function () { if (dead) return; stDay.state = 'fehler'; out(); });
+      } catch (e) { stDay.state = 'fehler'; }
+      return function () { dead = true; try { if (typeof unsub === 'function') unsub(); } catch (e) { /* egal */ } };
+    },
+    // zuletzt gemeldeter Stand des laufenden Listeners (für das Ende der Führung)
+    day: function () { return { date: stDay.date, list: stDay.list.slice(), state: stDay.state }; },
+    // Admin: Stände, die älter als 14 Tage sind, löschen (höchstens 30 je Aufruf, eine Abfrage) -> Anzahl
+    cleanup: async function (now) {
+      if (demo || !ns.db || !caps.isAdmin || !canPush()) return 0;
+      var cutoff = M.todayISO(new Date((now == null ? Date.now() : now) - STATUS_KEEP_DAYS * 86400000));
+      var snap;
+      try { snap = await ns.db.collection('status').where('date', '<', cutoff).limit(STATUS_CLEAN_MAX).get(); } catch (e) { return 0; }
+      var docs = (snap && snap.docs ? snap.docs : []).slice(0, STATUS_CLEAN_MAX), n = 0;
+      for (var i = 0; i < docs.length; i++) {
+        var path = 'status/' + docs[i].id;
+        var r = await writeChain(path, function () { return ns.db.doc(path).delete(); });
+        if (r.ok) n += 1; else if (!canPush()) break;
+      }
+      return n;
+    },
+    STATUS_KEEP_DAYS: STATUS_KEEP_DAYS
+  };
+
   // ----- Problem-Meldungen (Dokument meldungen/<fahrerKey>, ein Dokument je Fahrer) -----
   function deviceKey() {
     var k = ls.get(DEVICE_LS);
@@ -765,7 +854,7 @@
   App.platform = {
     ls: ls, probe: probe, caps: getCaps, onCaps: onCaps, ask: ask,
     speak: speak, stopSpeaking: stopSpeaking, wakeLock: wakeLock,
-    helps: helps, products: products, central: central, reports: reports, photos: photos,
+    helps: helps, products: products, central: central, touren: touren, status: status, reports: reports, photos: photos,
     canPush: canPush, setDemo: setDemo, isDemo: function () { return demo; }, resizeImage: resizeImage, decodeImage: decodeImage,
     makeCanvas: makeCanvas, canvasToBlob: canvasToBlob,
     PHOTO_MAX_SIDE: PHOTO_MAX_SIDE, PRODUCT_PHOTO_MAX_SIDE: PRODUCT_PHOTO_MAX_SIDE,
@@ -774,7 +863,8 @@
       probing = null; caps = M.defaultCaps(); demo = false;
       ns = { sample: null, db: null, user: null, assets: null, tts: null };
       settled = { db: false, user: false }; wchains = {};
-      helps._reset(); products._reset(); centralSync._reset();
+      helps._reset(); products._reset(); centralSync._reset(); tourenSync._reset();
+      stSlots = {}; stDay = { date: '', list: [], state: 'aus' };
       rep.list = []; rep.state = 'aus'; rep.watching = false; rep.docs = {};
     }
   };

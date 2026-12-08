@@ -533,7 +533,7 @@ await t('Laden eines alten Speicherstands', () => {
   eq(s.tour.stops.map((x) => x.navAt), [null, null]);
   eq([s.tour.stops[0].report.kind, s.tour.stops[0].report.reason, s.tour.stops[0].report.delivered, s.tour.stops[0].report.sent, s.tour.stops[1].report], ['problem', 'zu', false, false, null], 'alter Problem-Stopp lädt als Meldung');
   eq(s.history.length, 1); eq([s.history[0].title, s.history[0].minutes, s.history[0].km, s.history[0].earned], ['Alte Tour', 70, null, null]);
-  eq([s.products, s.central, s.reports, s.reportsState, s.adminTab], [{}, null, [], 'aus', 'meldungen']);
+  eq([s.products, s.central, s.reports, s.reportsState, s.adminTab], [{}, null, [], 'aus', 'heute']);
   eq(s.caps.isAdmin, false); eq(s.screen, 'fahren');
   eq(S.unsentReports(s.tour).map((x) => x.id), ['s1'], 'alter Problem-Stopp ohne Meldung gilt als nicht gesendet');
   eq(S.openReports(s), 0);
@@ -1443,6 +1443,255 @@ await t('Tour vom PDF läuft durch den Speicher wie eine von Claude gelesene', (
   eq(back.stops.length, 35);
   eq(M.newTour({ title: 'x' }).readBy, 'hand');
   eq(X.toTour(X.mergePages([X.mapAnswer({ stopps: [{ nr: 1, adresse: 'a', name: 'b', plz: '5020', ort: 'c', artikel: [{ menge: 1, artikel: 'x' }] }] })])).readBy, 'claude');
+});
+
+// =====================================================================
+console.log('\nRunde 3, Teil 2: Touren und Tagesübersicht');
+const TODAY = M.todayISO();
+const sdocs = () => [...mdb().entries()].filter(([k]) => k.startsWith('status/'));
+const sWrites = () => globalThis.__mockClaude.writes.filter((w) => w.path.startsWith('status/'));
+const tourN = (title, n) => { const x = tourWith(n); x.title = title; return x; };
+const sdoc = (title) => mdb().get('status/' + TODAY + '_' + M.normKey(title));
+await t('Tagesstand: Felder, Datum und Schlüssel der Tour', () => {
+  const tr = tourN('Tour Nord', 3);
+  eq([tr.statusDate, typeof tr.arrivedAt, tr.packAt], [TODAY, 'number', null]);
+  eq(M.normKey('Tour Nord'), 'tournord');
+  eq(M.normStatus({ date: '2026-12-08', tourKey: 'x', phase: 'quatsch', total: '5', done: -2 }).phase, 'da');
+  eq(M.normStatus({ date: 'kaputt' }).date, '');
+});
+await t('Tagesstand: Schreiben in jeder Phase mit richtigen Zahlen, keine Kundendaten', async () => {
+  const st = await mockStore({ level: 'interact' }), a = st.actions, s = () => st.getState();
+  a.setSettings({ name: 'Anna K.' });
+  const tr = tourN('Tour Nord', 5); tr.stops[0].items.push({ name: 'Breze', qty: 1, packed: false });
+  st.setState({ tour: tr, screen: 'pruefen' }); await wait(30);
+  const d0 = sdoc('Tour Nord');
+  eq([d0.phase, d0.total, d0.done, d0.notDelivered, d0.curNo, d0.by, d0.date, d0.tourKey, d0.title], ['da', 5, 0, 0, 1, 'Anna K.', TODAY, 'tournord', 'Tour Nord']);
+  ok(d0.arrivedAt > 0 && d0.packAt === null && d0.startedAt === null && d0.finishedAt === null && d0.updatedAt > 0);
+  eq(Object.keys(d0).sort(), ['arrivedAt', 'by', 'curNo', 'date', 'done', 'finishedAt', 'notDelivered', 'packAt', 'phase', 'startedAt', 'title', 'total', 'tourKey', 'updatedAt']);
+  ok(!/Testweg|Semmel|Breze/.test(JSON.stringify(d0)), 'keine Kundendaten');
+  // Packen: erst das erste Abhaken meldet „packt“, weitere nicht
+  a.setPhase('packen'); await wait(20); eq(sWrites().length, 1, 'Phase packen ohne Abhaken schreibt nichts');
+  a.togglePacked(s().tour.stops[0].id, 0); await wait(30);
+  const d1 = sdoc('Tour Nord'); eq(d1.phase, 'packt'); ok(d1.packAt > 0);
+  const n1 = sWrites().length;
+  a.togglePacked(s().tour.stops[0].id, 1); a.toggleLoad('semmel'); await wait(30);
+  eq(sWrites().length, n1, 'weiteres Abhaken schreibt nichts');
+  // Tour starten
+  a.startDriving(); await wait(30);
+  const d2 = sdoc('Tour Nord'); eq([d2.phase, d2.curNo, d2.done], ['unterwegs', 1, 0]); ok(d2.startedAt > 0);
+  const ids = s().tour.stops.map((x) => x.id);
+  a.markDone(ids[0]); await wait(30);
+  eq([sdoc('Tour Nord').done, sdoc('Tour Nord').curNo], [1, 2]);
+  await a.markProblem(ids[1], 'Kein Zugang'); await wait(30);
+  const d3 = sdoc('Tour Nord'); eq([d3.done, d3.notDelivered, d3.curNo], [1, 1, 3]);
+  a.markDelivered(ids[1]); await wait(30);
+  eq([sdoc('Tour Nord').done, sdoc('Tour Nord').notDelivered], [2, 0], 'Doch zugestellt');
+  a.undo(); await wait(30);
+  eq([sdoc('Tour Nord').done, sdoc('Tour Nord').notDelivered, sdoc('Tour Nord').curNo], [1, 1, 3], 'Rückgängig');
+  a.reopen(ids[0]); await wait(30);
+  eq([sdoc('Tour Nord').done, sdoc('Tour Nord').curNo], [0, 1], 'wieder öffnen');
+  ids.forEach((id) => a.markDone(id)); await wait(40);
+  eq([sdoc('Tour Nord').done, sdoc('Tour Nord').curNo], [5, 0]);
+  const before = sWrites().length;
+  a.finishTour(); await wait(30);
+  const d4 = sdoc('Tour Nord'); eq([d4.phase, d4.done, d4.total], ['fertig', 5, 5]); ok(d4.finishedAt > 0);
+  ok(sWrites().length > before);
+  eq(sdocs().length, 1, 'ein Dokument je Tag und Tour');
+  // Neuladen: unveränderter Stand wird nicht nochmal geschrieben
+  st.flush();
+  const st2 = fresh({ platform: true }); await until(() => st2.getState().caps.ready); await wait(40);
+  const w = sWrites().length; st2.actions.go('start'); st2.actions.go('fertig'); await wait(30);
+  eq(sWrites().length, w, 'nach dem Laden kein unveränderter Schreibvorgang');
+});
+await t('Tagesstand: Datum bleibt über Mitternacht, Alt-Tour ohne Felder lädt', async () => {
+  const st = await mockStore({ level: 'interact' });
+  const tr = tourN('Tour Seeblick', 2); tr.statusDate = '2026-12-07';
+  st.setState({ tour: tr }); await wait(30);
+  ok(mdb().has('status/2026-12-07_tourseeblick') && !mdb().has('status/' + TODAY + '_tourseeblick'), 'Dokument folgt statusDate');
+  mem.clear();
+  mem.set('fruehtour-v1', JSON.stringify({ v: 1, screen: 'fahren', settings: {}, tour: { id: 't1', title: 'Alt', date: '2026-11-21', phase: 'fahren', startedAt: 5, stops: [{ id: 's1', no: 1, address: 'Altweg 3', plz: '5201', items: [], status: 'open' }] } }));
+  const s = fresh().getState();
+  eq([s.tour.statusDate, typeof s.tour.arrivedAt, s.tour.packAt, s.tourList, s.dayStatus, s.dayStatusState], [TODAY, 'number', null, null, [], 'aus']);
+});
+await t('Tagesstand: kein Schreiben bei Beispiel-Tour, in der Führung, ohne Erlaubnis', async () => {
+  let st = await mockStore({ level: 'interact' });
+  st.actions.loadSampleTour(); await wait(20);
+  st.actions.setPhase('fahren'); st.actions.markDone(st.getState().tour.stops[0].id); st.actions.finishTour(); await wait(40);
+  eq(sWrites().length, 0, 'Beispiel-Tour');
+  // Führung
+  st = await mockStore({ level: 'interact' });
+  st.actions.guideStart();
+  st.actions.guideSet({ tour: tourN('Tour Nord', 3), screen: 'fahren', caps: { db: true, canWrite: true } });
+  st.actions.markDone(st.getState().tour.stops[0].id); st.actions.setSettings({ name: 'X' }); await wait(40);
+  eq([sWrites().length, mdb().size], [0, 0], 'Vorführmodus');
+  st.actions.guideEnd();
+  // nicht erlaubt (can('data.write') === false)
+  st = await mockStore({ level: 'owner', can: false });
+  st.setState({ tour: tourN('Tour Nord', 3) }); st.actions.markDone(st.getState().tour.stops[0].id); await wait(40);
+  eq([sWrites().length, globalThis.__mockClaude.rejected.length], [0, 0], 'canWrite false');
+  // ohne db
+  st = await mockStore({ off: ['db'] });
+  st.setState({ tour: tourN('Tour Nord', 3) }); st.actions.markDone(st.getState().tour.stops[0].id); await wait(30);
+  eq(sWrites().length, 0, 'ohne db');
+  // von außen: die Plattform lehnt ab -> writeRefused, danach kein Versuch mehr
+  st = await mockStore({ level: 'view' });
+  st.setState({ tour: tourN('Tour Nord', 4) }); await wait(40);
+  eq([globalThis.__mockClaude.rejected.length, st.getState().caps.writeRefused], [1, true]);
+  st.actions.markDone(st.getState().tour.stops[0].id); st.actions.markDone(st.getState().tour.stops[1].id); await wait(40);
+  eq(globalThis.__mockClaude.rejected.length, 1, 'nach Ablehnung kein weiterer Versuch');
+});
+await t('Tagesstand: schnelle Stoppwechsel – höchstens ein laufender und ein wartender Schreibvorgang', async () => {
+  const st = await mockStore({ level: 'interact' }), a = st.actions;
+  st.setState({ tour: tourN('Tour Nord', 8), screen: 'fahren' }); await wait(30);
+  const base = sWrites().length;
+  const ids = st.getState().tour.stops.map((x) => x.id);
+  ids.slice(0, 6).forEach((id) => a.markDone(id));
+  await wait(60);
+  const n = sWrites().length - base;
+  ok(n >= 1 && n <= 2, 'Schreibvorgänge: ' + n);
+  eq([sdoc('Tour Nord').done, sdoc('Tour Nord').curNo], [6, 7], 'der neueste Stand gewinnt');
+  // direkt an der Plattform: zehn Stände auf einmal
+  const w0 = sWrites().length;
+  const rs = await Promise.all(Array.from({ length: 10 }, (_, i) => P.status.write(TODAY + '_coalesce', { date: TODAY, tourKey: 'coalesce', phase: 'da', total: 10, done: i, notDelivered: 0, curNo: i + 1, updatedAt: i + 1 })));
+  eq(sWrites().length - w0, 2, 'ein laufender und ein wartender');
+  eq(mdb().get('status/' + TODAY + '_coalesce').done, 9);
+  eq(rs.every((r) => r.ok), true);
+});
+await t('Tagesstand: eine Tour ohne Namen oder mit Beispiel-Titel meldet sich nicht ohne Schlüssel', async () => {
+  const st = await mockStore({ level: 'interact' });
+  const tr = tourN('   ', 2);
+  st.setState({ tour: tr }); st.actions.markDone(st.getState().tour.stops[0].id); await wait(30);
+  eq(sWrites().length, 0);
+});
+
+// ----- dayBoard -----
+const TL = { list: [
+  { key: 'tournord', name: 'Tour Nord', days: [0, 1, 2, 3, 4, 5, 6] },
+  { key: 'tourseeblick', name: 'Tour Seeblick', days: [0, 1, 2, 3, 4, 5, 6] },
+  { key: 'tourost', name: 'Tour Ost', days: [1, 3, 5] },
+  { key: 'toursued', name: 'Tour Süd', days: [0, 1, 2, 3, 4, 5, 6] }], alarm: '04:30', updatedAt: 1, by: '' };
+const stat = (name, phase, extra) => M.normStatus(Object.assign({ date: '2026-12-08', tourKey: M.normKey(name), title: name, by: 'Anna', phase, total: 54, done: 24, notDelivered: 1, curNo: 26, arrivedAt: 1, updatedAt: 5 }, extra || {}));
+const at = (h, m, day = 8) => new Date(2026, 11, day, h, m).getTime();
+await t('dayBoard: Wochentag, Reihenfolge, Phasen, überfällig nach der Alarmzeit', () => {
+  const state = { tourList: TL, dayDate: '2026-12-08', dayStatus: [stat('Tour Süd', 'packt'), stat('Tour Nord', 'unterwegs'), stat('Tour Wald', 'da')] }; // 8.12.2026 = Dienstag
+  let b = S.dayBoard(state, at(5, 0));
+  eq([b.date, b.alarm, b.afterAlarm, b.isToday, b.weekday], ['2026-12-08', '04:30', true, true, 2]);
+  eq(b.rows.map((r) => r.key), ['tournord', 'tourseeblick', 'toursued', 'tourwald'], 'Tour Ost fährt dienstags nicht, Unbekannte zuletzt');
+  eq(b.rows.map((r) => r.phase), ['unterwegs', 'fehlt', 'packt', 'da']);
+  eq(b.rows.map((r) => r.listed), [true, true, true, false]);
+  eq(b.rows.map((r) => r.expected), [true, true, true, false]);
+  eq(b.rows.map((r) => r.late), [false, true, false, false]);
+  eq([b.missing, b.expected, b.present], [1, 3, 2]);
+  eq(b.rows[0].status.curNo, 26);
+  // vor der Alarmzeit
+  b = S.dayBoard(state, at(4, 29));
+  eq([b.afterAlarm, b.rows.some((r) => r.late), b.missing], [false, false, 1]);
+  eq(S.dayBoard(state, at(4, 30)).afterAlarm, true, 'ab der Alarmzeit');
+  // anderer Tag: nie überfällig; Montag fährt Tour Ost
+  const mon = S.dayBoard(Object.assign({}, state, { dayDate: '2026-12-07', dayStatus: [] }), at(5, 0));
+  eq(mon.rows.map((r) => r.key), ['tournord', 'tourseeblick', 'tourost', 'toursued']);
+  eq([mon.afterAlarm, mon.isToday, mon.rows.some((r) => r.late), mon.missing], [false, false, false, 4]);
+  eq(S.dayBoard(Object.assign({}, state, { dayDate: '2026-12-09', dayStatus: [] }), at(5, 0)).afterAlarm, false, 'Zukunft');
+  // Tour der Liste, die heute nicht fährt, aber gemeldet ist, steht nach den erwarteten
+  const odd = S.dayBoard({ tourList: TL, dayDate: '2026-12-08', dayStatus: [stat('Tour Ost', 'da')] }, at(5, 0));
+  eq(odd.rows.map((r) => [r.key, r.listed, r.expected]), [['tournord', true, true], ['tourseeblick', true, true], ['toursued', true, true], ['tourost', true, false]]);
+  // Stände eines anderen Datums zählen nicht
+  eq(S.dayBoard({ tourList: TL, dayDate: '2026-12-08', dayStatus: [stat('Tour Nord', 'fertig', { date: '2026-12-07' })] }, at(5, 0)).rows[0].phase, 'fehlt');
+  // ohne Liste: nur Gemeldete
+  const nl = S.dayBoard({ tourList: null, dayDate: '2026-12-08', dayStatus: [stat('Tour Wald', 'da')] }, at(5, 0));
+  eq([nl.hasList, nl.rows.map((r) => r.key), nl.missing, nl.alarm], [false, ['tourwald'], 0, '04:30']);
+  eq(S.dayBoard({}, at(5, 0)).rows, []);
+});
+
+// ----- Tourenliste -----
+await t('Tourenliste: Admin speichert (config/touren), normalisiert, Fahrer wird abgelehnt', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions;
+  a.setSettings({ name: 'Chef' });
+  eq(await a.saveTourList({ list: [{ name: ' Tour  Nord ', days: [1, 2, 3, 9, 3] }, { name: 'Tour Süd' }, { name: 'tour nord' }, { name: '' }], alarm: '4:30' }), true);
+  const d = mdb().get('config/touren');
+  eq(d.list, [{ key: 'tournord', name: 'Tour Nord', days: [1, 2, 3] }, { key: 'toursued', name: 'Tour Süd', days: [0, 1, 2, 3, 4, 5, 6] }]);
+  eq([d.alarm, d.by, typeof d.updatedAt], ['04:30', 'Chef', 'number']);
+  await wait(30);
+  eq(st.getState().tourList.list.length, 2);
+  eq(JSON.parse(mem.get('fruehtour-touren-v1')).app.alarm, '04:30', 'lokaler Zwischenspeicher');
+  eq(await a.saveTourList({ alarm: 'quatsch' }), true);
+  eq(mdb().get('config/touren').alarm, '04:30', 'ungültige Alarmzeit -> Standard'); eq(mdb().get('config/touren').list.length, 2, 'Liste bleibt');
+  eq(await a.saveTourList({ alarm: '05:15', list: [] }), true);
+  eq([mdb().get('config/touren').alarm, mdb().get('config/touren').list], ['05:15', []]);
+  const w = globalThis.__mockClaude.writes.length;
+  eq(await a.addTourToList('Tour Seeblick'), true); eq(await a.addTourToList('tour  seeblick'), true);
+  eq(mdb().get('config/touren').list, [{ key: 'tourseeblick', name: 'Tour Seeblick', days: [0, 1, 2, 3, 4, 5, 6] }]);
+  eq(globalThis.__mockClaude.writes.length - w, 1, 'zweites Aufnehmen schreibt nichts');
+  eq(await a.addTourToList('  '), false);
+  // Fahrer
+  const dr = await mockStore({ level: 'interact', seed: { 'config/touren': { list: [{ key: 'tournord', name: 'Tour Nord', days: [1] }], alarm: '04:00', updatedAt: 3, by: 'x' } } });
+  eq(dr.getState().tourList.alarm, '04:00', 'Fahrer liest die Liste');
+  eq(await dr.actions.saveTourList({ alarm: '05:00' }), false);
+  eq(await dr.actions.addTourToList('Neu'), false);
+  eq([globalThis.__mockClaude.writes.length, globalThis.__mockClaude.rejected.length], [0, 0]);
+});
+await t('Tourenliste: ohne Datenbank nur lokal, in der Führung kein Schreiben', async () => {
+  const st = await mockStore({ off: ['db'], level: 'owner' });
+  eq(await st.actions.saveTourList({ list: [{ name: 'Tour Nord' }] }), false);
+  eq(st.getState().tourList.list.length, 1, 'bleibt auf dem Gerät');
+  const st2 = await mockStore({ level: 'owner' });
+  st2.actions.guideStart(); eq(await st2.actions.saveTourList({ list: [{ name: 'X' }] }), false); eq(await st2.actions.addTourToList('X'), false);
+  eq(mdb().size, 0); st2.actions.guideEnd();
+});
+
+// ----- Admin liest den Tag -----
+await t('Tagesübersicht: ein Listener auf den Tag, erst beim Öffnen, neu nur bei Datumswechsel', async () => {
+  const D0 = '2026-12-07';
+  const seed = {
+    ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'unterwegs', { date: TODAY }),
+    ['status/' + D0 + '_tournord']: stat('Tour Nord', 'fertig', { date: D0 }),
+    ['status/' + D0 + '_tourwald']: stat('Tour Wald', 'fertig', { date: D0 })
+  };
+  const st = await mockStore({ level: 'owner', seed }), a = st.actions, s = () => st.getState();
+  // (Stores aus früheren Tests hängen noch an der Plattform; darum zählen wir ab jetzt)
+  const b0 = globalThis.__mockClaude.snapshots.status || 0;
+  const cnt = () => (globalThis.__mockClaude.snapshots.status || 0) - b0;
+  eq([cnt(), s().dayStatusState, s().dayStatus], [0, 'aus', []], 'vor dem Öffnen kein Listener');
+  a.go('admin'); await wait(30);
+  eq([cnt(), s().dayStatusState, s().dayStatus.length, s().dayStatus[0].phase], [1, 'bereit', 1, 'unterwegs']);
+  a.setAdminTab('kartei'); a.setAdminTab('heute'); a.go('start'); a.go('admin'); await wait(20);
+  eq(cnt(), 1, 'kein neuer Listener beim Hin- und Herwechseln');
+  a.setDay(D0); await wait(30);
+  eq([cnt(), s().dayDate, s().dayStatus.map((x) => x.tourKey).sort()], [2, D0, ['tournord', 'tourwald']]);
+  a.setDay(D0); await wait(20); eq(cnt(), 2, 'gleiches Datum: nichts');
+  a.setDay('quatsch'); eq(s().dayDate, D0);
+  // Stand ändert sich live
+  mdb().set('status/' + D0 + '_tourost', stat('Tour Ost', 'da', { date: D0 }));
+  a.setDay(TODAY); await wait(30); eq(cnt(), 3);
+  eq(s().dayStatus.length, 1);
+  // Fahrer und Admin ohne db: nie
+  const dr = await mockStore({ level: 'interact', seed }); const b1 = globalThis.__mockClaude.snapshots.status || 0;
+  dr.actions.go('admin'); dr.actions.setAdminTab('heute'); await wait(30);
+  eq([(globalThis.__mockClaude.snapshots.status || 0) - b1, dr.getState().screen], [0, 'start']);
+  // Führung: kein Abo, Beispieldaten nur im Arbeitsspeicher
+  const g = await mockStore({ level: 'owner', seed }); const b2 = globalThis.__mockClaude.snapshots.status || 0; g.actions.guideStart();
+  g.actions.guideSet({ screen: 'admin', adminTab: 'heute', caps: { isAdmin: true }, dayStatus: [stat('Tour Nord', 'fertig', { date: TODAY })], dayStatusState: 'bereit', tourList: TL });
+  g.actions.setDay(D0); await wait(30);
+  eq([(globalThis.__mockClaude.snapshots.status || 0) - b2, g.getState().dayStatus.length, g.getState().tourList.list.length], [0, 1, 4], 'Führung abonniert nichts');
+  g.actions.guideEnd(); await wait(30);
+  eq(g.getState().tourList, null, 'nach der Führung wieder der echte Stand');
+  eq(g.getState().dayDate, TODAY);
+});
+await t('Tagesübersicht: alte Stände (über 14 Tage) werden beim Öffnen weggeräumt, höchstens 30', async () => {
+  const old = M.todayISO(new Date(Date.now() - 20 * 86400000)), edge = M.todayISO(new Date(Date.now() - 13 * 86400000));
+  const seed = { ['status/' + edge + '_tourrand']: stat('Tour Rand', 'fertig', { date: edge }), ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'da', { date: TODAY }) };
+  for (let i = 0; i < 35; i++) seed['status/' + old + '_tour' + i] = stat('Tour ' + i, 'fertig', { date: old });
+  const st = await mockStore({ level: 'owner', seed });
+  const oldCount = () => [...mdb().keys()].filter((k) => k.startsWith('status/' + old)).length;
+  eq(oldCount(), 35);
+  st.actions.go('admin'); await wait(150);
+  eq(oldCount(), 5, 'höchstens 30 je Besuch');
+  eq(globalThis.__mockClaude.writes.filter((w) => w.kind === 'delete').length, 30);
+  ok(mdb().has('status/' + edge + '_tourrand') && mdb().has('status/' + TODAY + '_tournord'), 'Neues bleibt');
+  st.actions.go('start'); st.actions.go('admin'); await wait(60);
+  eq(oldCount(), 5, 'nicht bei jedem Öffnen');
+  eq(await st.actions.cleanupStatus(), 5); eq(oldCount(), 0);
+  const dr = await mockStore({ level: 'interact', seed }); eq(await dr.actions.cleanupStatus(), 0);
 });
 
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');

@@ -7,7 +7,7 @@
  *     level:'owner'|'admin'|'interact'|'view', seed:{ 'produkte/kornspitz':{...}, 'config/app':{...}, 'meldungen/u_test':{...} },
  *     userId:'u_mock', can:true|false|null (überschreibt can('data.write')) }
  * Stufen: owner (Besitzer), admin (Bearbeiter), interact (Mitwirkende), view (von außen / nur lesen).
- * Regeln wie in PLAN 8.1: hilfen schreiben ab interact; produkte und config nur ab admin;
+ * Regeln wie in PLAN 8.1: hilfen schreiben ab interact; produkte und config nur ab admin; status (Tagesstand der Touren) lesen und schreiben ab interact;
  * meldungen lesen/schreiben ab admin, das eigene Dokument meldungen/<userId> ab interact.
  * Abgelehntes Schreiben: { code:'invalid_argument' }; nicht lesbare Dokumente erscheinen als nicht vorhanden.
  * Test-Hebel danach: globalThis.__mockClaude = { calls, spoken, db, rejected, writes, reset(), config, snapshots }
@@ -89,6 +89,7 @@
       var seg = path.split('/');
       var top = seg[0];
       if (top === 'produkte' || top === 'config') return { read: 1, write: 3 };
+      if (top === 'status') return { read: 2, write: 2 }; // Tagesstand: lesen und schreiben ab Mitwirkende
       if (top === 'meldungen') {
         if (seg[1] && seg[1] === me()) return { read: 2, write: 2 };
         return { read: 3, write: 3 };
@@ -171,21 +172,48 @@
         collection: function (p) { return colRef(path + '/' + p); }
       };
     }
-    function colRef(col) {
-      var ref = {
-        path: col,
-        doc: function (id) { return docRef(col + '/' + (id || hex32())); },
-        add: function (data) { var d = ref.doc(); return d.set(data).then(function () { return d; }); },
-        get: function () { return Promise.resolve(colSnap(col, null).snap); },
-        where: function () { return ref; }, orderBy: function () { return ref; }, limit: function () { return ref; },
+    // Abfrage: where (==, !=, <, <=, >, >=, in), orderBy, limit – gefiltert wird beim Lesen
+    function matches(data, f) {
+      var v = data[f.field], x = f.value;
+      switch (f.op) {
+        case '==': return v === x; case '!=': return v !== x;
+        case '<': return v != null && v < x; case '<=': return v != null && v <= x;
+        case '>': return v != null && v > x; case '>=': return v != null && v >= x;
+        case 'in': return Array.isArray(x) && x.indexOf(v) >= 0;
+        default: return true;
+      }
+    }
+    function applyQuery(snap, q) {
+      var ds = snap.docs.filter(function (d) { var dd = d.data(); return dd && q.filters.every(function (f) { return matches(dd, f); }); });
+      if (q.order) {
+        var o = q.order, dir = o.dir === 'desc' ? -1 : 1;
+        ds = ds.slice().sort(function (a, b) { var x = a.data()[o.field], y = b.data()[o.field]; return x === y ? 0 : (x < y ? -dir : dir); });
+      }
+      if (q.max) ds = ds.slice(0, q.max);
+      return Object.assign({}, snap, { docs: ds, size: ds.length, empty: !ds.length });
+    }
+    function makeQuery(col, q) {
+      function more(patch) { return makeQuery(col, Object.assign({ filters: q.filters.slice(), order: q.order, max: q.max }, patch)); }
+      var self = {
+        where: function (field, op, value) { return more({ filters: q.filters.concat([{ field: field, op: op, value: value }]) }); },
+        orderBy: function (field, dir) { return more({ order: { field: field, dir: dir } }); },
+        limit: function (n) { return more({ max: n }); },
+        get: function () { return Promise.resolve(applyQuery(colSnap(col, null).snap, q)); },
         onSnapshot: function (next, err) {
           count(col);
-          var l = { type: 'col', col: col, next: next, last: null };
+          var l = { type: 'col', col: col, next: function (snap) { next(applyQuery(snap, q)); }, last: null };
           listeners.push(l);
-          setTimeout(function () { if (l.dead) return; var r = colSnap(col, null); l.last = r.map; next(r.snap); }, 0);
+          setTimeout(function () { if (l.dead) return; var r = colSnap(col, null); l.last = r.map; l.next(r.snap); }, 0);
           return function () { l.dead = true; };
         }
       };
+      return self;
+    }
+    function colRef(col) {
+      var ref = makeQuery(col, { filters: [], order: null, max: 0 });
+      ref.path = col;
+      ref.doc = function (id) { return docRef(col + '/' + (id || hex32())); };
+      ref.add = function (data) { var d = ref.doc(); return d.set(data).then(function () { return d; }); };
       return ref;
     }
     // Vorbefüllen, ohne Regeln

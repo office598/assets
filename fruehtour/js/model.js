@@ -196,7 +196,9 @@
       totals: (p.totals || []).map(function (t) { return { name: str(t.name), qty: toInt(t.qty, 0) }; }),
       stops: (p.stops || []).map(newStop),
       phase: 'pruefen', mode: 'einzeln', etappeStart: null, load: {}, startedAt: null, finishedAt: null,
-      suggestion: null, readTier: p.readTier || 'default', readBy: p.readBy === 'pdf' || p.readBy === 'claude' ? p.readBy : 'hand', history: [], kmDriven: null, etappeNav: null
+      suggestion: null, readTier: p.readTier || 'default', readBy: p.readBy === 'pdf' || p.readBy === 'claude' ? p.readBy : 'hand', history: [], kmDriven: null, etappeNav: null,
+      // Tagesübersicht (PLAN 10.6): Datum des Geräts beim Laden (bleibt auch nach Mitternacht), Ankunft, erstes Abhaken beim Packen
+      statusDate: /^\d{4}-\d{2}-\d{2}$/.test(p.statusDate || '') ? p.statusDate : todayISO(), arrivedAt: typeof p.arrivedAt === 'number' ? p.arrivedAt : Date.now(), packAt: null
     };
   }
   function defaultState() {
@@ -204,7 +206,8 @@
       settings: defaultSettings(), screen: 'start',
       import: { pages: [], running: false, error: '', progress: '' },
       tour: null, helps: {}, caps: defaultCaps(), lastTour: null,
-      products: {}, central: null, reports: [], reportsState: 'aus', history: [], adminTab: 'meldungen',
+      products: {}, central: null, reports: [], reportsState: 'aus', history: [], adminTab: 'heute',
+      tourList: null, dayDate: todayISO(), dayStatus: [], dayStatusState: 'aus',
       demo: false, guide: null, guideView: null
     };
   }
@@ -320,6 +323,47 @@
     return h;
   }
 
+  // ---------- Tourenliste (config/touren) und Tagesstand (status/<Datum>_<tourKey>) ----------
+  var ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+  var DEFAULT_ALARM = '04:30';
+  function normAlarm(v) {
+    var m = String(v == null ? '' : v).trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m || +m[1] > 23 || +m[2] > 59) return DEFAULT_ALARM;
+    return pad2(+m[1]) + ':' + m[2];
+  }
+  function normDays(v) {
+    if (!Array.isArray(v)) return ALL_DAYS.slice();
+    var seen = {}, out = [];
+    v.forEach(function (d) { d = toInt(d, -1); if (d >= 0 && d <= 6 && !seen[d]) { seen[d] = true; out.push(d); } });
+    return out.sort(function (a, b) { return a - b; });
+  }
+  // raw -> { list:[{ key, name, days }], alarm, updatedAt, by }; Schlüssel = normalisierter Name, doppelte entfallen
+  function normTourList(raw) {
+    raw = raw || {};
+    var seen = {}, list = [];
+    (Array.isArray(raw.list) ? raw.list : []).forEach(function (t) {
+      var name = str(t && t.name).slice(0, 60), key = normKey(name).slice(0, 80);
+      if (!name || !key || seen[key] || list.length >= 40) return;
+      seen[key] = true;
+      list.push({ key: key, name: name, days: normDays(t.days) });
+    });
+    var out = { list: list, alarm: normAlarm(raw.alarm), updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0, by: String(raw.by || '').slice(0, 80) };
+    if (raw.unsynced) out.unsynced = true;
+    return out;
+  }
+  var PHASES_DAY = ['da', 'packt', 'unterwegs', 'fertig'];
+  function nz(v) { return typeof v === 'number' && isFinite(v) && v > 0 ? v : null; }
+  // Dokument aus der Datenbank -> sauberer Tagesstand (nur Text und Zahlen, nie als HTML verwenden)
+  function normStatus(raw) {
+    raw = raw || {};
+    return {
+      date: /^\d{4}-\d{2}-\d{2}$/.test(raw.date || '') ? raw.date : '', tourKey: str(raw.tourKey).slice(0, 80), title: str(raw.title).slice(0, 120), by: str(raw.by).slice(0, 80),
+      phase: PHASES_DAY.indexOf(raw.phase) >= 0 ? raw.phase : 'da',
+      total: Math.max(0, toInt(raw.total, 0)), done: Math.max(0, toInt(raw.done, 0)), notDelivered: Math.max(0, toInt(raw.notDelivered, 0)), curNo: Math.max(0, toInt(raw.curNo, 0)),
+      arrivedAt: nz(raw.arrivedAt), packAt: nz(raw.packAt), startedAt: nz(raw.startedAt), finishedAt: nz(raw.finishedAt), updatedAt: nz(raw.updatedAt) || 0
+    };
+  }
+
   App.model = {
     uid: uid, clone: clone, todayISO: todayISO, toInt: toInt, str: str,
     normKey: normKey, helpKey: helpKey, productKey: productKey, helpLabel: helpLabel,
@@ -327,6 +371,7 @@
     defaultSettings: defaultSettings, defaultCaps: defaultCaps, defaultState: defaultState,
     normReport: normReport, sameReport: sameReport, reportText: reportText, cleanText: cleanText, newStop: newStop, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packTasks: packTasks, packSummary: packSummary,
     pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress,
-    totalsCheck: totalsCheck, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps
+    totalsCheck: totalsCheck, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps,
+    normTourList: normTourList, normStatus: normStatus, normAlarm: normAlarm, DEFAULT_ALARM: DEFAULT_ALARM
   };
 })();
