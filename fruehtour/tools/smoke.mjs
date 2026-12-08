@@ -608,7 +608,7 @@ if (mock) {
     await page.evaluate(() => { const M = App.model; App.store.setState({ tour: M.newTour({ title: 'Videotour', stops: [{ no: 1, address: 'Testweg 5', plz: '5300', city: 'Hallwang', name: 'Test, Tina', items: [{ name: 'Semmel', qty: 1 }] }] }), screen: 'fahren' }); });
     await page.waitForSelector('button:has-text("Video ansehen")', { timeout: 4000 });
     await page.locator('button:has-text("Video ansehen")').click();
-    await page.waitForSelector('[role=dialog] video', { timeout: 3000 });
+    await page.waitForSelector('[role=dialog] video', { state: 'attached', timeout: 3000 });
     if (!(await page.evaluate(() => (document.querySelector('[role=dialog] video').getAttribute('src') || '').startsWith('/_blob/')))) throw new Error('src nicht gesetzt');
     await page.locator('[role=dialog] .ib[aria-label="Schließen"]').click(); await page.waitForTimeout(200);
     if (await page.locator('video').count()) throw new Error('Video nach dem Schließen noch da');
