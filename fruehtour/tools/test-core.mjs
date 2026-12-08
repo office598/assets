@@ -877,11 +877,33 @@ await t('Videos bei Zugangshilfen: Admin, Grenzen, Form, Entfernen', async () =>
   eq([m.uploads.length, s().helps.vk.videos.length], [up, 3], 'kein Upload beim vierten');
   // zu groß und falscher Typ: kein Upload
   const rr = await a.addHelpVideo('vk2', { type: 'video/mp4', size: 34 * 1048576 });
-  eq([rr.ok, rr.reason, rr.sizeMB, m.uploads.length], [false, 'too_big', 34, up]);
-  eq((await a.addHelpVideo('vk2', vid('q', 'video/quicktime'))).reason, 'type');
+  eq([rr.ok, rr.reason, m.uploads.length], [false, 'no_convert', up], 'zu groß: ohne Browser keine Umwandlung, kein Upload');
+  eq((await a.addHelpVideo('vk2', vid('q', 'video/quicktime'))).reason, 'no_convert');
+  const pq = await P.videos.prepare(vid('q', 'video/quicktime'));
+  eq([pq.ok, pq.reason], [false, 'no_convert']);
+  const pd = await P.videos.prepare(vid('ok'));
+  eq([pd.ok, pd.converted, pd.type], [true, false, 'video/mp4'], 'direkter Weg unverändert');
+  P.videos._limits = { forceConvert: true };
+  eq((await P.videos.prepare(vid('ok'))).reason, 'no_convert', 'erzwungen, aber ohne Browser');
+  P.videos._limits = { maxBytes: 2 };
+  eq((await P.videos.prepare(vid('okok'))).reason, 'no_convert');
+  P.videos._limits = {};
+  // Gründe aus prepare kommen durch den Store (Seiten und Größe bleiben erhalten)
+  const realPrep = P.videos.prepare;
+  P.videos.prepare = async () => ({ ok: false, reason: 'too_long', seconds: 250 });
+  const tl = await a.addHelpVideo('vk2', vid('z'));
+  eq([tl.reason, tl.seconds], ['too_long', 250]);
+  P.videos.prepare = async () => ({ ok: false, reason: 'too_big', size: 30 * 1048576 });
+  eq((await a.addHelpVideo('vk2', vid('z'))).sizeMB, 30);
+  P.videos.prepare = async (f, o) => { o.onProgress(0.5); return { ok: true, blob: vid('conv', 'video/webm'), type: 'video/webm', converted: true }; };
+  const steps = [];
+  const cv = await a.addHelpVideo('vk3', vid('z', 'video/quicktime'), { onProgress: (p) => steps.push(p.step + ':' + p.ratio) });
+  eq([cv.ok, steps, m.uploads[m.uploads.length - 1].type], [true, ['verkleinern:0.5', 'hochladen:0'], 'video/webm']);
+  P.videos.prepare = realPrep;
+  await a.removeHelp('vk3');
   eq((await a.addHelpVideo('vk2', vid('q', 'image/png'))).reason, 'type');
   eq((await a.addHelpVideo('vk2', vid('q', ''))).reason, 'type');
-  eq(m.uploads.length, up);
+  eq(m.uploads.length, up + 1, "nur der Umwandlungs-Test hat hochgeladen");
   // Plattform lehnt ab
   // Entfernen: ein Schreibvorgang, Asset gelöscht
   await wait(30); m.reset();

@@ -2,6 +2,7 @@
 // Prüft alle Bildschirme (390, 360, 1280 breit), dann die Beispiel-Tour von Start bis Fertig über die Oberfläche.
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { listen } from './serve.mjs';
@@ -505,6 +506,35 @@ if (mock) {
     await page.locator('[role=dialog] .ib[aria-label="Schließen"]').click(); await page.waitForTimeout(200);
     if (await page.locator('video').count()) throw new Error('Video nach dem Schließen noch da');
     await page.evaluate(async () => { await App.actions.discardTour(); App.actions.go('admin'); }); await page.waitForTimeout(300);
+  });
+  await step('Video verkleinern (erzwungen, echter Browser)', async () => {
+    await page.locator('.list .item', { hasText: 'Testweg 5' }).first().click();
+    await page.waitForSelector('#help-video', { state: 'attached', timeout: 4000 });
+    await page.evaluate(() => {
+      const V = App.platform.videos, orig = V.prepare;
+      V._limits = { forceConvert: true }; window.__prog = [];
+      V.prepare = async (f, o) => {
+        const r = await orig(f, { ...o, onProgress: x => { window.__prog.push(x); o && o.onProgress && o.onProgress(x); } });
+        window.__prep = { ok: r.ok, reason: r.reason, type: r.type, size: r.blob && r.blob.size, converted: r.converted };
+        if (r.blob) window.__url = URL.createObjectURL(r.blob);
+        return r;
+      };
+    });
+    await page.setInputFiles('#help-video', path.join(HERE, 'fixtures', 'clip.webm'));
+    await page.waitForFunction(() => window.__prep, null, { timeout: 30000 });
+    const prep = await page.evaluate(() => window.__prep);
+    if (!prep.ok) throw new Error('Umwandlung fehlgeschlagen: ' + JSON.stringify(prep) + (prep.reason === 'no_convert' || prep.reason === 'convert' ? ' (Chromium kann nicht aufnehmen/dekodieren?)' : ''));
+    if (!prep.converted || !/^video\/(mp4|webm)$/.test(prep.type) || !(prep.size > 0)) throw new Error('Ergebnis: ' + JSON.stringify(prep));
+    const prog = await page.evaluate(() => window.__prog);
+    if (prog.length < 2 || !prog.some(p => p > 0) || prog[prog.length - 1] !== 1) throw new Error('Fortschritt: ' + JSON.stringify(prog));
+    await page.waitForFunction(() => /Videos \(2 von 3\)/.test((document.querySelector('[role=dialog]') || {}).innerText || ''), null, { timeout: 8000 });
+    const d = await page.evaluate(() => new Promise(res => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => { if (isFinite(v.duration)) res(v.duration); else { v.ontimeupdate = () => { if (isFinite(v.duration)) res(v.duration); }; v.currentTime = 1e101; } }; v.onerror = () => res(-1); v.src = window.__url; }));
+    const src = 3;
+    // WebM-Aufnahmen aus MediaRecorder tragen oft keine Dauer im Kopf; der Test springt ans Ende, um sie zu ermitteln
+    if (!isFinite(d) || d < 0 || Math.abs(d - src) > 0.7) throw new Error('Dauer ' + d + ' statt ca. ' + src);
+    console.log('   Umwandlung: Quelle ' + fs.statSync(path.join(HERE, 'fixtures', 'clip.webm')).size + ' B / 3 s -> ' + prep.size + ' B (' + prep.type + '), Dauer ' + d + ' s, Fortschritt ' + prog.length + 'x');
+    await page.evaluate(() => { App.platform.videos._limits = {}; });
+    await page.locator('[role=dialog] button:has-text("Abbrechen")').first().click(); await page.waitForTimeout(300);
   });
   await click('Tab Zentral', '.seg.tabs button:has-text("Zentral")');
   await step('Zentral speichern', async () => {

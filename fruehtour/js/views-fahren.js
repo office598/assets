@@ -57,11 +57,18 @@
     const videos = h.videos || [];
     const [vbusy, setVbusy] = useState(false);
     const [vmsg, setVmsg] = useState('');
+    const [vprog, setVprog] = useState(null);
+    const vabort = useRef(null);
     const videoMsg = r => {
       const mbs = r.sizeMB != null ? String(r.sizeMB).replace('.', ',') : '';
       switch (r.reason) {
         case 'too_big': return mbs ? `Das Video hat ${mbs} MB. Mehr als 20 MB gehen nicht – bitte kürzer aufnehmen oder teilen.` : 'Das Video ist größer als 20 MB. Bitte kürzer aufnehmen oder teilen.';
-        case 'type': return 'Dieses Videoformat geht nicht. Erlaubt sind MP4 und WebM.';
+        case 'type': return 'Das ist kein Video.';
+        case 'too_long': { const sec = r.seconds || 0; return `Das Video dauert ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} Minuten. Mehr als 3 Minuten gehen nicht – bitte teilen.`; }
+        case 'undecodable': return 'Dieses Video kann das Handy nicht lesen.';
+        case 'no_convert': return 'Auf diesem Gerät lässt sich das Video nicht verkleinern. Kurze MP4-Clips bis 20 MB gehen direkt.';
+        case 'convert': return 'Das Verkleinern hat nicht geklappt. Versuch es nochmal oder nimm einen kürzeren Clip.';
+        case 'cancelled': return 'Abgebrochen.';
         case 'max': return 'Mehr als 3 Videos gehen nicht.';
         case 'forbidden': return 'Videos können nur Admins hinzufügen.';
         case 'no_upload': return 'Hochladen geht hier gerade nicht.';
@@ -73,12 +80,13 @@
     const addVideo = async e => {
       const f = (e.target.files || [])[0]; e.target.value = '';
       if (!f) return;
-      setVmsg(''); setVbusy(true);
+      setVmsg(''); setVbusy(true); setVprog({ step: 'verkleinern', ratio: 0 });
+      const ac = typeof AbortController !== 'undefined' ? new AbortController() : null; vabort.current = ac;
       try {
         await A.saveHelp(helpKey, { text, code, navPoint: parseNav(nav), label: title, ...extra() });
-        const r = await A.addHelpVideo(helpKey, f);
+        const r = await A.addHelpVideo(helpKey, f, { onProgress: p => setVprog(p), signal: ac ? ac.signal : undefined });
         if (r && r.ok === false) setVmsg(videoMsg(r));
-      } finally { setVbusy(false); }
+      } finally { vabort.current = null; setVprog(null); setVbusy(false); }
     };
     const navBad = nav.trim() && !parseNav(nav);
     const addPhoto = async e => {
@@ -121,9 +129,12 @@
           ${videos.length < 3 ? html`<div class="row" style="margin-top:10px">
             <label class="btn filebtn grow stack-label" aria-disabled=${vbusy ? 'true' : 'false'}><${Icon} n="image" />Aus Fotos<input type="file" id="help-video" accept="video/*" onChange=${addVideo} disabled=${vbusy} /></label>
             <label class="btn filebtn grow stack-label" aria-disabled=${vbusy ? 'true' : 'false'}><${Icon} n="camera" />Kamera<input type="file" id="help-video-cam" accept="video/*" capture="environment" onChange=${addVideo} disabled=${vbusy} /></label></div>` : null}
-          ${vbusy ? html`<p class="hint" role="status" id="video-busy">Video wird hochgeladen … Bitte warten.</p>` : null}
+          ${vbusy && vprog && vprog.step === 'verkleinern' ? html`<div id="video-busy" role="status" style="margin-top:10px"><p class="hint" style="margin:0 0 6px">Video wird verkleinert … ${Math.round((vprog.ratio || 0) * 100)} %</p>
+            <${Progress} value=${(vprog.ratio || 0) * 100} label="Verkleinern" />
+            <button type="button" class="btn block" id="video-cancel" style="margin-top:8px" onClick=${() => { if (vabort.current) vabort.current.abort(); }}>Abbrechen</button></div>` : null}
+          ${vbusy && !(vprog && vprog.step === 'verkleinern') ? html`<p class="hint" role="status" id="video-busy">Video wird hochgeladen … Bitte warten.</p>` : null}
           ${vmsg ? html`<p class="hint" role="alert" id="video-msg" style="color:var(--bad)">${vmsg}</p>` : null}
-          <p class="hint">Kurze Clips bis 20 MB, das sind etwa 10 bis 20 Sekunden. Längere Videos bitte in mehrere Clips teilen.</p>
+          <p class="hint">Videos bis 3 Minuten. Die App verkleinert sie vor dem Hochladen; das dauert etwa so lange wie das Video selbst. Lass die App so lange offen.</p>
         </div>` : null}
       </div></${Sheet}>`;
   }

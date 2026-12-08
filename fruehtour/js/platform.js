@@ -345,17 +345,128 @@
   // Die Plattform nimmt bei Video nur mp4 und webm (assets.d.ts); QuickTime/.mov ist nicht dabei.
   var VIDEO_TYPES = ['video/mp4', 'video/webm'];
   var VIDEO_MAX_BYTES = 20 * 1024 * 1024;
+  var VIDEO_MAX_SECONDS = 180;
+  function evenInt(n) { n = Math.max(2, Math.round(n)); return n % 2 ? n - 1 : n; }
+  function baseType(t) { return String(t || '').split(';')[0].trim().toLowerCase(); }
+  // Video im Browser verkleinern: abspielen, auf eine Zeichenfläche malen, mit MediaRecorder aufnehmen
+  async function convertVideo(file, o, maxBytes) {
+    if (typeof document === 'undefined' || typeof MediaRecorder === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) return { ok: false, reason: 'no_convert' };
+    var canvas = document.createElement('canvas');
+    if (typeof canvas.captureStream !== 'function') return { ok: false, reason: 'no_convert' };
+    var signal = o.signal;
+    if (signal && signal.aborted) return { ok: false, reason: 'cancelled' };
+    var video = document.createElement('video');
+    var url = '', timer = 0, stream = null, rec = null, cancelled = false, onAbort = null;
+    video.muted = true; video.playsInline = true; video.setAttribute('playsinline', ''); video.setAttribute('muted', ''); video.preload = 'auto';
+    video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+    function cleanup() {
+      try { if (timer) clearInterval(timer); } catch (e) { /* egal */ }
+      try { if (signal && onAbort) signal.removeEventListener('abort', onAbort); } catch (e) { /* egal */ }
+      try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) { /* egal */ }
+      try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* egal */ }
+      try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* egal */ }
+      try { if (video.parentNode) video.parentNode.removeChild(video); } catch (e) { /* egal */ }
+      try { if (url) URL.revokeObjectURL(url); } catch (e) { /* egal */ }
+    }
+    try {
+      url = URL.createObjectURL(file);
+      document.body.appendChild(video);
+      var meta = await new Promise(function (res) {
+        var t = setTimeout(function () { res(false); }, 10000);
+        video.addEventListener('loadedmetadata', function () { clearTimeout(t); res(true); }, { once: true });
+        video.addEventListener('error', function () { clearTimeout(t); res(false); }, { once: true });
+        video.src = url;
+      });
+      var dur = video.duration;
+      if (!meta || !isFinite(dur) || !(dur > 0) || !video.videoWidth || !video.videoHeight) return { ok: false, reason: 'undecodable' };
+      if (dur > VIDEO_MAX_SECONDS) return { ok: false, reason: 'too_long', seconds: Math.round(dur) };
+      var bps = Math.max(600000, Math.min(1600000, (18 * 1048576 * 8) / dur));
+      var edge = bps >= 1000000 ? 1280 : 960;
+      var k = Math.min(1, edge / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = evenInt(video.videoWidth * k); canvas.height = evenInt(video.videoHeight * k);
+      var ctx = canvas.getContext('2d');
+      var mime = '';
+      var prefs = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+      for (var q = 0; q < prefs.length; q++) {
+        try { if (typeof MediaRecorder.isTypeSupported !== 'function' || MediaRecorder.isTypeSupported(prefs[q])) { mime = prefs[q]; break; } } catch (e) { /* weiter */ }
+      }
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      stream = canvas.captureStream(30);
+      var ropts = { videoBitsPerSecond: Math.round(bps) };
+      if (mime) ropts.mimeType = mime;
+      rec = new MediaRecorder(stream, ropts);
+      var chunks = [];
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      var stopped = new Promise(function (res) { rec.onstop = function () { res(); }; });
+      var ended = new Promise(function (res) {
+        video.addEventListener('ended', function () { res('ended'); }, { once: true });
+        video.addEventListener('error', function () { res('error'); }, { once: true });
+        onAbort = function () { cancelled = true; res('cancelled'); };
+        if (signal) signal.addEventListener('abort', onAbort);
+        // hängt das Video, geben wir auf
+        var last = -1, lastAt = Date.now();
+        timer = setInterval(function () {
+          var ct = video.currentTime;
+          if (ct !== last) { last = ct; lastAt = Date.now(); }
+          else if (Date.now() - lastAt > 20000) res('stalled');
+          try { if (o.onProgress) o.onProgress(Math.max(0, Math.min(1, ct / dur))); } catch (e) { /* egal */ }
+        }, 250);
+      });
+      var live = true;
+      function frame() {
+        if (!live) return;
+        try { ctx.drawImage(video, 0, 0, canvas.width, canvas.height); } catch (e) { /* egal */ }
+        if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(frame);
+        else requestAnimationFrame(frame);
+      }
+      rec.start(1000);
+      try { await video.play(); } catch (e) { live = false; return { ok: false, reason: 'undecodable' }; }
+      frame();
+      var why = await ended;
+      live = false;
+      if (why === 'cancelled' || cancelled) return { ok: false, reason: 'cancelled' };
+      if (why !== 'ended') return { ok: false, reason: why === 'error' ? 'undecodable' : 'convert' };
+      try { ctx.drawImage(video, 0, 0, canvas.width, canvas.height); } catch (e) { /* egal */ }
+      await new Promise(function (r) { setTimeout(r, 150); });
+      try { rec.requestData(); } catch (e) { /* egal */ }
+      if (rec.state !== 'inactive') rec.stop();
+      await stopped;
+      try { if (o.onProgress) o.onProgress(1); } catch (e) { /* egal */ }
+      var type = baseType(rec.mimeType || mime) === 'video/mp4' || baseType(mime) === 'video/mp4' ? 'video/mp4' : 'video/webm';
+      var blob = new Blob(chunks, { type: type });
+      if (!blob.size) return { ok: false, reason: 'convert' };
+      if (blob.size > maxBytes) return { ok: false, reason: 'too_big', size: blob.size };
+      return { ok: true, blob: blob, type: type, converted: true, seconds: dur };
+    } catch (e) {
+      return { ok: false, reason: cancelled ? 'cancelled' : 'convert' };
+    } finally { cleanup(); }
+  }
   var videos = {
-    // -> { ok, video } | { ok:false, reason: 'demo'|'no_upload'|'type'|'too_big'|'upload', detail? }
-    add: async function (file) {
+    // Testhaken: { maxBytes, forceConvert }
+    _limits: {},
+    // Direkt weiter, wenn schon mp4/webm und klein genug; sonst verkleinern.
+    // -> { ok, blob, type, converted } | { ok:false, reason: 'no_convert'|'undecodable'|'too_long'|'too_big'|'convert'|'cancelled', seconds?, size? }
+    prepare: async function (file, o) {
+      o = o || {};
+      var maxBytes = videos._limits.maxBytes || VIDEO_MAX_BYTES;
+      var type = file && typeof file.type === 'string' ? file.type : '';
+      if (!videos._limits.forceConvert && VIDEO_TYPES.indexOf(type) >= 0 && file.size <= maxBytes) return { ok: true, blob: file, type: type, converted: false };
+      try { return await convertVideo(file, o, maxBytes); } catch (e) { return { ok: false, reason: 'convert' }; }
+    },
+    // -> { ok, video } | { ok:false, reason: 'demo'|'no_upload'|'type'|<Gründe von prepare>|'upload', detail? }
+    // o: { onProgress({ step:'verkleinern'|'hochladen', ratio }), signal }
+    add: async function (file, o) {
+      o = o || {};
       if (demo) return { ok: false, reason: 'demo' };
       if (!ns.assets || typeof ns.assets.upload !== 'function') return { ok: false, reason: 'no_upload' };
       var type = file && typeof file.type === 'string' ? file.type : '';
-      if (type.indexOf('video/') !== 0 || VIDEO_TYPES.indexOf(type) < 0) return { ok: false, reason: 'type' };
-      if (!(file.size <= VIDEO_MAX_BYTES)) return { ok: false, reason: 'too_big', size: file.size };
+      if (type.indexOf('video/') !== 0) return { ok: false, reason: 'type' };
+      var pr = await videos.prepare(file, { signal: o.signal, onProgress: function (r) { if (o.onProgress) o.onProgress({ step: 'verkleinern', ratio: r }); } });
+      if (!pr.ok) return pr;
+      if (o.onProgress) o.onProgress({ step: 'hochladen', ratio: 0 });
       try {
-        var r = await ns.assets.upload(file, { type: type });
-        return { ok: true, video: { id: r.id, url: '/_blob/' + r.id, kind: 'asset', size: r.sizeBytes || file.size, type: r.contentType || type } };
+        var r = await ns.assets.upload(pr.blob, { type: pr.type });
+        return { ok: true, video: { id: r.id, url: '/_blob/' + r.id, kind: 'asset', size: r.sizeBytes || pr.blob.size, type: r.contentType || pr.type }, converted: pr.converted };
       } catch (e) { return { ok: false, reason: 'upload', detail: e && e.code ? String(e.code) : '' }; }
     },
     remove: async function (video) {

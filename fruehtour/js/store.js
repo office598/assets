@@ -1209,14 +1209,14 @@
     }
     // Video (nur Admin, höchstens 3 je Adresse) -> { ok, reason, sizeMB? }
     function mb(n) { return Math.round((n || 0) / 1048576 * 10) / 10; }
-    async function addHelpVideo(key, file) {
+    async function addHelpVideo(key, file, opts) {
       if (mem.demo) return { ok: false, reason: 'demo' };
       if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
       if (!key) return { ok: false, reason: 'empty' };
       var cur = state.helps[key];
       if (cur && (cur.videos || []).length >= HELP_VIDEOS_MAX) return { ok: false, reason: 'max' };
-      var r = await P.videos.add(file);
-      if (!r.ok) return { ok: false, reason: r.reason, detail: r.detail, sizeMB: r.size != null ? mb(r.size) : undefined };
+      var r = await P.videos.add(file, opts);
+      if (!r.ok) return { ok: false, reason: r.reason, detail: r.detail, sizeMB: r.size != null ? mb(r.size) : undefined, seconds: r.seconds };
       var again = state.helps[key];
       if (again && (again.videos || []).length >= HELP_VIDEOS_MAX) { P.videos.remove(r.video); return { ok: false, reason: 'max' }; }
       await saveHelp(key, { videos: ((again && again.videos) || []).concat([r.video]) });
