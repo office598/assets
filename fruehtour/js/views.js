@@ -65,7 +65,7 @@
         <div class="row"><div class="grow"><div class="label">Aktuelle Tour</div><h2 class="h2" id="cont-h">${tour.title || 'Tour'}</h2>
           <div class="muted">${[U.fmtDate(tour.date), tour.depot].filter(Boolean).join(' · ')}</div></div>${tour.sample ? html`<${Chip} tone="info">Beispiel</${Chip}>` : null}</div>
         <${Progress} value=${prog.total ? (prog.done + prog.problems) / prog.total * 100 : 0} label="Tour-Fortschritt" />
-        <div class="muted">${tour.phase === 'fahren' ? `${prog.done} von ${prog.total} Stopps erledigt${prog.problems ? ' · ' + U.plural(prog.problems, 'Problem', 'Probleme') : ''}` : tour.phase === 'fertig' ? 'Alle Stopps durch' : tour.phase === 'packen' ? `${prog.total} Stopps · wird gepackt` : `${prog.total} Stopps · wird geprüft`}</div>
+        <div class="muted">${tour.phase === 'fahren' ? `${prog.done} von ${prog.total} Stopps erledigt${prog.problems ? ' · ' + prog.problems + ' nicht zugestellt' : ''}` : tour.phase === 'fertig' ? 'Alle Stopps durch' : tour.phase === 'packen' ? `${prog.total} Stopps · wird gepackt` : `${prog.total} Stopps · wird geprüft`}</div>
         <button type="button" class="btn primary block" id="continue" onClick=${() => A.go(PHASE_SCREEN[tour.phase] || 'pruefen')}>Tour fortsetzen<${Icon} n="chevR" size=${28} /></button>
       </section>` : (read ? html`<button type="button" class="btn primary block" id="read" data-guide="start-read" onClick=${() => A.go('einlesen')}><${Icon} n="camera" size=${28} />Liste einlesen</button>` : null)}
 
@@ -73,7 +73,7 @@
         ${tour && read ? html`<button type="button" class="btn block" onClick=${newList}><${Icon} n="camera" />Neue Liste einlesen</button>` : null}
         <button type="button" class="btn block" id="manual" onClick=${manual}><${Icon} n="edit" />Stopps von Hand eingeben</button>
         <button type="button" class="btn block" id="sample" onClick=${sample}><${Icon} n="list" />Beispiel-Tour laden</button>
-        ${startUrl ? html`<${NavLink} href=${startUrl}>Zur Bäckerei navigieren</${NavLink}>` : null}
+        ${startUrl ? html`<${NavLink} href=${startUrl} cls="btn go block">Zur Bäckerei navigieren</${NavLink}>` : null}
         ${s.demo ? null : html`<button type="button" class="btn quiet block" id="guide-open" onClick=${startGuide}><${Icon} n="play" />Führung ansehen</button>`}
       </div>
 
@@ -85,7 +85,7 @@
         <div class="row"><button type="button" class="btn grow" onClick=${() => A.setSettings({ setupDone: true })}>Überspringen</button>
         <button type="button" class="btn grow" onClick=${saveSetup}>Speichern</button></div></section>` : null}
 
-      ${lastTour ? html`<button type="button" class="linkrow" id="last-tour" onClick=${() => A.go('fahrtenbuch')}><span class="grow">Letzte Tour: ${[U.fmtDateShort(lastTour.date), lastTour.title].filter(Boolean).join(' · ')} · ${num(lastTour.done)} von ${num(lastTour.stops)} erledigt${num(lastTour.problems) ? ', ' + U.plural(num(lastTour.problems), 'Problem', 'Probleme') : ''}</span><${Icon} n="chevR" size=${22} /></button>` : null}
+      ${lastTour ? html`<button type="button" class="linkrow" id="last-tour" onClick=${() => A.go('fahrtenbuch')}><span class="grow">Letzte Tour: ${[U.fmtDateShort(lastTour.date), lastTour.title].filter(Boolean).join(' · ')} · ${num(lastTour.done)} von ${num(lastTour.stops)} erledigt${num(lastTour.problems) ? ', ' + num(lastTour.problems) + ' nicht zugestellt' : ''}</span><${Icon} n="chevR" size=${22} /></button>` : null}
     </div>`;
   }
 
@@ -300,12 +300,12 @@
     if (!tour) return html`<${Empty} />`;
     const M = App.model;
     const prog = SEL.progress(tour);
-    const probs = tour.stops.filter(x => x.status === 'problem');
+    const reps = SEL.tourReports(tour);
     const min = SEL.duration(tour);
     const dist = SEL.distance(tour);
     const er = SEL.earnings(s);
     const unsent = SEL.unsentReports(tour);
-    const share = probs.length ? SEL.problemShare(s) : { url: '' };
+    const share = reps.length ? SEL.problemShare(s) : { url: '' };
     const homeUrl = s.settings.home.address ? SEL.navUrlTo(s, 'home') : '';
     const finish = async (next) => {
       if (!(await U.confirm({ title: 'Tour abschließen?', text: 'Die Kundendaten dieser Tour werden vom Gerät gelöscht. Nur eine kurze Zusammenfassung bleibt.', ok: 'Abschließen', danger: true }))) return;
@@ -322,7 +322,7 @@
     const kmSource = dist.source === 'liste' ? 'laut Liste' : dist.source === 'eingabe' ? 'eingegeben' : 'eintragen';
     return html`<div class="wrap page stack">
       <div class="row"><span class="sign done" style="min-width:64px;height:64px"><${Icon} n="check" size=${40} /></span><div><h2 class="h2">Tour fertig</h2><div class="muted">${[tour.title, U.fmtDate(tour.date)].filter(Boolean).join(' · ')}</div></div></div>
-      <div class="summary" data-guide="fertig-tiles"><div><div class="v">${prog.done}</div><div class="k">erledigt</div></div><div><div class="v" style=${prog.problems ? { color: 'var(--bad)' } : null}>${prog.problems}</div><div class="k">Probleme</div></div><div><div class="v">${er.pieces}</div><div class="k">Stück</div></div></div>
+      <div class="summary" data-guide="fertig-tiles"><div><div class="v">${prog.done}</div><div class="k">erledigt</div></div><div><div class="v" style=${prog.problems ? { color: 'var(--bad)' } : null}>${prog.problems}</div><div class="k">nicht zugestellt</div></div><div><div class="v">${er.pieces}</div><div class="k">Stück</div></div></div>
       <div class="summary two" data-guide="fertig-tiles">
         <div><div class="v">${min == null ? '–' : U.fmtHM(min)}</div><div class="k">Dauer</div></div>
         <button type="button" id="km-tile" onClick=${() => U.showSheet(KmSheet, {})}><div class="v">${dist.km == null ? '–' : M.fmtKm(dist.km)}</div><div class="k">Kilometer · <span class="k2 link">${kmSource}</span></div></button>
@@ -331,15 +331,15 @@
           : html`<button type="button" class="wide" id="earn-tile" onClick=${() => A.go('einstellungen')}><div class="v">–</div><div class="k">Verdienst netto</div><div class="k2 link">Vergütung eintragen</div></button>`}
       </div>
       ${tour.sample ? html`<p class="muted" style="margin:0;font-size:16px">Das ist eine Beispiel-Tour. Sie kommt nicht ins Fahrtenbuch.</p>` : null}
-      ${probs.length ? html`<section class="stack-s" data-guide="fertig-problems"><h3 class="h3">Nicht zugestellt</h3><ul class="list">${probs.map(st => html`<li key=${st.id}><div class="item"><span class="sign bad">${st.no}</span><div class="grow"><div class="t">${st.address}</div><div class="s">${st.problem || 'Problem'}</div>
-          <div style="margin-top:4px">${st.report && st.report.sent ? html`<${Chip} tone="ok" icon="check">gemeldet</${Chip}>` : html`<${Chip} tone="warn" icon="alert">nicht gesendet</${Chip}>`}</div></div></div>
-        <button type="button" class="ib" style="align-self:center" aria-label=${'Stopp ' + st.no + ' wieder öffnen'} onClick=${() => { A.reopen(st.id); A.setPhase('fahren'); A.go('fahren'); }}><${Icon} n="undo" /></button></li>`)}</ul>
+      ${reps.length ? html`<section class="stack-s" data-guide="fertig-reports"><h3 class="h3">Meldungen dieser Tour</h3><ul class="list" id="report-list">${reps.map(st => { const r = st.report; return html`<li key=${st.id}><div class="item" style="cursor:default"><span class=${'sign ' + (st.status === 'problem' ? 'bad' : st.status === 'done' ? 'done' : 'plain')}>${st.no}</span><div class="grow"><div class="t">${st.address}</div><div class="s">${App.model.reportText(r) || 'Hinweis'}</div>
+          <div class="row wrapr" style="gap:6px;margin-top:4px">${r.delivered === true ? html`<${Chip} tone="ok" icon="check">zugestellt</${Chip}>` : r.delivered === false ? html`<${Chip} tone="bad" icon="alert">nicht zugestellt</${Chip}>` : null}${r.sent ? html`<${Chip} tone="info" icon="msg">gemeldet</${Chip}>` : html`<${Chip} tone="warn" icon="alert">nicht gesendet</${Chip}>`}</div>
+          ${st.status === 'problem' ? html`<button type="button" class="btn small" data-act="delivered" style="margin-top:8px" onClick=${() => { A.markDelivered(st.id); U.toast(`Stopp ${st.no}: doch zugestellt`); }}><${Icon} n="check" size=${22} />Doch zugestellt</button>` : null}</div></div></li>`; })}</ul>
         ${unsent.length ? (SEL.mayWrite(s)
           ? html`<${Note} tone="warn" icon="alert">${U.plural(unsent.length, 'Meldung ist', 'Meldungen sind')} noch nicht beim Admin angekommen.<div style="margin-top:8px"><button type="button" class="btn small" id="retry" disabled=${busy} onClick=${retry}><${Icon} n="undo" size=${22} />Nochmal senden</button></div></${Note}>`
-          : html`<${Note} tone="warn" icon="alert">Mit diesem Konto kannst du nicht zentral melden. Schick die Probleme per WhatsApp.</${Note}>`) : null}
+          : html`<${Note} tone="warn" icon="alert">Mit diesem Konto kannst du nicht zentral melden. Schick die Meldungen per WhatsApp.</${Note}>`) : null}
         ${share.url ? html`<${NavLink} href=${share.url} icon="msg" cls="btn block">Per WhatsApp schicken</${NavLink}>` : null}</section>` : null}
       <div class="stack-s">
-        ${homeUrl ? html`<${NavLink} href=${homeUrl} cls="btn primary block">Nach Hause navigieren</${NavLink}>` : html`<${Note} icon="info">Trag in den Einstellungen deine Heimadresse ein, dann navigierst du von hier nach Hause.</${Note}>`}
+        ${homeUrl ? html`<${NavLink} href=${homeUrl} cls="btn primary go block">Nach Hause navigieren</${NavLink}>` : html`<${Note} icon="info">Trag in den Einstellungen deine Heimadresse ein, dann navigierst du von hier nach Hause.</${Note}>`}
         <button type="button" class="btn block" id="finish" onClick=${() => finish(false)}><${Icon} n="check" />Tour abschließen</button>
         <button type="button" class="btn block" onClick=${() => finish(true)}><${Icon} n="plus" />Neue Liste</button>
         <button type="button" class="btn quiet block" onClick=${() => { A.setPhase('fahren'); A.go('fahren'); }}>Zurück zur Tour</button>
@@ -365,7 +365,7 @@
     const del = async h => {
       if (await U.confirm({ title: 'Eintrag löschen?', text: `${[U.fmtDate(h.date), h.title].filter(Boolean).join(' · ')} wird aus dem Fahrtenbuch entfernt.`, ok: 'Löschen', danger: true })) A.removeHistory(h.id);
     };
-    const det = h => [`${h.done} von ${h.stops} erledigt`, h.problems ? U.plural(h.problems, 'Problem', 'Probleme') : '', h.pieces != null ? h.pieces + ' Stück' : '', h.km != null ? M.fmtKm(h.km) : '', h.minutes != null ? U.fmtHM(h.minutes) : '', h.earned != null ? M.fmtMoney(h.earned) : ''].filter(Boolean).join(' · ');
+    const det = h => [`${h.done} von ${h.stops} erledigt`, h.problems ? h.problems + ' nicht zugestellt' : '', h.pieces != null ? h.pieces + ' Stück' : '', h.km != null ? M.fmtKm(h.km) : '', h.minutes != null ? U.fmtHM(h.minutes) : '', h.earned != null ? M.fmtMoney(h.earned) : ''].filter(Boolean).join(' · ');
     return html`<div class="wrap page stack">
       <div class="row monthpick"><button type="button" class="ib boxed" aria-label="Voriger Monat" disabled=${i >= months.length - 1} onClick=${() => setSel(months[i + 1])}><${Icon} n="chevL" /></button>
         <h2 class="h2 grow" style="text-align:center" id="month-label">${U.fmtMonth(ym)}</h2>
@@ -422,7 +422,6 @@
         <div class="row"><div class="grow"><${Field} id="set-dl-wd" label="Werktags"><input class="input" id="set-dl-wd" type="time" value=${st.deadline.weekday} onInput=${e => A.setSettings({ deadline: { ...st.deadline, weekday: e.target.value } })} /></${Field}></div>
         <div class="grow"><${Field} id="set-dl-we" label="Wochenende"><input class="input" id="set-dl-we" type="time" value=${st.deadline.weekend} onInput=${e => A.setSettings({ deadline: { ...st.deadline, weekend: e.target.value } })} /></${Field}></div></div></section>
       <section class="stack-s"><h3 class="h3">Daten</h3>
-        <button type="button" class="btn block" onClick=${() => A.go('hilfen')}><${Icon} n="key" />Kundenkartei</button>
         <button type="button" class="btn block" onClick=${() => A.go('fahrtenbuch')}><${Icon} n="book" />Fahrtenbuch</button>
         <button type="button" class="btn danger block" id="wipe" onClick=${wipe}><${Icon} n="trash" />Alle Daten auf diesem Gerät löschen</button></section>
       <section class="stack-s"><button type="button" class="btn quiet block" id="credits-open" onClick=${() => U.showSheet(V.CreditsSheet, {})}><${Icon} n="image" />Bildnachweis</button></section>

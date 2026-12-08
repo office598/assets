@@ -386,7 +386,7 @@ await t('navAt: Start, markDoneNav, Problem, reopen, undo', async () => {
   a.markNav(id[2], 4000); eq(stop(2).navAt, 4000);
   a.markNav(id[0], 5000); eq(stop(0).navAt, 1000, 'erledigte Stopps bekommen kein navAt');
   a.reopen(id[1]);
-  eq([stop(1).status, stop(1).navAt, stop(1).report], ['open', null, null]);
+  eq([stop(1).status, stop(1).navAt, !!stop(1).report, stop(1).report.delivered], ['open', null, true, null], 'reopen löscht die Meldung nicht mehr');
   a.undo();
   eq([stop(1).status, stop(1).navAt, stop(1).report.sent], ['problem', 2000, false], 'undo stellt navAt und report wieder her');
   a.undo();
@@ -530,7 +530,8 @@ await t('Laden eines alten Speicherstands', () => {
   const s = fresh().getState();
   eq(s.settings.pay, { perPiece: null, minPerTour: null }); eq(s.settings.navApp, 'waze');
   eq([s.tour.kmDriven, s.tour.etappeNav], [null, null]);
-  eq(s.tour.stops.map((x) => [x.navAt, x.report]), [[null, null], [null, null]]);
+  eq(s.tour.stops.map((x) => x.navAt), [null, null]);
+  eq([s.tour.stops[0].report.kind, s.tour.stops[0].report.reason, s.tour.stops[0].report.delivered, s.tour.stops[0].report.sent, s.tour.stops[1].report], ['problem', 'zu', false, false, null], 'alter Problem-Stopp lädt als Meldung');
   eq(s.history.length, 1); eq([s.history[0].title, s.history[0].minutes, s.history[0].km, s.history[0].earned], ['Alte Tour', 70, null, null]);
   eq([s.products, s.central, s.reports, s.reportsState, s.adminTab], [{}, null, [], 'aus', 'meldungen']);
   eq(s.caps.isAdmin, false); eq(s.screen, 'fahren');
@@ -591,8 +592,8 @@ await t('productInfo, productList, kartei, tourAddresses, problemShare, createHe
   st2.actions.markProblem(idsOf(st2)[1], 'Hund im Garten'); st2.actions.markProblem(idsOf(st2)[2], 'Tor zu');
   const ps = S.problemShare(st2.getState());
   const lines = ps.text.split('\n');
-  ok(/^Probleme · t · /.test(lines[0]), lines[0]);
-  eq(lines[1], 'Stopp 2 · Testweg 2, 5201 Seekirchen · Test, 2 · Hund im Garten');
+  ok(/^Meldungen · t · /.test(lines[0]), lines[0]);
+  eq(lines[1], 'Stopp 2 · Testweg 2, 5201 Seekirchen · Test, 2 · Hund im Garten · nicht zugestellt');
   eq(lines[3], 'Fahrer: Tester');
   eq(ps.url, 'https://wa.me/43660000000?text=' + encodeURIComponent(ps.text));
   st2.setState({ central: null });
@@ -919,7 +920,8 @@ await t('Meldung: senden, zurückziehen, Admin erledigt und löscht', async () =
   eq(Object.keys(mdb().get('meldungen/u_mock').items).length, 2);
   eq(globalThis.__mockClaude.writes.filter((w) => w.path === 'meldungen/u_mock').map((w) => w.kind), ['set', 'update']);
   // zurückziehen
-  a.reopen(id()[3]); await wait(30);
+  eq(await a.withdrawReport(id()[3]), true); await wait(30);
+  eq(s().tour.stops[3].report, null); eq(s().tour.stops[3].status, 'problem', 'zurückziehen ändert den Status nicht');
   eq(Object.keys(mdb().get('meldungen/u_mock').items), [rid]);
   a.undo(); await wait(40);
   eq(Object.keys(mdb().get('meldungen/u_mock').items).length, 2, 'undo nimmt die Meldung wieder auf');
@@ -938,9 +940,13 @@ await t('Meldung: senden, zurückziehen, Admin erledigt und löscht', async () =
   eq(await a.removeReport('u_test', 'r1'), true); await wait(30);
   eq(s().reports.map((x) => x.id), [rid]);
   eq(await a.removeReport('u_test', 'gibtsnicht'), true);
-  // Problem-Stopp erledigen zieht die Meldung zurück
+  // Problem-Stopp erledigen behält die Meldung und führt sie einmal nach
+  const w0 = globalThis.__mockClaude.writes.length;
   a.markDone(id()[2]); await wait(30);
-  eq(Object.keys(mdb().get('meldungen/u_mock').items), []);
+  eq(Object.keys(mdb().get('meldungen/u_mock').items), [rid]);
+  eq(mdb().get('meldungen/u_mock').items[rid].delivered, true);
+  eq(globalThis.__mockClaude.writes.length - w0, 1, 'genau ein Schreibvorgang');
+  eq([s().tour.stops[2].report.delivered, s().tour.stops[2].report.sent], [true, true]);
 });
 await t('Meldung: nicht gesendet bleibt erhalten, retryReports, finishTour, einmal bei bereit', async () => {
   const st = await mockStore({ off: ['db'] });
@@ -1049,6 +1055,138 @@ await t('Admin-Bildschirm nach Neuladen: erst nach Bestätigung', async () => {
   const st3 = fresh({ platform: true });
   await until(() => st3.getState().caps.ready); await wait(20);
   eq(st3.getState().screen, 'start', 'Fahrer landet nicht im Admin-Bereich');
+});
+
+console.log('\nRunde 3: Melden');
+await t('Meldung ohne Statusänderung, dann Zugestellt behält die Meldung', async () => {
+  P._reset();
+  const st = storeWith(tourWith(3)), a = st.actions, id = idsOf(st);
+  const stop = (i) => st.getState().tour.stops[i];
+  const r = await a.reportStop(id[0], { reason: 'Niemand angetroffen', text: 'Sackerl vor die Tür gestellt' });
+  eq(r, { sent: false });
+  eq([stop(0).status, stop(0).problem], ['open', '']);
+  eq([stop(0).report.kind, stop(0).report.reason, stop(0).report.text, stop(0).report.delivered, stop(0).report.sent], ['problem', 'Niemand angetroffen', 'Sackerl vor die Tür gestellt', null, false]);
+  eq(S.currentStop(st.getState().tour).no, 1, 'Stopp bleibt aktuell');
+  eq(S.progress(st.getState().tour).problems, 0);
+  a.markDone(id[0]);
+  eq([stop(0).status, stop(0).report.delivered, stop(0).report.reason], ['done', true, 'Niemand angetroffen']);
+  eq(S.tourReports(st.getState().tour).length, 1);
+  eq(S.unsentReports(st.getState().tour).map((x) => x.id), [id[0]]);
+  ok(S.problemShare(st.getState()).text.split('\n')[1].endsWith('Niemand angetroffen: Sackerl vor die Tür gestellt · zugestellt'));
+  // nichts anzugeben: keine Meldung
+  await a.reportStop(id[1], {}); eq(stop(1).report, null);
+  // Hinweis ohne Grund
+  await a.reportStop(id[1], { text: 'Klingel links' }); eq([stop(1).report.kind, stop(1).report.reason], ['hinweis', '']);
+});
+await t('Meldung mit „nicht zugestellt“, Doch zugestellt, reopen behält, undo zieht zurück', async () => {
+  P._reset();
+  const st = storeWith(tourWith(3)), a = st.actions, id = idsOf(st);
+  const stop = (i) => st.getState().tour.stops[i];
+  await a.reportStop(id[0], { reason: 'Kein Zugang', notDelivered: true, now: 5 });
+  eq([stop(0).status, stop(0).doneAt, stop(0).problem, stop(0).report.delivered], ['problem', 5, 'Kein Zugang', false]);
+  eq(S.progress(st.getState().tour), { total: 3, done: 0, problems: 1, open: 2 });
+  a.markDelivered(id[0]);
+  eq([stop(0).status, stop(0).report.delivered, stop(0).report.reason, stop(0).problem], ['done', true, 'Kein Zugang', '']);
+  eq(S.progress(st.getState().tour).done, 1);
+  a.reopen(id[0]);
+  eq([stop(0).status, !!stop(0).report, stop(0).report.delivered], ['open', true, null], 'reopen löscht die Meldung nicht');
+  // undo direkt nach dem Melden zieht sie zurück
+  await a.reportStop(id[1], { reason: 'Kein Zugang' });
+  ok(stop(1).report);
+  eq(a.undo(), id[1]); eq(stop(1).report, null);
+  // ersetzen behält die Meldungs-Id; undo stellt die alte wieder her
+  await a.reportStop(id[1], { reason: 'A' }); const rid = stop(1).report.id;
+  await a.reportStop(id[1], { reason: 'B', text: 'neu' });
+  eq([stop(1).report.id, stop(1).report.reason], [rid, 'B']);
+  a.undo(); eq([stop(1).report.id, stop(1).report.reason, stop(1).report.text], [rid, 'A', '']);
+  // ausdrücklich zurückziehen
+  eq(await a.withdrawReport(id[1]), true); eq(stop(1).report, null);
+  eq(await a.withdrawReport(id[1]), false);
+  // markProblem bleibt als Hülle
+  await a.markProblem(id[2], 'Hund'); eq([stop(2).status, stop(2).report.reason, stop(2).report.delivered], ['problem', 'Hund', false]);
+});
+await t('Alte Tour mit status problem lädt als Meldung (nicht zugestellt)', () => {
+  mem.clear();
+  mem.set('fruehtour-v1', JSON.stringify({ v: 1, screen: 'fahren', settings: {}, tour: { id: 't', phase: 'fahren', stops: [
+    { id: 'a', no: 1, address: 'A 1', status: 'problem', problem: 'Tor zu', report: { id: 'm1', sent: true }, items: [] },
+    { id: 'b', no: 2, address: 'B 2', status: 'problem', problem: 'Hund', items: [] },
+    { id: 'c', no: 3, address: 'C 3', status: 'done', items: [] }] } }));
+  const t = fresh().getState().tour;
+  eq([t.stops[0].report.id, t.stops[0].report.sent, t.stops[0].report.kind, t.stops[0].report.reason, t.stops[0].report.delivered], ['m1', true, 'problem', 'Tor zu', false]);
+  eq([t.stops[1].report.reason, t.stops[1].report.sent, t.stops[1].report.delivered], ['Hund', false, false]);
+  eq(t.stops[2].report, null);
+  eq(S.unsentReports(t).map((x) => x.id), ['b']);
+});
+await t('Gesendete Meldung wird beim Zustellen mit einem Schreibvorgang nachgeführt, nie gesendete nicht', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState(), m = globalThis.__mockClaude;
+  a.loadSampleTour(); a.setPhase('fahren');
+  const id = idsOf(st);
+  eq(await a.reportStop(id[0], { reason: 'Niemand angetroffen', text: 'rang zweimal' }), { sent: true });
+  const doc = () => mdb().get('meldungen/u_mock').items[s().tour.stops[0].report.id];
+  eq([doc().kind, doc().text, doc().delivered, doc().reason], ['problem', 'rang zweimal', null, 'Niemand angetroffen']);
+  const w0 = m.writes.length;
+  a.markDone(id[0]); await wait(40);
+  eq(m.writes.length - w0, 1); eq(m.writes[m.writes.length - 1].kind, 'update');
+  eq([doc().delivered, doc().text, doc().status], [true, 'rang zweimal', 'offen']);
+  // nicht gesendet: nichts schreiben
+  m.config.level = 'view'; await a.saveHelp('xx1', { text: 'x' }); // writeRefused
+  eq(await a.reportStop(id[1], { reason: 'Kein Zugang', notDelivered: true }), { sent: false });
+  const w1 = m.writes.length;
+  a.markDelivered(id[1]); await wait(40);
+  eq(m.writes.length, w1, 'nie gesendet: kein Schreibvorgang'); eq(s().tour.stops[1].report.delivered, true);
+  m.config.level = 'owner';
+});
+await t('Meldung mit Foto: { id } zentral, Admin-Liste löst die URL auf', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState();
+  const real = P.photos; P.photos = stubPhotos;
+  try {
+    a.loadSampleTour(); a.setPhase('fahren');
+    eq(s().caps.assets, true);
+    const r = await a.reportStop(idsOf(st)[0], { text: 'Tor links', file: { name: 'f' } });
+    eq(r.sent, true);
+    const rp = s().tour.stops[0].report;
+    eq([rp.photo.id, rp.photo.url, rp.photo.kind], ['ph' + photoSeq, '/_blob/ph' + photoSeq, 'asset']);
+    eq(mdb().get('meldungen/u_mock').items[rp.id].photo, { id: 'ph' + photoSeq });
+    await wait(40);
+    eq(s().reports.find((x) => x.id === rp.id).photo.url, '/_blob/ph' + photoSeq);
+  } finally { P.photos = real; }
+});
+await t('adoptReport: Text angehängt, Foto angehängt (max. 4), Meldung erledigt, liefert helpKey', async () => {
+  const hk = M.helpKey('Musterweg 1', '5201');
+  const item = (o) => Object.assign({ at: 5, date: '2026-12-01', tour: 'T', no: 3, label: 'Musterweg 1, 5201 Ort', name: 'X, Y', helpKey: hk, reason: 'Kein Zugang', kind: 'problem', text: 'Tor nachts zu', delivered: false, by: 'F', status: 'offen', doneAt: null }, o);
+  const st = await mockStore({ level: 'owner', seed: {
+    'meldungen/u_a': { uid: 'u_a', by: 'F', updatedAt: 1, items: { r1: item({ photo: { id: 'pp1' } }), r2: item({ kind: 'hinweis', reason: 'Hinweis zur Adresse', text: 'Klingel links', photo: { id: 'pp2' } }) } }
+  } }), a = st.actions, s = () => st.getState();
+  eq(s().reports.length, 2);
+  // neuer Eintrag
+  eq(await a.adoptReport('u_a', 'r1'), hk); await wait(40);
+  let h = mdb().get('hilfen/' + hk);
+  eq([h.text, h.label, h.name, h.photos], ['Kein Zugang: Tor nachts zu', 'Musterweg 1, 5201 Ort', 'X, Y', [{ id: 'pp1', caption: '' }]]);
+  eq(s().reports.find((x) => x.id === 'r1').status, 'erledigt');
+  // bestehender Eintrag: Text neue Zeile, Label bleibt
+  eq(await a.adoptReport('u_a', 'r2'), hk); await wait(40);
+  h = mdb().get('hilfen/' + hk);
+  eq(h.text, 'Kein Zugang: Tor nachts zu\nKlingel links'); eq(h.photos.map((p) => p.id), ['pp1', 'pp2']);
+  eq(s().reports.find((x) => x.id === 'r2').status, 'erledigt');
+  eq(await a.adoptReport('u_a', 'gibtsnicht'), '');
+  // Fahrer darf das nicht
+  const drv = await mockStore({ level: 'interact' });
+  eq(await drv.actions.adoptReport('u_a', 'r1'), '');
+});
+await t('Meldungen in der Führung: nichts wird geschrieben', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState(), m = globalThis.__mockClaude;
+  a.loadSampleTour(); a.setPhase('fahren');
+  const id = idsOf(st);
+  m.reset(); a.guideStart();
+  a.guideSet({ caps: { isAdmin: true, db: true, canWrite: true, writeRefused: false, sample: true } });
+  eq(await a.reportStop(id[0], { reason: 'x', file: { name: 'f' } }), { sent: false });
+  eq(await a.reportStop(id[1], { reason: 'y', notDelivered: true }), { sent: false });
+  a.markDelivered(id[1]); a.markDone(id[0]); a.reopen(id[0]); a.undo();
+  eq(await a.withdrawReport(id[1]), true);
+  eq(await a.adoptReport('u', 'r'), '');
+  await wait(60);
+  eq([m.writes.length, m.rejected.length, m.uploads.length], [0, 0, 0]);
+  a.guideEnd();
 });
 
 console.log('Führung (Vorführmodus)');

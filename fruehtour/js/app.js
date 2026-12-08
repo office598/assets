@@ -26,8 +26,6 @@
     const go = sc => { close(); App.actions.go(sc); };
     return html`<${U.Sheet} title="Menü" onClose=${close}><div class="menu-list">
       <button type="button" class="btn block" onClick=${() => go('start')}><${Icon} n="home" />Start</button>
-      <button type="button" class="btn block" id="menu-produkte" onClick=${() => go('produkte')}><${Icon} n="bag" />Produkte</button>
-      <button type="button" class="btn block" id="menu-hilfen" onClick=${() => go('hilfen')}><${Icon} n="key" />Kundenkartei</button>
       <button type="button" class="btn block" id="menu-fahrtenbuch" onClick=${() => go('fahrtenbuch')}><${Icon} n="book" />Fahrtenbuch</button>
       <button type="button" class="btn block" id="menu-settings" onClick=${() => go('einstellungen')}><${Icon} n="settings" />Einstellungen</button>
       <button type="button" class="btn block" id="menu-guide" onClick=${() => { close(); if (!App.guide.start()) U.toast('Warte, bis das Einlesen fertig ist.'); }}><${Icon} n="play" />Führung</button>

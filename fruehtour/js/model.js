@@ -136,6 +136,37 @@
     ((tour && tour.stops) || []).forEach(function (st) { ((st && st.marks) || []).forEach(function (c) { if (PACK_NOUN[c]) n[c] = (n[c] || 0) + 1; }); });
     return MARK_ORDER.filter(function (c) { return n[c]; }).map(function (c) { return n[c] + ' ' + PACK_NOUN[c][n[c] === 1 ? 0 : 1]; });
   }
+  // ---------- Meldung am Stopp (PLAN 10.1) ----------
+  function cleanText(v, n) { return String(v == null ? '' : v).replace(/\r/g, '').trim().slice(0, n || 1000); }
+  function normPhoto(p) {
+    if (!p || !p.id) return null;
+    var kind = p.kind === 'local' ? 'local' : 'asset';
+    return { id: String(p.id), kind: kind, url: kind === 'asset' ? '/_blob/' + p.id : String(p.url || ''), caption: '' };
+  }
+  // r: gespeicherte Meldung (auch altes { id, sent }); status/problem: Stand des Stopps. Alter Stopp mit status 'problem' bekommt eine Meldung.
+  function normReport(r, status, problem) {
+    var derived = status === 'done' ? true : status === 'problem' ? false : null;
+    if (r && r.id) {
+      var d = r.delivered === true || r.delivered === false ? r.delivered : (r.delivered === null ? null : derived);
+      return {
+        id: String(r.id), sent: !!r.sent, kind: r.kind === 'hinweis' ? 'hinweis' : 'problem',
+        reason: cleanText(r.reason != null ? r.reason : problem, 200), text: cleanText(r.text, 1000),
+        photo: normPhoto(r.photo), delivered: d, at: typeof r.at === 'number' ? r.at : null
+      };
+    }
+    if (status === 'problem') {
+      return { id: uid('m'), sent: false, kind: 'problem', reason: cleanText(problem, 200), text: '', photo: null, delivered: false, at: null };
+    }
+    return null;
+  }
+  // Inhalt einer Meldung (ohne sent) gleich?
+  function sameReport(a, b) {
+    if (!a || !b) return a === b;
+    return a.id === b.id && a.kind === b.kind && a.reason === b.reason && a.text === b.text && a.delivered === b.delivered &&
+      ((a.photo && a.photo.id) || '') === ((b.photo && b.photo.id) || '');
+  }
+  function reportText(r) { return r ? [r.reason, r.text].filter(Boolean).join(': ') : ''; }
+
   function newStop(p) {
     p = p || {};
     var marks = normMarks(p.marks, p.isNew);
@@ -151,8 +182,9 @@
       status: p.status === 'done' || p.status === 'problem' ? p.status : 'open',
       doneAt: p.doneAt || null, problem: str(p.problem), helpKey: '',
       navAt: typeof p.navAt === 'number' ? p.navAt : null,
-      report: p.report && p.report.id ? { id: String(p.report.id), sent: !!p.report.sent } : null
+      report: null
     };
+    s.report = normReport(p.report, s.status, s.problem);
     s.helpKey = helpKey(s.address, s.plz);
     return s;
   }
@@ -293,7 +325,7 @@
     normKey: normKey, helpKey: helpKey, productKey: productKey, helpLabel: helpLabel,
     parseMoney: parseMoney, fmtMoney: fmtMoney, fmtKm: fmtKm, pad2: pad2,
     defaultSettings: defaultSettings, defaultCaps: defaultCaps, defaultState: defaultState,
-    newStop: newStop, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packTasks: packTasks, packSummary: packSummary,
+    normReport: normReport, sameReport: sameReport, reportText: reportText, cleanText: cleanText, newStop: newStop, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packTasks: packTasks, packSummary: packSummary,
     pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress,
     totalsCheck: totalsCheck, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps
   };

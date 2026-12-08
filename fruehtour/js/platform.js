@@ -616,6 +616,10 @@
       at: typeof it.at === 'number' ? it.at : 0, date: sstr(it.date, 10), tour: sstr(it.tour, 120),
       no: M.toInt(it.no, 0), label: sstr(it.label, 160), name: sstr(it.name, 120), helpKey: sstr(it.helpKey, 190),
       reason: sstr(it.reason, 500), by: sstr(it.by, 80),
+      kind: it.kind === 'hinweis' ? 'hinweis' : 'problem', text: sstr(it.text, 1000),
+      // Meldungen ohne Art (vor Runde 3) waren immer „nicht zugestellt“
+      delivered: it.delivered === true ? true : it.delivered === false ? false : (it.kind ? null : false),
+      photo: it.photo && typeof it.photo.id === 'string' && it.photo.id ? { id: it.photo.id } : null,
       status: it.status === 'erledigt' ? 'erledigt' : 'offen',
       doneAt: typeof it.doneAt === 'number' ? it.doneAt : null,
       sample: !!it.sample // Meldung aus einer Beispiel-Tour
@@ -632,6 +636,7 @@
       var items = (rep.docs[owner] && rep.docs[owner].items) || {};
       Object.keys(items).forEach(function (id) {
         var it = cleanItem(items[id]);
+        if (it.photo) it.photo = { id: it.photo.id, url: '/_blob/' + it.photo.id };
         all.push(Object.assign({ id: id, owner: owner }, it));
       });
     });
@@ -677,6 +682,24 @@
         }
         var fresh = {}; fresh[r.id] = item;
         return ns.db.doc(path).set({ uid: key, by: by, updatedAt: Date.now(), items: fresh });
+      });
+      return res.ok ? { ok: true } : { ok: false, reason: (res.error && res.error.code) || 'error' };
+    },
+    // eigene Meldung nachführen (z. B. zugestellt): ein Schreibvorgang, nur vorhandene Felder -> { ok, reason }
+    update: async function (id, patch) {
+      if (demo) return { ok: false, reason: 'demo' };
+      if (!ns.db) return { ok: false, reason: 'no_db' };
+      if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
+      var key = await driverKey();
+      var path = 'meldungen/' + key;
+      var c = cleanItem(patch || {}), out = {};
+      ['kind', 'reason', 'text', 'delivered', 'photo'].forEach(function (f) { if (patch && f in patch) out[f] = c[f]; });
+      var res = await writeChain(path, async function () {
+        var cur = await repGet(path);
+        if (!cur || !(id in itemsOf(cur))) return 'none';
+        var upd = { updatedAt: Date.now(), items: {} };
+        upd.items[id] = out;
+        return ns.db.doc(path).update(upd);
       });
       return res.ok ? { ok: true } : { ok: false, reason: (res.error && res.error.code) || 'error' };
     },

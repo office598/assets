@@ -285,8 +285,11 @@
   function openReports(state) {
     return ((state && state.reports) || []).filter(function (r) { return r.status !== 'erledigt'; }).length;
   }
+  function tourReports(tour) {
+    return ((tour && tour.stops) || []).filter(function (s) { return !!s.report; });
+  }
   function unsentReports(tour) {
-    return ((tour && tour.stops) || []).filter(function (s) { return s.status === 'problem' && !(s.report && s.report.sent); });
+    return tourReports(tour).filter(function (s) { return !s.report.sent; });
   }
   function dateDE(iso) {
     var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -294,12 +297,13 @@
   }
   function problemShare(state) {
     var t = state && state.tour;
-    var probs = ((t && t.stops) || []).filter(function (s) { return s.status === 'problem'; });
+    var probs = tourReports(t);
     if (!probs.length) return { text: '', url: '' };
-    var head = ['Probleme', t.title, dateDE(t.date)].filter(Boolean).join(' · ');
+    var head = ['Meldungen', t.title, dateDE(t.date)].filter(Boolean).join(' · ');
     var lines = [head];
     probs.forEach(function (s) {
-      lines.push(['Stopp ' + s.no, stopLabel(s), s.name, s.problem].filter(Boolean).join(' · '));
+      var d = s.report.delivered === true ? 'zugestellt' : s.report.delivered === false ? 'nicht zugestellt' : '';
+      lines.push(['Stopp ' + s.no, stopLabel(s), s.name, M.reportText(s.report), d].filter(Boolean).join(' · '));
     });
     var by = M.str(state.settings && state.settings.name);
     if (by) lines.push('Fahrer: ' + by);
@@ -315,7 +319,7 @@
     helpFor: helpFor, speakText: speakText, packProgress: packProgress, loadList: loadList, itemsText: M.itemsText,
     eff: eff, mayWrite: mayWrite, startUrl: startUrl, productInfo: productInfo, productList: productList,
     kartei: kartei, tourAddresses: tourAddresses, earnings: earnings, distance: distance, duration: duration,
-    months: months, monthStats: monthStats, openReports: openReports, unsentReports: unsentReports, problemShare: problemShare
+    months: months, monthStats: monthStats, openReports: openReports, tourReports: tourReports, unsentReports: unsentReports, problemShare: problemShare
   };
 
   // =====================================================================
@@ -358,7 +362,7 @@
           x.navAt = typeof x.navAt === 'number' ? x.navAt : null;
           x.marks = M.normMarks(x.marks, x.isNew);
           x.isNew = x.marks.indexOf('NEU') >= 0;
-          x.report = x.report && x.report.id ? { id: String(x.report.id), sent: !!x.report.sent } : null;
+          x.report = M.normReport(x.report, x.status, x.problem);
         });
         s.tour = t;
       }
@@ -367,7 +371,7 @@
       else if (s.lastTour) s.history = [historyFromLast(s.lastTour)];
       s.settings.guideSeen = !!s.settings.guideSeen;
       if (ADMIN_TABS.indexOf(o.adminTab) >= 0) s.adminTab = o.adminTab;
-      s.screen = SCREENS.indexOf(o.screen) >= 0 ? o.screen : 'start';
+      s.screen = SCREENS.indexOf(o.screen) >= 0 && o.screen !== 'hilfen' && o.screen !== 'produkte' ? o.screen : 'start';
       if (TOUR_SCREENS.indexOf(s.screen) >= 0 && !s.tour) s.screen = 'start';
       // der Admin-Bereich wird erst geöffnet, wenn die Plattform bestätigt, dass es ein Admin ist
       if (s.screen === 'admin') { s.screen = 'start'; mem.wantAdmin = true; }
@@ -809,7 +813,7 @@
     function pushHistory(t, s, extra) {
       t.history.push(Object.assign({
         stopId: s.id, status: s.status, doneAt: s.doneAt, problem: s.problem, etappeStart: t.etappeStart,
-        navAt: s.navAt == null ? null : s.navAt, report: s.report ? { id: s.report.id, sent: !!s.report.sent } : null
+        navAt: s.navAt == null ? null : s.navAt, report: s.report ? M.clone(s.report) : null
       }, extra || {}));
       if (t.history.length > HISTORY_MAX) t.history.splice(0, t.history.length - HISTORY_MAX);
     }
@@ -819,23 +823,37 @@
         if (s && isOpen(s)) s.navAt = now || Date.now();
       });
     }
+    function reportPatch(r) {
+      return { kind: r.kind, reason: r.reason, text: r.text, delivered: r.delivered, photo: r.photo && r.photo.kind === 'asset' ? { id: r.photo.id } : null };
+    }
+    // eine gesendete Meldung wird mit genau einem Schreibvorgang nachgeführt; geht er schief, gilt sie wieder als nicht gesendet
+    async function syncReport(stopId) {
+      if (mem.demo) return;
+      var st = state.tour && findStop(state.tour, stopId);
+      if (!st || !st.report || !st.report.sent || mem.inflight[st.report.id]) return;
+      var rid = st.report.id, patch = reportPatch(st.report);
+      var res;
+      try { res = await P.reports.update(rid, patch); } catch (e) { res = { ok: false }; }
+      if (res.ok) return;
+      tourCommit(function (t) { var x = findStop(t, stopId); if (x && x.report && x.report.id === rid) x.report.sent = false; });
+    }
     function doMarkDone(stopId, now, nav) {
-      var withdraw = null;
+      var sync = false;
       tourCommit(function (t) {
         var s = findStop(t, stopId);
         if (!s || s.status === 'done') return;
         var started = !t.startedAt;
         var extra = { startedAtSet: started };
-        if (s.report) withdraw = s.report.id;
         pushHistory(t, s, extra);
-        s.status = 'done'; s.doneAt = now || Date.now(); s.problem = ''; s.report = null;
+        s.status = 'done'; s.doneAt = now || Date.now(); s.problem = '';
+        if (s.report) { s.report.delivered = true; sync = s.report.sent; }
         if (started) t.startedAt = s.doneAt;
         if (nav) {
           var i = firstOpenIndex(t), nx = i == null ? null : t.stops[i];
           if (nx && !nx.navAt) { nx.navAt = s.doneAt; t.history[t.history.length - 1].navStop = nx.id; }
         }
       });
-      if (withdraw) withdrawReport(withdraw);
+      if (sync) syncReport(stopId);
     }
     function markDone(stopId, now) { doMarkDone(stopId, now, false); }
     // wie markDone, dazu läuft die Navigation zum dann nächsten Stopp
@@ -843,52 +861,109 @@
     function markEtappeNav() {
       tourCommit(function (t) { t.etappeNav = etappeFirstId(t); });
     }
-    function markProblem(stopId, reason, now) {
-      var rid = null, withdraw = null;
+    // „nicht zugestellt“ wird „zugestellt“, die Meldung bleibt
+    function markDelivered(stopId, now) {
+      var sync = false;
+      tourCommit(function (t) {
+        var s = findStop(t, stopId);
+        if (!s || s.status !== 'problem') return;
+        pushHistory(t, s, {});
+        s.status = 'done'; s.doneAt = s.doneAt || now || Date.now(); s.problem = '';
+        if (s.report) { s.report.delivered = true; sync = s.report.sent; }
+      });
+      if (sync) syncReport(stopId);
+    }
+    // Meldung anlegen oder die bestehende des Stopps ersetzen. Ohne notDelivered bleibt der Status, wie er ist.
+    // o: { kind, reason, text, file, removePhoto, notDelivered, now } -> Promise<{ sent }>
+    function reportStop(stopId, o) {
+      o = o || {};
+      var file = o.file || null;
+      if (file && !(state.caps && state.caps.assets) && !mem.demo) file = null;
+      if (file && !mem.demo) {
+        return P.photos.add(file, '').then(function (r) { return r && r.ok ? r.photo : null; }, function () { return null; })
+          .then(function (photo) { return doReport(stopId, o, photo); });
+      }
+      return doReport(stopId, o, null);
+    }
+    function doReport(stopId, o, newPhoto) {
+      var rid = null, dropPhoto = null, tourId = null;
+      var reason = M.cleanText(o.reason, 200), text = M.cleanText(o.text, 1000);
       tourCommit(function (t) {
         var s = findStop(t, stopId);
         if (!s) return;
-        if (s.report) withdraw = s.report.id;
+        var old = s.report;
+        var photo = newPhoto ? M.normReport({ id: 'x', photo: newPhoto }).photo : (o.removePhoto ? null : (old ? old.photo : null));
+        if (!reason && !text && !photo && !o.notDelivered) return;
+        if (old && old.photo && (!photo || photo.id !== old.photo.id) && (old.photo.kind === 'local' || !old.sent)) dropPhoto = old.photo;
         pushHistory(t, s, {});
-        s.status = 'problem'; s.doneAt = now || Date.now(); s.problem = M.str(reason);
-        rid = M.uid('m');
-        s.report = { id: rid, sent: false };
+        var notDel = !!o.notDelivered;
+        if (notDel) { s.status = 'problem'; s.doneAt = o.now || Date.now(); s.problem = reason || text; }
+        var kind = o.kind === 'hinweis' || o.kind === 'problem' ? o.kind : (notDel || reason ? 'problem' : 'hinweis');
+        rid = old ? old.id : M.uid('m');
+        tourId = t.id;
+        s.report = {
+          id: rid, sent: false, kind: kind, reason: reason, text: text, photo: photo,
+          delivered: s.status === 'done' ? true : s.status === 'problem' ? false : null, at: Date.now()
+        };
       });
-      if (withdraw) withdrawReport(withdraw);
-      if (!rid) return Promise.resolve({ sent: false });
-      return sendReport(state.tour.id, stopId, rid);
+      if (dropPhoto) P.photos.remove(dropPhoto).catch(function () { /* egal */ });
+      if (!rid) { if (newPhoto) P.photos.remove(newPhoto).catch(function () { /* egal */ }); return Promise.resolve({ sent: false }); }
+      return sendReport(tourId, stopId, rid);
     }
+    function markProblem(stopId, reason, now) {
+      return reportStop(stopId, { reason: reason, notDelivered: true, now: now });
+    }
+    // Meldung ausdrücklich zurückziehen (Status des Stopps bleibt)
+    function withdrawReport(stopId) {
+      var rid = null, photo = null, wasSent = false;
+      tourCommit(function (t) {
+        var s = findStop(t, stopId);
+        if (!s || !s.report) return;
+        pushHistory(t, s, {});
+        rid = s.report.id; wasSent = s.report.sent;
+        if (s.report.photo && !wasSent) photo = s.report.photo;
+        s.report = null;
+      });
+      if (photo) P.photos.remove(photo).catch(function () { /* egal */ });
+      if (rid) return removeCentral(rid).then(function () { return true; });
+      return Promise.resolve(false);
+    }
+    // „wieder öffnen“ löscht keine Meldung mehr
     function reopen(stopId) {
-      var withdraw = null;
+      var sync = false;
       tourCommit(function (t) {
         var s = findStop(t, stopId);
         if (!s || s.status === 'open') return;
-        if (s.report) withdraw = s.report.id;
         pushHistory(t, s, {});
-        s.status = 'open'; s.doneAt = null; s.problem = ''; s.navAt = null; s.report = null;
+        s.status = 'open'; s.doneAt = null; s.problem = ''; s.navAt = null;
+        if (s.report) { s.report.delivered = null; sync = s.report.sent; }
       });
-      if (withdraw) withdrawReport(withdraw);
+      if (sync) syncReport(stopId);
     }
     function undo() {
-      var restored = null, withdraw = null, resend = null, tourId = null;
+      var restored = null, removeId = null, resend = null, tourId = null;
       tourCommit(function (t) {
         var h = t.history.pop();
         if (!h) return;
         var s = findStop(t, h.stopId);
         if (!s) return;
-        var cur = s.report, hr = h.report;
-        if (cur && !(hr && hr.id === cur.id)) withdraw = cur.id;
+        var cur = s.report;
+        var hr = h.report ? M.normReport(h.report, h.status, h.problem) : null;
+        if (cur && !(hr && hr.id === cur.id)) removeId = cur.id;
         s.status = h.status; s.doneAt = h.doneAt; s.problem = h.problem;
         s.navAt = h.navAt == null ? null : h.navAt;
-        // eine zurückgezogene Meldung wird wieder aufgenommen und einmal neu gesendet
-        s.report = hr ? { id: hr.id, sent: !!(cur && cur.id === hr.id && cur.sent) } : null;
-        if (s.report && s.status === 'problem' && !s.report.sent) { resend = s.report.id; tourId = t.id; }
+        // eine zurückgezogene oder geänderte Meldung wird wieder aufgenommen und einmal neu gesendet
+        if (hr) {
+          hr.sent = !!(cur && M.sameReport(cur, hr) && cur.sent);
+          if (!hr.sent) { resend = hr.id; tourId = t.id; }
+        }
+        s.report = hr;
         if (h.navStop) { var nx = findStop(t, h.navStop); if (nx && nx.id !== s.id) nx.navAt = null; }
         t.etappeStart = h.etappeStart;
         if (h.startedAtSet) t.startedAt = null;
         restored = s.id;
       });
-      if (withdraw) withdrawReport(withdraw);
+      if (removeId) removeCentral(removeId);
       if (resend) sendReport(tourId, restored, resend);
       return restored;
     }
@@ -942,30 +1017,35 @@
 
     // ---------- Meldungen ----------
     function reportItem(t, st) {
+      var r = st.report;
       return {
-        id: st.report.id, at: st.doneAt || Date.now(), date: t.date, tour: t.title, no: st.no, label: stopLabel(st), name: st.name,
-        helpKey: st.helpKey, reason: st.problem, by: M.str(state.settings.name), sample: !!t.sample
+        id: r.id, at: r.at || st.doneAt || Date.now(), date: t.date, tour: t.title, no: st.no, label: stopLabel(st), name: st.name,
+        helpKey: st.helpKey, reason: r.reason, kind: r.kind, text: r.text, delivered: r.delivered,
+        photo: r.photo && r.photo.kind === 'asset' ? { id: r.photo.id } : null, by: M.str(state.settings.name), sample: !!t.sample
       };
     }
-    // ein Versuch; Ergebnis setzt report.sent. Wurde der Stopp inzwischen wieder geöffnet, wird die Meldung zurückgezogen.
+    function reportSig(r) { return JSON.stringify([r.kind, r.reason, r.text, r.delivered, r.photo && r.photo.id]); }
+    // ein Versuch; Ergebnis setzt report.sent. Wurde die Meldung inzwischen zurückgezogen, wird sie auch zentral entfernt.
     async function sendReport(tourId, stopId, rid) {
       if (mem.demo) return { sent: false };
       var t = state.tour, st = t && t.id === tourId ? findStop(t, stopId) : null;
-      if (!st || !st.report || st.report.id !== rid || st.status !== 'problem') return { sent: false };
+      if (!st || !st.report || st.report.id !== rid) return { sent: false };
       if (mem.inflight[rid]) return { sent: false };
       mem.inflight[rid] = true;
+      var sig = reportSig(st.report);
       var res;
       try { res = await P.reports.add(reportItem(t, st)); } catch (e) { res = { ok: false }; }
       delete mem.inflight[rid];
       var t2 = state.tour, st2 = t2 && t2.id === tourId ? findStop(t2, stopId) : null;
-      if (!st2 || !st2.report || st2.report.id !== rid || st2.status !== 'problem') {
+      if (!st2 || !st2.report || st2.report.id !== rid) {
         if (res.ok) P.reports.remove(rid).catch(function () { /* egal */ });
         return { sent: false };
       }
-      if (res.ok) tourCommit(function (tt) { var x = findStop(tt, stopId); if (x && x.report && x.report.id === rid) x.report.sent = true; });
-      return { sent: !!res.ok };
+      // inzwischen geändert: bleibt „nicht gesendet“, der nächste Versuch schickt den neuen Stand
+      if (res.ok && reportSig(st2.report) === sig) tourCommit(function (tt) { var x = findStop(tt, stopId); if (x && x.report && x.report.id === rid) x.report.sent = true; });
+      return { sent: !!res.ok && reportSig(st2.report) === sig };
     }
-    function withdrawReport(rid) {
+    function removeCentral(rid) {
       if (mem.demo || mem.inflight[rid]) return Promise.resolve(); // sendReport zieht selbst zurück
       return P.reports.remove(rid).catch(function () { /* egal */ });
     }
@@ -976,14 +1056,11 @@
       if (!t || mem.retrying || mem.demo) return out;
       mem.retrying = true;
       try {
-        var todo = t.stops.filter(function (x) { return x.status === 'problem' && !(x.report && x.report.sent); });
+        var todo = unsentReports(t);
         for (var i = 0; i < todo.length; i++) {
           var cur = state.tour && state.tour.id === t.id ? findStop(state.tour, todo[i].id) : null;
-          if (!cur || cur.status !== 'problem') continue;
-          if (!cur.report) {
-            tourCommit(function (tt) { var x = findStop(tt, cur.id); if (x && !x.report) x.report = { id: M.uid('m'), sent: false }; });
-          }
-          var r = await sendReport(t.id, todo[i].id, findStop(state.tour, todo[i].id).report.id);
+          if (!cur || !cur.report || cur.report.sent) continue;
+          var r = await sendReport(t.id, todo[i].id, cur.report.id);
           if (r.sent) out.sent += 1; else out.failed += 1;
         }
       } finally { mem.retrying = false; }
@@ -996,6 +1073,29 @@
     function removeReport(owner, id) {
       if (mem.demo || !state.caps.isAdmin) return Promise.resolve(false);
       return P.reports.removeAs(owner, id).then(function (r) { return !!r.ok; }, function () { return false; });
+    }
+
+    // Admin: Meldung in die Kundenkartei übernehmen -> helpKey ('' wenn es nicht ging)
+    async function adoptReport(owner, id) {
+      if (mem.demo || !state.caps.isAdmin) return '';
+      var r = (state.reports || []).filter(function (x) { return x.owner === owner && x.id === id; })[0];
+      if (!r || !r.helpKey) return '';
+      var key = r.helpKey, cur = state.helps[key] || null;
+      var add = r.kind === 'hinweis' ? M.cleanText(r.text, 1000) : M.reportText(r);
+      var patch = {};
+      var text = cur ? cur.text || '' : '';
+      if (add && text.indexOf(add) < 0) text = text ? text + '\n' + add : add;
+      patch.text = text;
+      if (!cur) { patch.label = r.label; if (r.name) patch.name = r.name; }
+      if (r.photo && r.photo.id) {
+        var have = cur ? cur.photos || [] : [];
+        if (have.length < 4 && !have.some(function (p) { return p.id === r.photo.id; })) {
+          patch.photos = have.concat([{ id: r.photo.id, caption: '', kind: 'asset', url: '/_blob/' + r.photo.id }]);
+        }
+      }
+      await saveHelp(key, patch);
+      await resolveReport(owner, id, true);
+      return key;
     }
 
     // ---------- Zugangshilfen ----------
@@ -1256,7 +1356,7 @@
       setItem: setItem, addItem: addItem, removeItem: removeItem,
       suggestOrder: suggestOrder, applySuggestion: applySuggestion, dismissSuggestion: dismissSuggestion, resetOrder: resetOrder,
       setPhase: setPhase, togglePacked: togglePacked, packAll: packAll, toggleLoad: toggleLoad,
-      markDone: markDone, markProblem: markProblem, reopen: reopen, undo: undo, setMode: setMode,
+      markDone: markDone, markProblem: markProblem, reportStop: reportStop, withdrawReport: withdrawReport, markDelivered: markDelivered, adoptReport: adoptReport, reopen: reopen, undo: undo, setMode: setMode,
       startEtappe: startEtappe, finishTour: finishTour, discardTour: discardTour,
       markNav: markNav, startDriving: startDriving, markDoneNav: markDoneNav, markEtappeNav: markEtappeNav,
       retryReports: retryReports, resolveReport: resolveReport, removeReport: removeReport,

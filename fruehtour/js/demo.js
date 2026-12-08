@@ -78,16 +78,17 @@
   function reports(now) {
     now = now || Date.now();
     var date = M.todayISO(new Date(now));
-    function r(id, ago, no, label, name, helpKey, reason, by, status) {
-      return {
+    function r(id, ago, no, label, name, helpKey, reason, by, status, extra) {
+      return Object.assign({
         id: id, owner: 'demo-fahrer', at: now - ago * MIN, date: date, tour: 'Beispiel-Tour Wallersee', no: no, label: label, name: name,
-        helpKey: helpKey, reason: reason, by: by, status: status, doneAt: status === 'erledigt' ? now - 20 * MIN : null, sample: false
-      };
+        helpKey: helpKey, reason: reason, by: by, status: status, doneAt: status === 'erledigt' ? now - 20 * MIN : null, sample: false,
+        kind: 'problem', text: '', delivered: false, photo: null
+      }, extra || {});
     }
     return [
       r('demo-m1', 35, 6, 'Birkenweg 2, 5302 Henndorf am Wallersee', 'Seidl, Monika', M.helpKey('Birkenweg 2', '5302'), 'Kein Zugang', 'Beispiel-Fahrer', 'offen'),
-      r('demo-m2', 95, 11, 'Waldweg 8, 5161 Elixhausen', 'Reiter, Franz', M.helpKey('Waldweg 8', '5161'), 'Niemand angetroffen', 'Beispiel-Fahrer', 'offen'),
-      r('demo-m3', 190, 3, 'Gartenweg 5, 5203 Köstendorf', 'Pichler, Werner', M.helpKey('Gartenweg 5', '5203'), 'Adresse nicht gefunden', 'Beispiel-Fahrer', 'erledigt')
+      r('demo-m2', 95, 11, 'Waldweg 8, 5161 Elixhausen', 'Reiter, Franz', M.helpKey('Waldweg 8', '5161'), 'Hinweis zur Adresse', 'Beispiel-Fahrer', 'offen', { kind: 'hinweis', delivered: true, text: 'Klingel ohne Namensschild. Der Eingang ist hinten beim Carport, Sackerl dort an die Tür gehängt.' }),
+      r('demo-m3', 190, 3, 'Gartenweg 5, 5203 Köstendorf', 'Pichler, Werner', M.helpKey('Gartenweg 5', '5203'), 'Adresse nicht gefunden', 'Beispiel-Fahrer', 'erledigt', { delivered: true })
     ];
   }
 
@@ -129,10 +130,16 @@
     } else if (stage === 'fertig') {
       t.phase = 'fertig'; t.load = allLoad; packAll();
       t.finishedAt = now - MIN; t.startedAt = t.finishedAt - 185 * MIN;
-      var problems = { 5: 'Kein Zugang', 10: 'Niemand angetroffen' };
+      // Stopp 6: nicht zugestellt; Stopp 11: gemeldet, aber trotzdem zugestellt
       t.stops.forEach(function (s, i) {
         s.doneAt = t.startedAt + Math.round((i + 1) * 180 / t.stops.length) * MIN;
-        if (problems[i]) { s.status = 'problem'; s.problem = problems[i]; s.report = { id: 'demo-r' + i, sent: true }; } else s.status = 'done';
+        s.status = 'done';
+        if (i === 5) {
+          s.status = 'problem'; s.problem = 'Kein Zugang';
+          s.report = M.normReport({ id: 'demo-r5', sent: true, kind: 'problem', reason: 'Kein Zugang', text: 'Gartentor war versperrt.', delivered: false }, 'problem', '');
+        } else if (i === 10) {
+          s.report = M.normReport({ id: 'demo-r10', sent: true, kind: 'problem', reason: 'Niemand angetroffen', text: 'Sackerl vor die Tür gestellt.', delivered: true }, 'done', '');
+        }
       });
     }
     return t;

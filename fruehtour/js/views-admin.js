@@ -35,21 +35,14 @@
   function Kartei({ s, admin: inAdmin }) {
     const admin = !!inAdmin && !!(s.caps && s.caps.isAdmin);
     const [q, setQ] = useState('');
-    const [openTour, setOpenTour] = useState(false);
     const rows = SEL.kartei(s, q);
-    const tour = admin && s.tour ? SEL.tourAddresses(s) : [];
     const del = async r => {
       if (await U.confirm({ title: 'Eintrag löschen?', text: `${r.label}: Beschreibung, Code und Fotos werden für alle gelöscht.`, ok: 'Löschen', danger: true })) { A.removeHelp(r.key); U.toast('Gelöscht'); }
     };
     const sub = r => [r.name, r.help.text, r.help.code ? 'Code ' + r.help.code : '', (r.help.photos || []).length ? U.plural(r.help.photos.length, 'Foto', 'Fotos') : '', r.help.navPoint ? 'Navigationspunkt' : ''].filter(Boolean).join(' · ') || 'Leer';
     return html`<div class="stack">
-      <${Note} icon="info">${SEL.mayWrite(s) ? 'Die Kundenkartei ist für alle sichtbar, die diese Seite nutzen dürfen. Neue Einträge legst du beim Fahren an: beim Stopp auf „Hilfe ergänzen“ tippen.' : 'Du kannst hier nur lesen. Deine Änderungen bleiben auf diesem Gerät.'}</${Note}>
+      <${Note} icon="info">${admin ? (SEL.mayWrite(s) ? 'Was du hier einträgst, sehen die Fahrer beim jeweiligen Stopp. Die Kartei selbst sehen nur Admins.' : 'Zentral speichern geht gerade nicht. Deine Änderungen bleiben auf diesem Gerät.') : 'Du kannst hier nur lesen.'}</${Note}>
       ${admin ? html`<button type="button" class="btn block" id="kartei-new" onClick=${() => U.showSheet(NewAddressSheet, {})}><${Icon} n="plus" />Neue Adresse</button>` : null}
-      ${tour.length ? html`<section class="panel flat stack-s"><button type="button" class="btn quiet block" style="justify-content:space-between;padding:0" aria-expanded=${openTour ? 'true' : 'false'} onClick=${() => setOpenTour(!openTour)}><span>Aktuelle Tour · ${tour.length} Stopps</span><${Icon} n=${openTour ? 'chevU' : 'chevD'} /></button>
-        ${openTour ? html`<ul class="list">${tour.map((t, i) => html`<li key=${t.key + i}><button type="button" class="item" onClick=${() => V.openHelp(t.key, t.label, { admin })}>
-          <span class="sign plain" style="min-width:40px;height:36px;font-size:20px">${t.no}</span>
-          <span class="grow"><span class="t" style="display:block;font-size:18px">${t.label}</span></span>
-          ${t.has ? html`<${Chip} tone="ok" icon="check">Eintrag</${Chip}>` : html`<${Chip}>noch leer</${Chip}>`}</button></li>`)}</ul>` : null}</section>` : null}
       <${Field} id="help-search" label="Suchen"><input class="input" id="help-search" type="search" placeholder="Straße, Ort oder Stichwort" value=${q} onInput=${e => setQ(e.target.value)} /></${Field}>
       ${rows.length ? html`<ul class="list" data-guide="kartei-list">${rows.map(r => html`<li key=${r.key}>
         <button type="button" class="item" onClick=${() => V.openHelp(r.key, r.label, { admin })}><span class="grow"><span class="t" style="display:block">${r.label}</span>
@@ -72,16 +65,27 @@
       const ok = await A.removeReport(r.owner, r.id);
       U.toast(ok ? 'Gelöscht' : 'Das hat nicht geklappt.', ok ? {} : { bad: true });
     };
+    const adopt = async () => {
+      const key = await A.adoptReport(r.owner, r.id);
+      if (!key) { U.toast('Das hat nicht geklappt.', { bad: true }); return; }
+      U.toast('In die Kartei übernommen');
+      V.openHelp(key, r.label, { admin: true });
+    };
+    const isHint = r.kind === 'hinweis';
     return html`<section class=${'panel stack-s report' + (done ? ' is-done' : '')} data-guide=${guide} aria-label=${'Meldung Stopp ' + r.no}>
-      <div class="row head"><div class="row wrapr grow" style="gap:6px">${done ? html`<${Chip} tone="ok" icon="check">erledigt</${Chip}>` : html`<${Chip} tone="bad" icon="alert">offen</${Chip}>`}${r.sample ? html`<${Chip} tone="info">Beispiel-Tour</${Chip}>` : null}</div>
+      <div class="row head"><div class="row wrapr grow" style="gap:6px">${done ? html`<${Chip} tone="ok" icon="check">erledigt</${Chip}>` : html`<${Chip} tone="bad" icon="alert">offen</${Chip}>`}
+        <${Chip} tone=${isHint ? 'info' : 'warn'}>${isHint ? 'Hinweis' : 'Problem'}</${Chip}>
+        ${r.delivered === true ? html`<${Chip} tone="ok" icon="check">zugestellt</${Chip}>` : r.delivered === false ? html`<${Chip} tone="bad">nicht zugestellt</${Chip}>` : null}${r.sample ? html`<${Chip} tone="info">Beispiel-Tour</${Chip}>` : null}</div>
         <button type="button" class="ib" data-act="del" aria-label="Meldung löschen" onClick=${del}><${Icon} n="trash" /></button></div>
-      <div class="why">${r.reason || 'Problem'}</div>
+      <div class="why">${r.reason || (isHint ? 'Hinweis' : 'Problem')}</div>
+      ${r.text ? html`<p class="rtext">${r.text}</p>` : null}
+      ${r.photo ? html`<button type="button" class="rphoto" aria-label="Foto zur Meldung groß" onClick=${() => U.showSheet(V.PhotoView, { photos: [{ id: r.photo.id, url: r.photo.url, caption: '' }], index: 0 })}><img src=${r.photo.url} alt="Foto zur Meldung" /></button>` : null}
       <div class="t2">Stopp ${r.no} · ${r.label}</div>
       ${r.name ? html`<div>${r.name}</div>` : null}
       <div class="muted" style="font-size:16px">${[r.tour, U.fmtDate(r.date), U.fmtTime(r.at), r.by].filter(Boolean).join(' · ')}</div>
       <div class="row wrapr" style="gap:8px;margin-top:4px">
         <button type="button" class="btn small grow" data-act="toggle" onClick=${toggle}><${Icon} n=${done ? 'undo' : 'check'} size=${22} />${done ? 'Wieder offen' : 'Erledigt'}</button>
-        ${r.helpKey ? html`<button type="button" class="btn small grow" data-act="help" onClick=${() => V.openHelp(r.helpKey, r.label, { admin: true })}><${Icon} n="key" size=${22} />${helpExists ? 'Hilfe öffnen' : 'Hilfe anlegen'}</button>` : null}
+        ${r.helpKey ? html`<button type="button" class="btn small grow" data-act="adopt" onClick=${adopt}><${Icon} n="key" size=${22} />In Kartei übernehmen</button>` : null}
       </div></section>`;
   }
   function Meldungen({ s }) {
@@ -95,7 +99,7 @@
     else if (st === 'laedt') body = html`<p class="muted" role="status">Meldungen werden geladen …</p>`;
     else if (st === 'fehler') body = html`<${Note} tone="bad" icon="alert">Die Meldungen konnten nicht geladen werden. Versuch es später nochmal.</${Note}>`;
     else if (!list.length) body = html`<p class="muted">${filter === 'offen' ? (all.length ? 'Keine offenen Meldungen.' : 'Noch keine Meldungen.') : 'Noch keine Meldungen.'}</p>`;
-    else body = html`<div class="stack">${list.map((r, i) => html`<${ReportCard} key=${r.owner + r.id} guide=${i === 0 ? 'report-first' : undefined} r=${r} helpExists=${!!(s.helps && s.helps[r.helpKey])} />`)}</div>`;
+    else body = html`<div class="stack">${list.map((r, i) => html`<${ReportCard} key=${r.owner + r.id} guide=${i === 0 ? 'report-first' : undefined} r=${r} />`)}</div>`;
     const openCount = all.filter(r => r.status !== 'erledigt').length, doneCount = all.length - openCount;
     return html`<div class="stack">
       ${st === 'bereit' && all.length ? html`<div class="row repbar"><span class="grow" id="rep-count">${openCount} offen${doneCount ? ' · ' + doneCount + ' erledigt' : ''}</span>
