@@ -86,10 +86,20 @@ await t('newStop: marks normalisiert, isNew bleibt in beide Richtungen', () => {
   eq([M.newStop({}).marks, M.newStop({}).isNew], [[], false]);
   eq(M.newStop({ marks: ['PRO'] }).isNew, false);
 });
-await t('packTasks und packSummary', () => {
-  eq(M.packTasks(M.newStop({ marks: ['NEU', 'PRO', 'RKL', 'TRG'] })), ['Preisliste beilegen', 'Isoliertasche beilegen']);
-  eq(M.packTasks(M.newStop({ marks: ['RKL', 'TRG'] })), []);
-  eq(M.packTasks(M.newStop({})), []);
+await t('packNotes, nicht abgehakt und packSummary', () => {
+  eq(M.packNotes(M.newStop({ marks: ['NEU', 'PRO', 'RKL', 'TRG'] })), [
+    { code: 'PRO', label: 'Probe', text: 'Preisliste beilegen', tone: 'info' },
+    { code: 'NEU', label: 'Neukunde', text: 'Morgengold Isoliertasche beifügen', tone: 'info' },
+    { code: 'RKL', label: 'Reklamation', text: 'bitte hier besonders aufpassen', tone: 'warn' }]);
+  eq(M.packNotes(M.newStop({ marks: ['TRG', 'XY'] })), []);
+  eq(M.packNotes(M.newStop({})), []);
+  const it = (q, n, p) => ({ qty: q, name: n, packed: p });
+  eq(M.notPacked({ items: [it(2, 'Krapfen', false), it(1, 'Semmel')] }), []);
+  eq(M.notPacked({ items: [it(2, 'Krapfen', true), it(1, 'Semmel', true)] }), []);
+  eq(M.notPacked({ items: [] }), []);
+  const part = { items: [it(3, 'Breze', true), it(2, 'Krapfen', false), it(1, 'Semmel')] };
+  eq(M.notPacked(part).map((i) => i.name), ['Krapfen', 'Semmel']);
+  eq(M.notPackedText(part), '2 × Krapfen, 1 × Semmel');
   eq(M.packSummary({ stops: [M.newStop({ marks: ['PRO'] }), M.newStop({ marks: ['PRO', 'NEU'] }), M.newStop({ marks: ['TRG'] })] }), ['2 Preislisten', '1 Isoliertasche']);
   eq(M.packSummary({ stops: [M.newStop({ marks: ['RKL'] })] }), []);
   const st = M.sampleTour().stops;
@@ -299,7 +309,7 @@ await t('Packen und Ladeliste', () => {
   a.togglePacked(id, 0);
   a.packAll(st.getState().tour.stops[1].id, true);
   const pp = S.packProgress(st.getState().tour);
-  eq([pp.packed, pp.stopsPacked, pp.loadChecked], [1 + 3, 1, 1]);
+  eq([pp.packed, pp.stopsPacked], [1 + 3, 1]);
   a.setPhase('fahren');
   const s = st.getState();
   eq([s.screen, s.tour.phase], ['fahren', 'fahren']); ok(s.tour.startedAt > 0);

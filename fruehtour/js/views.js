@@ -208,11 +208,12 @@
     const flags = st => html`${V.MarkChips({ stop: st })}${(st.unsure || st.cut) ? html`<${Chip} tone="warn" icon="alert">${st.cut ? 'abgeschnitten' : 'prüfen'}</${Chip}>` : null}`;
     return html`<div class="wrap page has-bar stack">
       <div>
-        <div class="row"><h2 class="h2 grow">${tour.title || 'Tour'}</h2>${tour.sample ? html`<${Chip} tone="info">Beispiel</${Chip}>` : null}${tour.readBy === 'pdf' ? html`<${Chip} tone="info" icon="file">aus PDF gelesen</${Chip}>` : null}</div>
+        <h2 class="h2">${tour.title || 'Tour'}</h2>
+        ${tour.sample || tour.readBy === 'pdf' || (chk.hasTotals && rowsBad.length === 0) ? html`<div class="row wrapr" style="gap:6px;margin:4px 0">${tour.sample ? html`<${Chip} tone="info">Beispiel</${Chip}>` : null}${tour.readBy === 'pdf' ? html`<${Chip} tone="info" icon="file">aus PDF gelesen</${Chip}>` : null}${chk.hasTotals && rowsBad.length === 0 ? html`<span data-guide="pruefen-check"><${Chip} tone="ok" icon="check">Stückzahl stimmt</${Chip}></span>` : null}</div>` : null}
         <div class="muted">${[U.fmtDate(tour.date), tour.depot, U.plural(tour.stops.length, 'Stopp', 'Stopps'), pieces + ' Stück'].filter(Boolean).join(' · ')}</div>
       </div>
 
-      ${chk.hasTotals ? (rowsBad.length === 0 ? html`<${Note} tone="ok" icon="check" guide="pruefen-check"><b>Summen stimmen:</b> ${sumRead} von ${sumList} Stück</${Note}>`
+      ${chk.hasTotals ? (rowsBad.length === 0 ? null
         : html`<${Note} tone="warn" icon="alert" guide="pruefen-check"><b>Summen weichen ab</b> (${sumRead} von ${sumList} Stück)<ul style="margin:6px 0 0;padding-left:20px">${rowsBad.map(r => html`<li key=${r.name}>${r.name}: Liste ${r.list}, gelesen ${r.read}</li>`)}</ul></${Note}>`)
         : html`<${Note} icon="info" guide="pruefen-check">Keine Summenliste gelesen. Die Kontrolle entfällt.</${Note}>`}
       ${gaps.length ? html`<${Note} tone="warn" icon="alert"><b>Fehlende Nummern:</b> ${gaps.join(', ')}</${Note}>` : null}
@@ -221,11 +222,11 @@
       ${tour.suggestError ? html`<${Note} tone="bad" icon="alert">${tour.suggestError}</${Note}>` : null}
       ${tour.suggestion ? html`<${SuggestPanel} tour=${tour} />` : null}
 
-      ${read ? html`<button type="button" class="btn block" id="suggest" data-guide="pruefen-suggest" disabled=${busy || tour.suggesting || tour.stops.length < 3} onClick=${suggest}><${Icon} n="route" />${(busy || tour.suggesting) ? 'Claude denkt …' : 'Reihenfolge vorschlagen'}</button>` : null}
       <div class="row">
         <button type="button" class="btn grow small" aria-pressed=${moving ? 'true' : 'false'} style=${moving ? { borderColor: 'var(--accent)' } : null} onClick=${() => setMoving(!moving)}><${Icon} n="up" size=${20} />${moving ? 'Fertig' : 'Verschieben'}</button>
         <button type="button" class="btn grow small" onClick=${() => { A.resetOrder(); U.toast('Reihenfolge wie auf der Liste'); }}>Wie auf der Liste</button>
       </div>
+      ${read ? html`<button type="button" class="btn block small" id="suggest" data-guide="pruefen-suggest" disabled=${busy || tour.suggesting || tour.stops.length < 3} onClick=${suggest}><${Icon} n="route" />${(busy || tour.suggesting) ? 'Claude denkt …' : html`Reihenfolge vorschlagen <${Chip} tone="info">Beta</${Chip}>`}</button>` : null}
 
       <ol class="list" aria-label="Stopps">${tour.stops.map((st, i) => html`<li key=${st.id} data-guide=${i < 3 ? 'stops-first' : undefined}>
         <button type="button" class="item" onClick=${() => U.showSheet(StopEdit, { stopId: st.id })} aria-label=${`Stopp ${st.no} bearbeiten`}>
@@ -253,29 +254,27 @@
 
   // ===================================================================== Packen
   function Packen({ s }) {
-    const tour = s.tour; const [ownTab, setTab] = useState('lade');
+    const tour = s.tour; const [ownTab, setTab] = useState('sack');
     // In der Führung bestimmt sie den Reiter
     const tab = s.demo && s.guideView && s.guideView.packTab ? s.guideView.packTab : ownTab;
     if (!tour) return html`<${Empty} />`;
     const load = SEL.loadList(tour) || [];
     let total = 0, packed = 0;
     tour.stops.forEach(st => (st.items || []).forEach(it => { total++; if (it.packed) packed++; }));
-    const tasks = st => App.model.packTasks(st);
     const extra = App.model.packSummary(tour);
-    const loadDone = load.filter(l => l.checked).length;
-    const pct = tab === 'lade' ? (load.length ? loadDone / load.length * 100 : 0) : (total ? packed / total * 100 : 0);
-    const label = tab === 'lade' ? `${loadDone} von ${load.length} Artikeln geladen` : `${packed} von ${total} Positionen gepackt`;
+    const pieces = load.reduce((n, l) => n + (Number(l.qty) || 0), 0);
     return html`<div class="wrap page has-bar stack">
-      <${Seg} label="Ansicht" value=${tab} onChange=${setTab} options=${[{ value: 'lade', label: 'Ladeliste' }, { value: 'sack', label: 'Sackerl' }]} />
-      <div class="stack-s"><div class="row"><span class="grow" style="font-weight:600">${label}</span></div><${Progress} value=${pct} tone="ok" /></div>
-      ${tab === 'lade' ? html`<div class="stack-s">${load.map((l, i) => html`<${V.ArticleRow} key=${l.key} s=${s} guide=${i < 3 ? 'load-first' : undefined} checked=${l.checked} qty=${l.qty} name=${l.name} onToggle=${() => A.toggleLoad(l.key)} />`)}
-          ${!load.length ? html`<p class="muted">Keine Artikel in dieser Tour.</p>` : null}
-          ${extra.length ? html`<div class="packtask" id="load-extra" role="note"><b>Dazu:</b> ${extra.join(' · ')}</div>` : null}</div>`
+      <${Seg} label="Ansicht" value=${tab} onChange=${setTab} options=${[{ value: 'sack', label: 'Sackerl' }, { value: 'lade', label: 'Übersicht' }]} />
+      ${extra.length ? html`<div class="packtask" id="load-extra" role="note"><b>Mitnehmen:</b> ${extra.join(' · ')}</div>` : null}
+      ${tab === 'lade' ? html`<div class="stack-s"><div class="row"><span class="grow" style="font-weight:600">${load.length} Artikel · ${pieces} Stück</span></div></div>`
+        : html`<div class="stack-s"><div class="row"><span class="grow" style="font-weight:600">${packed} von ${total} Positionen gepackt</span></div><${Progress} value=${total ? packed / total * 100 : 0} tone="ok" /></div>`}
+      ${tab === 'lade' ? html`<div class="stack-s">${load.map((l, i) => html`<${V.ArticleRow} key=${l.key} s=${s} guide=${i < 3 ? 'load-first' : undefined} qty=${l.qty} name=${l.name} />`)}
+          ${!load.length ? html`<p class="muted">Keine Artikel in dieser Tour.</p>` : null}</div>`
         : html`<div class="stack">${tour.stops.map((st, si) => { const all = (st.items || []).every(it => it.packed) && (st.items || []).length > 0;
           return html`<section class="panel stack-s" key=${st.id} data-guide=${si === 0 ? 'sack-first' : undefined} aria-label=${'Sackerl Stopp ' + st.no}>
             <div class="row"><span class=${'sign' + (all ? ' done' : '')}>${st.no}</span><div class="grow"><div class="num" style="font-size:22px;line-height:1.1">${st.address}</div><div class="muted" style="font-size:16px">${[st.city, st.name].filter(Boolean).join(' · ')}</div>
-              ${(st.marks || []).includes('RKL') ? html`<div style="margin-top:4px"><${Chip} tone="warn" icon="alert">Reklamation</${Chip}></div>` : null}</div></div>
-            ${tasks(st).length ? html`<div class="packtask" role="note"><b>Dazu:</b> ${tasks(st).join(' · ')}</div>` : null}
+              </div></div>
+            ${App.model.packNotes(st).map(n => html`<div class=${'packnote' + (n.tone === 'warn' ? ' warn' : '')} key=${n.code} role="note"><b>${n.label}</b> – ${n.text}</div>`)}
             ${(st.items || []).map((it, i) => html`<${V.ArticleRow} key=${i} s=${s} checked=${!!it.packed} qty=${it.qty} name=${it.name} onToggle=${() => A.togglePacked(st.id, i)} />`)}
             <div class="bagsrow"><span class="lbl">Sackerl</span>
               <div class="seg" role="group" data-role="bags" aria-label=${'Anzahl Sackerl Stopp ' + st.no}>${[1, 2, 3, 4].map(n => html`<button type="button" key=${n} data-bags=${n} aria-pressed=${(st.bags || 1) === n ? 'true' : 'false'} onClick=${() => A.setBags(st.id, n)}>${n}</button>`)}</div></div>

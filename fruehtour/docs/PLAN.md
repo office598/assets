@@ -408,3 +408,12 @@ Nach der ersten Tour als unnötig gestrichen: der Knopf „Vorlesen“ am Fahren
 - Packen, Reiter „Sackerl“: je Stopp direkt über „Alles gepackt“ eine Zeile „Sackerl“ mit den Knöpfen 1 2 3 4 (`data-role="bags"`, `data-bags`, `aria-pressed`, mindestens 48 × 48 px). Ein Tipp setzt den Wert.
 - Fahren: Der Inhalt-Knopf zeigt „Inhalt · 20 Stück · 2 Sackerl“. Ab 2 Sackerl steht unter dem Namen ein auffälliger Block mit Sackerl-Symbol und „2 Sackerl“ (`#stop-bags`, Warnton); bei „Danach“ kommt dann der Hinweis „2 Sackerl“ zu den Markierungen.
 - Führung: Schritt „Ein Sackerl je Stopp“ nennt die Anzahl in einem Satz; es bleiben 27 Schritte.
+
+### 10.10 Prüfen und Packen – Rückmeldungen
+
+- Prüfen: Stimmen die Stückzahlen, steht statt der grünen Notiz nur der Chip „Stückzahl stimmt“ in der Kopfzeile (`data-guide="pruefen-check"` bleibt in allen drei Fällen an einem Element). Abweichung und „Keine Summenliste“ bleiben als Notiz. Die Zeile „Verschieben / Wie auf der Liste“ steht jetzt über dem Knopf „Reihenfolge vorschlagen“ (`btn block small`, Badge „Beta“; `#suggest` und `pruefen-suggest` unverändert).
+- Packen: Vorgabe ist der Reiter „Sackerl“ (`'sack'`), danach „Übersicht“ (intern weiter `'lade'`). Die Übersicht ist nur Anzeige: Menge, Name und Produktbild-Knopf je Artikel, keine Kästchen, „52 Artikel · 331 Stück“ statt Fortschrittsbalken. `toggleLoad` und `tour.load` bleiben im Store, die Oberfläche zeigt keinen „geladen“-Stand mehr (`packProgress` ohne `loadTotal`/`loadChecked`).
+- „Mitnehmen: 5 Preislisten · 2 Isoliertaschen“ (`#load-extra`) steht in beiden Reitern direkt unter dem Umschalter, leer ausgeblendet.
+- Vermerke je Stopp: `M.packNotes(stop)` liefert `[{ code, label, text, tone }]` (Texte in `MARKS.note`, ersetzt `packTasks`): „Probe – Preisliste beilegen“, „Neukunde – Morgengold Isoliertasche beifügen“, „Reklamation – bitte hier besonders aufpassen“ (Warnton), je eine Zeile; Trinkgeld und unbekannte Vermerke ohne Zeile.
+- Fahren: Ist ein Stopp nur teilweise abgehakt (mindestens eine Position `packed === true` und eine nicht), steht unter dem Sackerl-Block `#stop-notpacked` (Warnton) „Beim Packen nicht abgehakt: 2 × Krapfen, 1 × Semmel“. Regel: `M.notPacked(stop)` / `M.notPackedText(stop)`. Nichts abgehakt oder alles abgehakt: kein Block.
+- Führung: Schritt „Reihenfolge“ nennt „Beta“, Schritt „Ladeliste“ heißt „Übersicht“; es bleiben 27 Schritte.

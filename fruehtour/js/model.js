@@ -102,9 +102,9 @@
   }
   // ---------- Vermerke (rechts neben dem Namen auf der Liste) ----------
   var MARKS = {
-    PRO: { label: 'Probe', task: 'Preisliste beilegen', tone: 'info' },
-    NEU: { label: 'Neukunde', task: 'Isoliertasche beilegen', tone: 'info' },
-    RKL: { label: 'Reklamation', hint: 'Letztes Mal ging etwas schief – besonders sorgfältig packen und zustellen.', tone: 'warn' },
+    PRO: { label: 'Probe', note: 'Preisliste beilegen', tone: 'info' },
+    NEU: { label: 'Neukunde', note: 'Morgengold Isoliertasche beifügen', tone: 'info' },
+    RKL: { label: 'Reklamation', note: 'bitte hier besonders aufpassen', hint: 'Letztes Mal ging etwas schief – besonders sorgfältig packen und zustellen.', tone: 'warn' },
     TRG: { label: 'Trinkgeld', tone: 'muted' }
   };
   var MARK_ORDER = ['PRO', 'NEU', 'RKL', 'TRG'];
@@ -123,14 +123,26 @@
     return known.concat(other);
   }
   function hasMark(stop, code) { return !!stop && Array.isArray(stop.marks) && stop.marks.indexOf(code) >= 0; }
-  // Aufgaben beim Packen, in der Reihenfolge der Vermerke
-  function packTasks(stop) {
+  // Zeilen beim Packen, eine je Vermerk mit Text, in der Reihenfolge der Vermerke
+  function packNotes(stop) {
     var out = [];
-    ((stop && stop.marks) || []).forEach(function (c) { if (MARKS[c] && MARKS[c].task) out.push(MARKS[c].task); });
+    ((stop && stop.marks) || []).forEach(function (c) {
+      if (MARKS[c] && MARKS[c].note) out.push({ code: c, label: MARKS[c].label, text: MARKS[c].note, tone: MARKS[c].tone });
+    });
     return out;
   }
+  // Beim Packen nicht abgehakte Positionen, nur wenn der Stopp teilweise abgehakt ist (sonst [])
+  function notPacked(stop) {
+    var its = (stop && stop.items) || [];
+    var some = its.some(function (i) { return i.packed === true; });
+    var rest = its.filter(function (i) { return i.packed !== true; });
+    return some && rest.length ? rest : [];
+  }
+  function notPackedText(stop) {
+    return notPacked(stop).map(function (i) { return i.qty + ' × ' + i.name; }).join(', ');
+  }
   var PACK_NOUN = { PRO: ['Preisliste', 'Preislisten'], NEU: ['Isoliertasche', 'Isoliertaschen'] };
-  // Für die Ladeliste: was der Fahrer zusätzlich mitnehmen muss, z. B. ['5 Preislisten', '2 Isoliertaschen']
+  // Für die Übersicht: was der Fahrer zusätzlich mitnehmen muss, z. B. ['5 Preislisten', '2 Isoliertaschen']
   function packSummary(tour) {
     var n = {};
     ((tour && tour.stops) || []).forEach(function (st) { ((st && st.marks) || []).forEach(function (c) { if (PACK_NOUN[c]) n[c] = (n[c] || 0) + 1; }); });
@@ -375,7 +387,7 @@
     normKey: normKey, helpKey: helpKey, productKey: productKey, helpLabel: helpLabel,
     parseMoney: parseMoney, fmtMoney: fmtMoney, fmtKm: fmtKm, pad2: pad2,
     defaultSettings: defaultSettings, defaultCaps: defaultCaps, defaultState: defaultState,
-    normReport: normReport, sameReport: sameReport, reportText: reportText, cleanText: cleanText, newStop: newStop, normBags: normBags, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packTasks: packTasks, packSummary: packSummary,
+    normReport: normReport, sameReport: sameReport, reportText: reportText, cleanText: cleanText, newStop: newStop, normBags: normBags, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packNotes: packNotes, notPacked: notPacked, notPackedText: notPackedText, packSummary: packSummary,
     pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress,
     totalsCheck: totalsCheck, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps,
     normTourList: normTourList, normStatus: normStatus, normAlarm: normAlarm, DEFAULT_ALARM: DEFAULT_ALARM

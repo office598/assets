@@ -208,6 +208,8 @@ svg { flex: none; }
 .stopcard .ablage .lbl { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .stopcard .bagsblock { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--warn-soft); color: var(--warn); border-left: 5px solid var(--warn); display: flex; align-items: center; gap: 10px; font-size: 24px; line-height: 1.2; }
 .stopcard .bagsblock b { font-weight: 800; }
+.stopcard .notpacked { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--warn-soft); color: var(--warn); border-left: 5px solid var(--warn); display: flex; align-items: flex-start; gap: 10px; font-size: 20px; line-height: 1.25; font-weight: 400; overflow-wrap: anywhere; }
+.stopcard .notpacked svg { flex: none; margin-top: 2px; }
 .bagsrow { display: flex; align-items: center; gap: 12px; }
 .bagsrow .lbl { font-family: var(--font-head); font-weight: 600; font-size: 18px; flex: 0 0 auto; }
 .bagsrow .seg { flex: 1 1 auto; min-width: 0; max-width: 260px; margin-left: auto; }
@@ -409,6 +411,10 @@ video.vid { width: 100%; max-height: 70vh; border-radius: 12px; background: #000
 /* Vermerke: Packaufgaben, Umschalter im Editor, Hinweis bei Reklamation */
 .packtask { padding: 10px 14px; border: 2px solid var(--accent); border-radius: var(--r-ctl); font-size: 18px; line-height: 1.3; }
 .packtask b { color: var(--accent-text); }
+.packnote { padding: 8px 12px; border-left: 5px solid var(--accent); border-radius: var(--r-ctl); background: var(--surface-2); font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
+.packnote b { font-weight: 800; }
+.packnote.warn { border-left-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.checkrow.readonly .check { cursor: default; padding-left: 14px; }
 .markbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .markbtn { flex-direction: column; gap: 0; min-height: 56px; padding: 6px 10px; line-height: 1.15; }
 .markbtn b { font-size: 20px; } .markbtn span { font-size: 15px; font-weight: 500; opacity: .85; }

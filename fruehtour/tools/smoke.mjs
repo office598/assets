@@ -140,9 +140,42 @@ function stepper(page, errs) {
   await step('Sheet', async () => { await page.waitForSelector('[role=dialog] #edit-address', { timeout: 3000 }); });
   await click('Sheet schließen', '[role=dialog] button[aria-label="Schließen"]');
   await click('Weiter zum Packen', 'button:has-text("Weiter zum Packen")'); await expect('packen');
-  await click('Ladeliste abhaken', '.checkrow .check >> nth=0');
+  await step('Packen öffnet auf Sackerl', async () => {
+    const pr = await page.locator('.page [aria-label=Ansicht] button[aria-pressed=true]').first().innerText();
+    if (!/Sackerl/.test(pr)) throw new Error('Reiter ' + pr);
+    const labels = await page.locator('.page [aria-label=Ansicht] button').allInnerTexts();
+    if (labels.join('|') !== 'Sackerl|Übersicht') throw new Error('Reiter-Reihenfolge ' + labels.join('|'));
+    if (!(await page.locator('section[aria-label^="Sackerl Stopp"]').count())) throw new Error('keine Sackerl-Karten');
+  });
   await step('Vorschaubild-Knopf nicht im Abhak-Knopf', async () => { const n = await page.locator('.check .pthumb, button button').count(); if (n) throw new Error('Knopf im Knopf'); });
+  // Übersicht: nur Anzeige, alle Artikel mit Menge, keine Kästchen
+  await click('Übersicht', '.seg button:has-text("Übersicht")');
+  await step('Übersicht listet Artikel ohne Kästchen', async () => {
+    const want = await page.evaluate(() => App.sel.loadList(App.store.getState().tour).length);
+    const rows = await page.locator('.checkrow').count();
+    if (rows !== want || !want) throw new Error('Zeilen ' + rows + ' statt ' + want);
+    if (await page.locator('.checkrow [role=checkbox], .checkrow .box').count()) throw new Error('Kästchen in der Übersicht');
+    if (!/^\d+ Artikel · \d+ Stück$/.test((await page.locator('.wrap > .stack-s .grow').first().innerText()).trim())) throw new Error('Kopfzeile');
+    if (await page.locator('[role=progressbar]').count()) throw new Error('Fortschrittsbalken in der Übersicht');
+    if (/geladen/.test(await page.evaluate(() => document.getElementById('app').innerText))) throw new Error('„geladen“ sichtbar');
+    if (!/^\d+ ×/.test(await page.locator('.checkrow .qty').first().innerText())) throw new Error('Menge fehlt');
+    const th = page.locator('.checkrow .pthumb').first();
+    if (await th.count()) { await th.click(); await page.waitForSelector('[role=dialog]', { timeout: 3000 }); await page.locator('[role=dialog] button[aria-label="Schließen"]').first().click(); await page.waitForTimeout(200); }
+  });
   await click('Sackerl', '.seg button:has-text("Sackerl")');
+  // Vermerk Probe: eine Zeile „Probe – Preisliste beilegen“; teilweise Abhaken am Stopp 2
+  await step('Vermerk Probe und teilweise abhaken', async () => {
+    await page.evaluate(() => { const t = App.store.getState().tour; App.actions.updateStop(t.stops[1].id, { marks: ['PRO'] }); });
+    await page.waitForTimeout(200);
+    const sec = page.locator('section[aria-label^="Sackerl Stopp"]').nth(1);
+    const pn = (await sec.locator('.packnote').allInnerTexts()).map(x => x.trim());
+    if (pn.length !== 1 || pn[0] !== 'Probe – Preisliste beilegen') throw new Error('Zeilen ' + JSON.stringify(pn));
+    const n = await sec.locator('.check').count();
+    if (n < 2) throw new Error('zu wenige Positionen im Stopp 2');
+    await sec.locator('.check').first().click(); await page.waitForTimeout(150);
+    const r = await page.evaluate(() => App.store.getState().tour.stops[1].items.map(i => !!i.packed));
+    if (!r[0] || r.every(Boolean)) throw new Error('Abhaken ' + JSON.stringify(r));
+  });
   // Anzahl Sackerl: beim zweiten Stopp zwei Sackerl, ein Tipp in der Packansicht
   let bagsId = '';
   await step('Anzahl Sackerl setzen', async () => {
@@ -231,6 +264,8 @@ function stepper(page, errs) {
     const sb = page.locator('#stop-bags'); await sb.waitFor({ timeout: 2000 });
     if (!/2 Sackerl/.test(await sb.innerText())) throw new Error('#stop-bags: ' + await sb.innerText());
     if (!/Inhalt · \d+ Stück · 2 Sackerl/.test(await tg.innerText())) throw new Error('Inhalt-Knopf ohne 2 Sackerl');
+    const np = page.locator('#stop-notpacked'); await np.waitFor({ timeout: 2000 });
+    if (!/^Beim Packen nicht abgehakt: \d+ × .+/.test((await np.innerText()).trim())) throw new Error('#stop-notpacked: ' + await np.innerText());
     if (await page.locator('.stopcard .items').count()) throw new Error('Artikel sichtbar');
     await tg.click(); await page.waitForTimeout(150);
     if ((await tg.getAttribute('aria-expanded')) !== 'true' || !(await page.locator('.stopcard .items').count())) throw new Error('Aufklappen geht nicht');
@@ -402,7 +437,8 @@ function stepper(page, errs) {
     await page.waitForTimeout(200);
     const t = await body();
     if (!/aus PDF gelesen/.test(t)) throw new Error('Chip „aus PDF gelesen“ fehlt');
-    if (!/Summen stimmen/.test(t)) throw new Error('Prüfzeile fehlt');
+    if (!/Stückzahl stimmt/.test(t)) throw new Error('Chip „Stückzahl stimmt“ fehlt');
+    if (/Summen stimmen/.test(t)) throw new Error('grüne Notiz trotz Chip');
     if (!/35 Stopps/.test(t)) throw new Error('Kopfzeile ohne 35 Stopps');
   });
   if ((await claudeCalls()) !== c0) errs.push('Claude wurde für ein lesbares PDF aufgerufen');

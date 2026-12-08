@@ -114,6 +114,10 @@
   }
   // Abhak-Zeile mit Vorschaubild: kein Knopf im Knopf
   function ArticleRow({ s, checked, onToggle, qty, name, guide }) {
+    // Ohne onToggle: nur Anzeige (Übersicht beim Packen), kein Abhaken
+    if (!onToggle) return html`<div class="checkrow readonly" data-guide=${guide}>
+      <div class="check">${qty != null ? html`<span class="qty">${qty} ×</span>` : null}<span class="txt">${name}</span></div>
+      <${ThumbBtn} s=${s} name=${name} /></div>`;
     return html`<div class=${'checkrow' + (checked ? ' is-checked' : '')} data-guide=${guide}>
       <button type="button" class="check" role="checkbox" aria-checked=${checked ? 'true' : 'false'} onClick=${onToggle}>
         <span class="box">${checked ? html`<${Icon} n="check" size=${22} />` : null}</span>

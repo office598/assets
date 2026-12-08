@@ -325,6 +325,7 @@
           <div class="grow"><div class="addr" id="stop-address">${cur.address}</div><div class="city">${[cur.plz, cur.city].filter(Boolean).join(' ')}</div></div></div>
         ${cur.name ? html`<div class="who">${cur.name}</div>` : null}
         ${(cur.bags || 1) >= 2 ? html`<div class="bagsblock" id="stop-bags"><${Icon} n="bag" size=${28} /><b>${cur.bags} Sackerl</b></div>` : null}
+        ${App.model.notPacked(cur).length ? html`<div class="notpacked" id="stop-notpacked"><${Icon} n="alert" size=${24} /><span>Beim Packen nicht abgehakt: ${App.model.notPackedText(cur)}</span></div>` : null}
         ${cur.note ? html`<div class="ablage" data-guide="ablage"><div class="lbl"><${Icon} n="bag" size=${20} />Ablage</div><div class="txt">${cur.note}</div></div>` : null}
         ${((cur.marks || []).length || cur.unsure || cur.cut) ? html`<div class="chips">${V.MarkChips({ stop: cur })}${cur.unsure ? html`<${Chip} tone="warn" icon="alert">Unsicher gelesen: ${cur.unsure}</${Chip}>` : null}${cur.cut ? html`<${Chip} tone="warn" icon="alert">Zettel abgeschnitten</${Chip}>` : null}</div>` : null}
         ${(cur.marks || []).includes('RKL') ? html`<div class="rkl-hint">${App.model.MARKS.RKL.hint}</div>` : null}

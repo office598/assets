@@ -147,10 +147,9 @@
       its.forEach(function (i) { lines += 1; if (i.packed) packed += 1; else all = false; });
       if (all) stopsPacked += 1;
     });
-    var ll = loadList(tour), lc = ll.filter(function (r) { return r.checked; }).length;
     return {
       packed: packed, done: packed, total: lines, pct: lines ? Math.round(packed / lines * 100) : 0,
-      stops: stops, stopsPacked: stopsPacked, loadTotal: ll.length, loadChecked: lc
+      stops: stops, stopsPacked: stopsPacked
     };
   }
   function loadList(tour) {
