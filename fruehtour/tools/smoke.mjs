@@ -507,7 +507,7 @@ if (mock) {
 if (mock) {
   const errs = [];
   const { ctx, page } = await open(390, 844, errs, true, { level: 'owner' });
-  const { step, click, expect, text } = stepper(page, errs);
+  const { step, click, expect, text, st } = stepper(page, errs);
   const wrote = re => page.evaluate(s => __mockClaude.writes.some(w => new RegExp(s).test(w.path)), re.source);
   await step('Admin-Knopf nur auf der Startseite', async () => {
     await page.waitForSelector('#start-admin', { timeout: 3000 });
