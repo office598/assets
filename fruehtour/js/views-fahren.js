@@ -17,6 +17,24 @@
       ${p && p.caption ? html`<p style="margin-top:8px">${p.caption}</p>` : null}</${Sheet}>`;
   }
 
+  // ---------- Video abspielen ----------
+  const fmtMB = n => String(Math.round((n || 0) / 1048576 * 10) / 10).replace('.', ',') + ' MB';
+  // src wird erst gesetzt, wenn das Fenster offen ist: vorher lädt nichts
+  function VideoSheet({ close, video, title }) {
+    const ref = useRef(null);
+    const [bad, setBad] = useState(false);
+    useEffect(() => {
+      const el = ref.current;
+      if (el) el.src = video.url;
+      return () => { try { if (el) { el.pause(); el.removeAttribute('src'); el.load(); } } catch (e) { /* egal */ } };
+    }, []);
+    return html`<${Sheet} title=${title} onClose=${close}>
+      ${bad ? html`<${Note} icon="info">Dieses Video lässt sich auf diesem Handy nicht abspielen.</${Note}>` : null}
+      <video ref=${ref} class="vid" controls playsinline preload="metadata" style=${bad ? { display: 'none' } : null} onError=${() => setBad(true)}></video></${Sheet}>`;
+  }
+  function videoLabel(list, i) { return list.length > 1 ? 'Video ' + (i + 1) : 'Video'; }
+  function playVideo(list, i) { U.showSheet(VideoSheet, { video: list[i], title: videoLabel(list, i) }); }
+
   // ---------- Zugangshilfe bearbeiten ----------
   function parseNav(t) {
     const m = /(-?\d{1,3}(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:[.,]\d+)?)/.exec(String(t || ''));
@@ -36,6 +54,32 @@
     const [nav, setNav] = useState(h.navPoint ? h.navPoint.lat + ', ' + h.navPoint.lng : '');
     const [busy, setBusy] = useState(false);
     const photos = h.photos || [];
+    const videos = h.videos || [];
+    const [vbusy, setVbusy] = useState(false);
+    const [vmsg, setVmsg] = useState('');
+    const videoMsg = r => {
+      const mbs = r.sizeMB != null ? String(r.sizeMB).replace('.', ',') : '';
+      switch (r.reason) {
+        case 'too_big': return mbs ? `Das Video hat ${mbs} MB. Mehr als 20 MB gehen nicht – bitte kürzer aufnehmen oder teilen.` : 'Das Video ist größer als 20 MB. Bitte kürzer aufnehmen oder teilen.';
+        case 'type': return 'Dieses Videoformat geht nicht. Erlaubt sind MP4 und WebM.';
+        case 'max': return 'Mehr als 3 Videos gehen nicht.';
+        case 'forbidden': return 'Videos können nur Admins hinzufügen.';
+        case 'no_upload': return 'Hochladen geht hier gerade nicht.';
+        case 'demo': return 'In der Vorführung geht das nicht.';
+        case 'upload': return r.detail === 'too_large' ? 'Das Video ist zu groß. Bitte kürzer aufnehmen oder teilen.' : r.detail === 'unsupported_type' ? 'Dieses Videoformat geht nicht. Erlaubt sind MP4 und WebM.' : 'Das Hochladen hat nicht geklappt. Versuch es später nochmal.';
+        default: return 'Das Video konnte nicht hinzugefügt werden.';
+      }
+    };
+    const addVideo = async e => {
+      const f = (e.target.files || [])[0]; e.target.value = '';
+      if (!f) return;
+      setVmsg(''); setVbusy(true);
+      try {
+        await A.saveHelp(helpKey, { text, code, navPoint: parseNav(nav), label: title, ...extra() });
+        const r = await A.addHelpVideo(helpKey, f);
+        if (r && r.ok === false) setVmsg(videoMsg(r));
+      } finally { setVbusy(false); }
+    };
     const navBad = nav.trim() && !parseNav(nav);
     const addPhoto = async e => {
       const files = Array.from(e.target.files || []); e.target.value = '';
@@ -70,6 +114,17 @@
             <label class="btn filebtn grow stack-label" aria-disabled=${busy ? 'true' : 'false'}><${Icon} n="image" />Aus Fotos<input type="file" id="help-file" accept="image/*" multiple onChange=${addPhoto} disabled=${busy} /></label>
             <label class="btn filebtn grow stack-label"><${Icon} n="camera" />Kamera<input type="file" id="help-cam" accept="image/*" capture="environment" onChange=${addPhoto} disabled=${busy} /></label></div>` : null}
         </div>
+        ${admin && s.caps && s.caps.assets ? html`<div class="field" id="help-videos"><span class="lbl">Videos (${videos.length} von 3)</span>
+          ${videos.length ? html`<ul class="vlist">${videos.map((v, i) => html`<li key=${v.id}><span class="grow">Video ${i + 1} · ${fmtMB(v.size)}</span>
+            <button type="button" class="ib" aria-label=${'Video ' + (i + 1) + ' abspielen'} onClick=${() => playVideo(videos, i)}><${Icon} n="play" /></button>
+            <button type="button" class="ib" aria-label=${'Video ' + (i + 1) + ' entfernen'} disabled=${vbusy} onClick=${() => A.removeHelpVideo(helpKey, v.id)}><${Icon} n="x" /></button></li>`)}</ul>` : null}
+          ${videos.length < 3 ? html`<div class="row" style="margin-top:10px">
+            <label class="btn filebtn grow stack-label" aria-disabled=${vbusy ? 'true' : 'false'}><${Icon} n="image" />Aus Fotos<input type="file" id="help-video" accept="video/*" onChange=${addVideo} disabled=${vbusy} /></label>
+            <label class="btn filebtn grow stack-label" aria-disabled=${vbusy ? 'true' : 'false'}><${Icon} n="camera" />Kamera<input type="file" id="help-video-cam" accept="video/*" capture="environment" onChange=${addVideo} disabled=${vbusy} /></label></div>` : null}
+          ${vbusy ? html`<p class="hint" role="status" id="video-busy">Video wird hochgeladen … Bitte warten.</p>` : null}
+          ${vmsg ? html`<p class="hint" role="alert" id="video-msg" style="color:var(--bad)">${vmsg}</p>` : null}
+          <p class="hint">Kurze Clips bis 20 MB, das sind etwa 10 bis 20 Sekunden. Längere Videos bitte in mehrere Clips teilen.</p>
+        </div>` : null}
       </div></${Sheet}>`;
   }
   const NAMES_KEY = 'fruehtour-helpnames';
@@ -185,6 +240,7 @@
     const eta = prog.done >= 3 ? SEL.eta(s) : null;
     const help = SEL.helpFor(s, cur);
     const photos = (help && help.photos) || [];
+    const videos = (help && help.videos) || [];
     const open = expId === cur.id;
     const pcs = SEL.pieces(cur);
     const nextHelp = (() => { const h = next ? SEL.helpFor(s, next) : null; return !!(h && (h.text || h.code || (h.photos || []).length)); })();
@@ -260,9 +316,10 @@
         ${cur.note ? html`<div class="ablage" data-guide="ablage"><div class="lbl"><${Icon} n="bag" size=${20} />Ablage</div><div class="txt">${cur.note}</div></div>` : null}
         ${((cur.marks || []).length || cur.unsure || cur.cut) ? html`<div class="chips">${V.MarkChips({ stop: cur })}${cur.unsure ? html`<${Chip} tone="warn" icon="alert">Unsicher gelesen: ${cur.unsure}</${Chip}>` : null}${cur.cut ? html`<${Chip} tone="warn" icon="alert">Zettel abgeschnitten</${Chip}>` : null}</div>` : null}
         ${(cur.marks || []).includes('RKL') ? html`<div class="rkl-hint">${App.model.MARKS.RKL.hint}</div>` : null}
-        ${help && (help.text || help.code || photos.length) ? html`<div class="help" data-guide="help"><div class="row" style="align-items:flex-start"><${Icon} n="key" size=${24} /><div class="grow">
+        ${help && (help.text || help.code || photos.length || videos.length) ? html`<div class="help" data-guide="help"><div class="row" style="align-items:flex-start"><${Icon} n="key" size=${24} /><div class="grow">
             ${help.text ? html`<p>${help.text}</p>` : null}${help.code ? html`<div class="code">Code ${help.code}</div>` : null}</div></div>
-          ${photos.length ? html`<div class="photos helpphotos">${photos.map((p, i) => html`<button type="button" key=${p.id} aria-label=${'Foto ' + (i + 1) + ' groß'} onClick=${() => U.showSheet(PhotoView, { photos, index: i })}><img src=${p.url} alt=${p.caption || 'Zugangshilfe'} /></button>`)}</div>` : null}</div>` : null}
+          ${photos.length ? html`<div class="photos helpphotos">${photos.map((p, i) => html`<button type="button" key=${p.id} aria-label=${'Foto ' + (i + 1) + ' groß'} onClick=${() => U.showSheet(PhotoView, { photos, index: i })}><img src=${p.url} alt=${p.caption || 'Zugangshilfe'} /></button>`)}</div>` : null}
+          ${videos.length ? html`<div class="vbtns">${videos.map((v, i) => html`<button type="button" key=${v.id} class="btn block vbtn" onClick=${() => playVideo(videos, i)}><${Icon} n="play" />${videos.length > 1 ? 'Video ' + (i + 1) : 'Video ansehen'}</button>`)}</div>` : null}</div>` : null}
         ${(cur.items || []).length ? html`<div class="contents"><button type="button" class="contents-btn" id="contents-toggle" aria-expanded=${open ? 'true' : 'false'} aria-controls="contents-list" onClick=${() => setExpId(open ? null : cur.id)}><span>Inhalt · ${pcs} Stück</span><${Icon} n=${open ? 'chevU' : 'chevD'} size=${24} /></button>
           ${open ? html`<div class="items" id="contents-list" aria-label="Artikel">${cur.items.map((it, i) => html`<span class="q" key=${'q' + i}>${it.qty} ×</span><span class="n" key=${'n' + i}>${it.name}</span>`)}</div>` : null}</div>` : null}
         ${cur.report ? html`<div class="reported" id="reported"><${Icon} n="check" size=${20} /><span>gemeldet: ${App.model.reportText(cur.report) || 'Hinweis'}${cur.report.sent ? '' : ' · nicht gesendet'}</span></div>` : null}

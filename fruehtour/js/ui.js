@@ -6,6 +6,7 @@
   const P = {
     camera: '<path d="M3.5 8.5h3.2l1.6-2.6h7.4l1.6 2.6h3.2v11h-17z"/><circle cx="12" cy="13.5" r="3.6"/>',
     image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M3.5 17.5l5-4.5 4 3.5 3-2.5 5 4"/>',
+    play: '<path d="M8 5.5v13l11-6.5z"/>',
     file: '<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/><path d="M9 13h6M9 16.5h6"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',

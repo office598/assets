@@ -13,6 +13,7 @@
   var HISTORY_MAX = 20;
   var LOGBOOK_MAX = 120;
   var PRODUCT_PHOTOS_MAX = 3;
+  var HELP_VIDEOS_MAX = 3;
   var MAX_PAGES = 20;
   var BLOCK = 10;
 
@@ -1156,12 +1157,13 @@
     function saveHelp(key, patch) {
       if (!key || mem.demo) return Promise.resolve(false);
       patch = patch || {};
-      var cur = state.helps[key] || { text: '', code: '', navPoint: null, photos: [] };
+      var cur = state.helps[key] || { text: '', code: '', navPoint: null, photos: [], videos: [] };
       var next = Object.assign({}, cur);
       if ('text' in patch) next.text = String(patch.text == null ? '' : patch.text);
       if ('code' in patch) next.code = String(patch.code == null ? '' : patch.code);
       if ('navPoint' in patch) next.navPoint = cleanNavPoint(patch.navPoint);
       if (Array.isArray(patch.photos)) next.photos = patch.photos;
+      if (Array.isArray(patch.videos)) next.videos = patch.videos;
       ['address', 'plz', 'city'].forEach(function (f) { if (f in patch) next[f] = M.str(patch[f]).slice(0, 120); });
       // der Name des Kunden kommt nur von einem Admin
       if ('name' in patch && state.caps.isAdmin) next.name = M.str(patch.name).slice(0, 120);
@@ -1205,13 +1207,39 @@
       await saveHelp(key, { photos: cur.photos.filter(function (p) { return p.id !== photoId; }) });
       await P.photos.remove(photo);
     }
+    // Video (nur Admin, höchstens 3 je Adresse) -> { ok, reason, sizeMB? }
+    function mb(n) { return Math.round((n || 0) / 1048576 * 10) / 10; }
+    async function addHelpVideo(key, file) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
+      if (!key) return { ok: false, reason: 'empty' };
+      var cur = state.helps[key];
+      if (cur && (cur.videos || []).length >= HELP_VIDEOS_MAX) return { ok: false, reason: 'max' };
+      var r = await P.videos.add(file);
+      if (!r.ok) return { ok: false, reason: r.reason, detail: r.detail, sizeMB: r.size != null ? mb(r.size) : undefined };
+      var again = state.helps[key];
+      if (again && (again.videos || []).length >= HELP_VIDEOS_MAX) { P.videos.remove(r.video); return { ok: false, reason: 'max' }; }
+      await saveHelp(key, { videos: ((again && again.videos) || []).concat([r.video]) });
+      return { ok: true, sizeMB: mb(r.video.size) };
+    }
+    async function removeHelpVideo(key, videoId) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
+      var cur = state.helps[key];
+      var video = cur && (cur.videos || []).filter(function (v) { return v.id === videoId; })[0];
+      if (!video) return { ok: false, reason: 'missing' };
+      await saveHelp(key, { videos: cur.videos.filter(function (v) { return v.id !== videoId; }) });
+      await P.videos.remove(video);
+      return { ok: true };
+    }
     async function removeHelp(key) {
       if (mem.demo) return;
       var cur = state.helps[key];
       if (!cur) return;
-      var ps = cur.photos.slice();
+      var ps = cur.photos.slice(), vs = (cur.videos || []).slice();
       await P.helps.remove(key);
       for (var i = 0; i < ps.length; i++) await P.photos.remove(ps[i]);
+      for (var j = 0; j < vs.length; j++) await P.videos.remove(vs[j]);
     }
 
     // ---------- Produktkatalog (nur Admin) ----------
@@ -1519,7 +1547,7 @@
       markNav: markNav, startDriving: startDriving, markDoneNav: markDoneNav, markEtappeNav: markEtappeNav,
       retryReports: retryReports, resolveReport: resolveReport, removeReport: removeReport,
       setKm: setKm, removeHistory: removeHistory, setAdminTab: setAdminTab,
-      saveHelp: saveHelp, createHelp: createHelp, addHelpPhoto: addHelpPhoto, removeHelpPhoto: removeHelpPhoto, removeHelp: removeHelp,
+      saveHelp: saveHelp, createHelp: createHelp, addHelpPhoto: addHelpPhoto, removeHelpPhoto: removeHelpPhoto, addHelpVideo: addHelpVideo, removeHelpVideo: removeHelpVideo, removeHelp: removeHelp,
       saveProduct: saveProduct, addProductPhoto: addProductPhoto, removeProductPhoto: removeProductPhoto, removeProduct: removeProduct,
       saveCentral: saveCentral, saveTourList: saveTourList, addTourToList: addTourToList, setDay: setDay, cleanupStatus: cleanupStatus,
       speak: speak, stopSpeaking: stopSpeaking, resetAll: resetAll

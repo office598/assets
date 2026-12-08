@@ -485,6 +485,27 @@ if (mock) {
     if (!(await wrote(/hilfen\//))) throw new Error('nichts nach hilfen geschrieben');
     if (!/Testweg 5/.test(await text('main'))) throw new Error('Eintrag fehlt in der Liste');
   });
+  await step('Video bei Zugangshilfe', async () => {
+    await page.waitForTimeout(400);
+    await page.locator('.list .item', { hasText: 'Testweg 5' }).first().click();
+    await page.waitForSelector('#help-video', { state: 'attached', timeout: 4000 });
+    if (!/Videos \(0 von 3\)/.test(await text('[role=dialog]'))) throw new Error('Abschnitt Videos fehlt');
+    await page.setInputFiles('#help-video', { name: 'einfahrt.mp4', mimeType: 'video/mp4', buffer: Buffer.from('fakevideo') });
+    await page.waitForFunction(() => /Videos \(1 von 3\)/.test((document.querySelector('[role=dialog]') || {}).innerText || ''), null, { timeout: 5000 });
+    if (!/Video 1 · 0 MB/.test(await text('[role=dialog]'))) throw new Error('Listenzeile: ' + await text('#help-videos'));
+    await page.locator('[role=dialog] button:has-text("Speichern")').click(); await page.waitForTimeout(400);
+    if (!/1 Video/.test(await text('main'))) throw new Error('Video fehlt in der Kartei-Zeile');
+    const v = await page.evaluate(() => { const h = App.store.getState().helps.testweg55300; return h && h.videos; });
+    if (!v || v.length !== 1 || v[0].url !== '/_blob/' + v[0].id) throw new Error('Zustand: ' + JSON.stringify(v));
+    await page.evaluate(() => { const M = App.model; App.store.setState({ tour: M.newTour({ title: 'Videotour', stops: [{ no: 1, address: 'Testweg 5', plz: '5300', city: 'Hallwang', name: 'Test, Tina', items: [{ name: 'Semmel', qty: 1 }] }] }), screen: 'fahren' }); });
+    await page.waitForSelector('button:has-text("Video ansehen")', { timeout: 4000 });
+    await page.locator('button:has-text("Video ansehen")').click();
+    await page.waitForSelector('[role=dialog] video', { timeout: 3000 });
+    if (!(await page.evaluate(() => (document.querySelector('[role=dialog] video').getAttribute('src') || '').startsWith('/_blob/')))) throw new Error('src nicht gesetzt');
+    await page.locator('[role=dialog] .ib[aria-label="Schließen"]').click(); await page.waitForTimeout(200);
+    if (await page.locator('video').count()) throw new Error('Video nach dem Schließen noch da');
+    await page.evaluate(async () => { await App.actions.discardTour(); App.actions.go('admin'); }); await page.waitForTimeout(300);
+  });
   await click('Tab Zentral', '.seg.tabs button:has-text("Zentral")');
   await step('Zentral speichern', async () => {
     await page.fill('#z-label', 'Testbäckerei'); await page.fill('#z-address', 'Musterweg 3, 5300 Hallwang'); await page.fill('#z-pp', '0,60'); await page.fill('#z-min', '35'); await page.fill('#z-wa', '+43 660 0000000');

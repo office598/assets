@@ -341,6 +341,31 @@
     }
   };
 
+  // ---------- Videos (nur über assets, kein lokaler Ersatz) ----------
+  // Die Plattform nimmt bei Video nur mp4 und webm (assets.d.ts); QuickTime/.mov ist nicht dabei.
+  var VIDEO_TYPES = ['video/mp4', 'video/webm'];
+  var VIDEO_MAX_BYTES = 20 * 1024 * 1024;
+  var videos = {
+    // -> { ok, video } | { ok:false, reason: 'demo'|'no_upload'|'type'|'too_big'|'upload', detail? }
+    add: async function (file) {
+      if (demo) return { ok: false, reason: 'demo' };
+      if (!ns.assets || typeof ns.assets.upload !== 'function') return { ok: false, reason: 'no_upload' };
+      var type = file && typeof file.type === 'string' ? file.type : '';
+      if (type.indexOf('video/') !== 0 || VIDEO_TYPES.indexOf(type) < 0) return { ok: false, reason: 'type' };
+      if (!(file.size <= VIDEO_MAX_BYTES)) return { ok: false, reason: 'too_big', size: file.size };
+      try {
+        var r = await ns.assets.upload(file, { type: type });
+        return { ok: true, video: { id: r.id, url: '/_blob/' + r.id, kind: 'asset', size: r.sizeBytes || file.size, type: r.contentType || type } };
+      } catch (e) { return { ok: false, reason: 'upload', detail: e && e.code ? String(e.code) : '' }; }
+    },
+    remove: async function (video) {
+      if (!video || demo) return;
+      if (ns.assets && typeof ns.assets.delete === 'function') {
+        try { await ns.assets.delete(video.id); } catch (e) { /* egal (z. B. not_uploader) */ }
+      }
+    }
+  };
+
   // ---------- Schreiben nur, wenn es Sinn hat ----------
   function canPush() { return !demo && !!ns.db && caps.canWrite !== false && !caps.writeRefused; }
   // Die Plattform hat ein korrektes Schreiben abgelehnt: in diesem Besuch nicht mehr versuchen
@@ -527,6 +552,12 @@
         return o;
       });
   }
+  function cleanVideos(list, max) {
+    return (Array.isArray(list) ? list : []).filter(function (v) { return v && typeof v.id === 'string' && v.id; })
+      .slice(0, max).map(function (v) {
+        return { id: v.id, url: '/_blob/' + v.id, kind: 'asset', size: typeof v.size === 'number' && v.size >= 0 ? v.size : 0, type: typeof v.type === 'string' ? v.type : 'video/mp4' };
+      });
+  }
   function sstr(v, n) { return String(v == null ? '' : v).slice(0, n); }
 
   // ----- Kundenkartei (Sammlung hilfen) -----
@@ -536,7 +567,7 @@
       ? { lat: h.navPoint.lat, lng: h.navPoint.lng } : null;
     var out = {
       text: String(h.text == null ? '' : h.text), code: String(h.code == null ? '' : h.code), navPoint: np,
-      photos: cleanPhotos(h.photos, 4),
+      photos: cleanPhotos(h.photos, 4), videos: cleanVideos(h.videos, 3),
       updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : 0, by: String(h.by || ''),
       label: sstr(h.label, 120), address: sstr(h.address, 120), plz: sstr(h.plz, 10), city: sstr(h.city, 80), name: sstr(h.name, 120)
     };
@@ -545,12 +576,14 @@
     return out;
   }
   function helpDoc(h) {
-    return {
+    var d = {
       text: h.text, code: h.code, navPoint: h.navPoint,
       photos: h.photos.filter(function (p) { return p.kind !== 'local'; }).map(function (p) { return { id: p.id, caption: p.caption }; }),
       updatedAt: h.updatedAt, by: h.by, label: h.label || '',
       address: h.address || '', plz: h.plz || '', city: h.city || '', name: h.name || ''
     };
+    if ((h.videos || []).length) d.videos = h.videos.map(function (v) { return { id: v.id, size: v.size, type: v.type }; });
+    return d;
   }
   var helps = makeSynced({ name: 'hilfen', lsKey: HELP_LS, clean: cleanHelp, toDoc: helpDoc, photoMax: 4 });
 
@@ -854,7 +887,7 @@
   App.platform = {
     ls: ls, probe: probe, caps: getCaps, onCaps: onCaps, ask: ask,
     speak: speak, stopSpeaking: stopSpeaking, wakeLock: wakeLock,
-    helps: helps, products: products, central: central, touren: touren, status: status, reports: reports, photos: photos,
+    helps: helps, products: products, central: central, touren: touren, status: status, reports: reports, photos: photos, videos: videos, VIDEO_TYPES: VIDEO_TYPES, VIDEO_MAX_BYTES: VIDEO_MAX_BYTES,
     canPush: canPush, setDemo: setDemo, isDemo: function () { return demo; }, resizeImage: resizeImage, decodeImage: decodeImage,
     makeCanvas: makeCanvas, canvasToBlob: canvasToBlob,
     PHOTO_MAX_SIDE: PHOTO_MAX_SIDE, PRODUCT_PHOTO_MAX_SIDE: PRODUCT_PHOTO_MAX_SIDE,

@@ -857,6 +857,70 @@ await t('Produkte: Admin speichert, Foto, Vorschaubild, höchstens 3, entfernen'
     eq(JSON.parse(mem.get('fruehtour-produkte-v1')).neu.name, 'Neu-Ding', 'lokaler Zwischenspeicher');
   } finally { P.photos = real; }
 });
+await t('Videos bei Zugangshilfen: Admin, Grenzen, Form, Entfernen', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState(), m = globalThis.__mockClaude;
+  ok(s().caps.isAdmin && s().caps.assets);
+  const vid = (n = 'x', type = 'video/mp4') => new Blob([n], { type });
+  m.reset();
+  const r1 = await a.addHelpVideo('vk', vid('clip'));
+  eq([r1.ok, m.uploads.length, m.uploads[0].type], [true, 1, 'video/mp4']);
+  await wait(20);
+  const v1 = s().helps.vk.videos[0];
+  eq([s().helps.vk.videos.length, v1.url, v1.kind, v1.size, v1.type], [1, '/_blob/' + v1.id, 'asset', 4, 'video/mp4']);
+  eq(mdb().get('hilfen/vk').videos, [{ id: v1.id, size: 4, type: 'video/mp4' }], 'zentrales Dokument');
+  eq(JSON.parse(mem.get('fruehtour-hilfen-v1')).vk.videos[0].id, v1.id, 'lokaler Zwischenspeicher');
+  // webm, dann das vierte
+  eq((await a.addHelpVideo('vk', vid('b', 'video/webm'))).ok, true);
+  eq((await a.addHelpVideo('vk', vid('c'))).ok, true);
+  const up = m.uploads.length;
+  eq((await a.addHelpVideo('vk', vid('d'))).reason, 'max');
+  eq([m.uploads.length, s().helps.vk.videos.length], [up, 3], 'kein Upload beim vierten');
+  // zu groß und falscher Typ: kein Upload
+  const rr = await a.addHelpVideo('vk2', { type: 'video/mp4', size: 34 * 1048576 });
+  eq([rr.ok, rr.reason, rr.sizeMB, m.uploads.length], [false, 'too_big', 34, up]);
+  eq((await a.addHelpVideo('vk2', vid('q', 'video/quicktime'))).reason, 'type');
+  eq((await a.addHelpVideo('vk2', vid('q', 'image/png'))).reason, 'type');
+  eq((await a.addHelpVideo('vk2', vid('q', ''))).reason, 'type');
+  eq(m.uploads.length, up);
+  // Plattform lehnt ab
+  // Entfernen: ein Schreibvorgang, Asset gelöscht
+  await wait(30); m.reset();
+  eq((await a.removeHelpVideo('vk', v1.id)).ok, true);
+  await wait(30);
+  eq([s().helps.vk.videos.length, m.deleted, m.writes.length], [2, [v1.id], 1]);
+  // Eintrag löschen entfernt die Videos mit
+  const rest = s().helps.vk.videos.map((v) => v.id);
+  m.reset(); await a.removeHelp('vk'); await wait(20);
+  eq(m.deleted.slice().sort(), rest.slice().sort());
+});
+await t('Videos: Fahrer forbidden, Vorführung schreibt nichts, ohne assets no_upload, alter Eintrag', async () => {
+  let st = await mockStore({ level: 'interact' }), m = globalThis.__mockClaude;
+  eq(st.getState().caps.isAdmin, false);
+  eq(await st.actions.addHelpVideo('k', new Blob(['x'], { type: 'video/mp4' })), { ok: false, reason: 'forbidden' });
+  eq([m.uploads.length, m.writes.length, mdb().size], [0, 0, 0]);
+  // Vorführmodus
+  st = await mockStore({ level: 'owner' }); m = globalThis.__mockClaude;
+  st.actions.guideStart(); m.reset();
+  eq((await st.actions.addHelpVideo('k', new Blob(['x'], { type: 'video/mp4' }))).reason, 'demo');
+  await wait(30);
+  eq([m.uploads.length, m.writes.length, mdb().size], [0, 0, 0]);
+  eq((await P.videos.add(new Blob(['x'], { type: 'video/mp4' }))).reason, 'demo');
+  // ohne assets
+  st = await mockStore({ level: 'owner', off: ['assets'] });
+  eq((await st.actions.addHelpVideo('k', new Blob(['x'], { type: 'video/mp4' }))).reason, 'no_upload');
+  // Upload von der Plattform abgelehnt: reason upload mit code
+  st = await mockStore({ level: 'owner' }); m = globalThis.__mockClaude;
+  const assetsNs = await globalThis.claude.use('assets');
+  const realUpload = assetsNs.upload;
+  assetsNs.upload = () => Promise.reject({ code: 'quota_or_state', message: 'voll' });
+  const ru = await P.videos.add(new Blob(['x'], { type: 'video/mp4' }));
+  eq([ru.ok, ru.reason, ru.detail], [false, 'upload', 'quota_or_state']);
+  assetsNs.upload = realUpload;
+  // alter Eintrag ohne videos
+  await m.db.doc('hilfen/alt').set({ text: 'alt', code: '', navPoint: null, photos: [], updatedAt: 1, by: 'a', label: 'Alt 1' });
+  await until(() => st.getState().helps.alt);
+  eq(st.getState().helps.alt.videos, []);
+});
 await t('Produkte: Fahrer bekommt forbidden und schreibt nichts', async () => {
   const real = P.photos; P.photos = stubPhotos;
   try {

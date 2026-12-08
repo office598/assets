@@ -392,3 +392,11 @@ Texte anpassen (Schrittnummern wie in 9.4):
 ### 10.7 Vorlesen entfällt
 
 Nach der ersten Tour als unnötig gestrichen: der Knopf „Vorlesen“ am Fahren-Bildschirm, die Einstellung dazu und das automatische Vorlesen beim Zurückkommen. Die zweite Knopfreihe hat damit zwei Knöpfe: „Navigation“ (grün) und „Melden“. Führung Schritt 16: Titel „Melden und Navigation“.
+
+### 10.8 Videos bei Zugangshilfen
+
+- Karteieinträge (`hilfen`) tragen `videos: [ { id, url, kind:'asset', size, type } ]`, höchstens 3 je Adresse. In der db steht nur `videos:[{ id, size, type }]` (fehlt, wenn leer), `url` wird als `/_blob/<id>` gebaut; alte Einträge laden mit `[]`.
+- `P.videos.add(file)` lädt ohne Umkodieren über `assets.upload` hoch und prüft vorher: Upload da, Typ `video/mp4` oder `video/webm` (mehr nimmt die Plattform nicht; `.mov`/QuickTime geht nicht), höchstens 20 MiB. Gründe: `no_upload`, `type`, `too_big`, `upload` (mit `detail` = Fehlercode), im Vorführmodus `demo`. Kein lokaler Ersatz.
+- Store (nur Admin, ein zentraler Schreibvorgang je Aktion): `addHelpVideo(key, file)` (`max`, `forbidden`, `sizeMB`), `removeHelpVideo(key, id)` löscht auch das Asset; `removeHelp` löscht die Videos des Eintrags mit.
+- Hilfe-Editor (nur aus dem Admin-Bereich, mit `caps.assets`): „Videos (n von 3)“ mit Liste (Abspielen, Entfernen), „Aus Fotos“ und „Kamera“, Hinweis während des Hochladens, Meldung je Grund. Fahren-Bildschirm: Knopf „Video ansehen“ (bei mehreren „Video 1“ …) öffnet ein Fenster mit `<video controls playsinline preload="metadata">`, `src` erst beim Öffnen; bei Fehler Hinweistext. Kartei-Zeile: „1 Video“.
+- Nicht geprüft: echter Upload und echte Wiedergabe (Mock und Tests spielen kein Video ab).

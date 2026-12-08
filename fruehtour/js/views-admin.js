@@ -39,7 +39,7 @@
     const del = async r => {
       if (await U.confirm({ title: 'Eintrag löschen?', text: `${r.label}: Beschreibung, Code und Fotos werden für alle gelöscht.`, ok: 'Löschen', danger: true })) { A.removeHelp(r.key); U.toast('Gelöscht'); }
     };
-    const sub = r => [r.name, r.help.text, r.help.code ? 'Code ' + r.help.code : '', (r.help.photos || []).length ? U.plural(r.help.photos.length, 'Foto', 'Fotos') : '', r.help.navPoint ? 'Navigationspunkt' : ''].filter(Boolean).join(' · ') || 'Leer';
+    const sub = r => [r.name, r.help.text, r.help.code ? 'Code ' + r.help.code : '', (r.help.photos || []).length ? U.plural(r.help.photos.length, 'Foto', 'Fotos') : '', (r.help.videos || []).length ? U.plural(r.help.videos.length, 'Video', 'Videos') : '', r.help.navPoint ? 'Navigationspunkt' : ''].filter(Boolean).join(' · ') || 'Leer';
     return html`<div class="stack">
       <${Note} icon="info">${admin ? (SEL.mayWrite(s) ? 'Was du hier einträgst, sehen die Fahrer beim jeweiligen Stopp. Die Kartei selbst sehen nur Admins.' : 'Zentral speichern geht gerade nicht. Deine Änderungen bleiben auf diesem Gerät.') : 'Du kannst hier nur lesen.'}</${Note}>
       ${admin ? html`<button type="button" class="btn block" id="kartei-new" onClick=${() => U.showSheet(NewAddressSheet, {})}><${Icon} n="plus" />Neue Adresse</button>` : null}

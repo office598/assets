@@ -225,7 +225,7 @@
   function install(config) {
     config = config || globalThis.__mockClaudeConfig || {};
     var delay = config.delay == null ? 6 : config.delay;
-    var state = { calls: [], spoken: [], uploads: [], imageCalls: 0, config: config, snapshotCount: 0, snapshots: {}, rejected: [], writes: [] };
+    var state = { calls: [], spoken: [], uploads: [], deleted: [], imageCalls: 0, config: config, snapshotCount: 0, snapshots: {}, rejected: [], writes: [] };
 
     function off(name) { return (config.off || []).indexOf(name) >= 0; }
 
@@ -285,13 +285,16 @@
     var db = makeDb(state);
     var assetsNs = {
       upload: function (blob, o) {
+        var ty = (o && o.type) || (blob && blob.type) || '';
+        if (blob && blob.size > 20971520) return Promise.reject({ code: 'too_large', message: 'Datei zu groß' });
+        if (ty.indexOf('video/') === 0 && ty !== 'video/mp4' && ty !== 'video/webm') return Promise.reject({ code: 'unsupported_type', message: 'Typ nicht erlaubt' });
         var id = hex32();
         var url = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(blob) : '/_blob/' + id;
         state.uploads.push({ id: id, size: blob && blob.size, type: (o && o.type) || (blob && blob.type) });
         return Promise.resolve({ id: id, url: url, sizeBytes: blob && blob.size || 0, contentType: (o && o.type) || (blob && blob.type) || 'image/jpeg' });
       },
       list: function () { return Promise.resolve({ assets: [], usage: { files: 0, bytes: 0, maxFiles: 100, maxBytes: 1e9 } }); },
-      delete: function (ref) { return Promise.resolve({ deleted: true }); }
+      delete: function (ref) { state.deleted.push(ref); return Promise.resolve({ deleted: true }); }
     };
     var ttsNs = {
       speak: function (what) { state.spoken.push(typeof what === 'string' ? what : JSON.stringify(what)); return wait(delay).then(function () { return { playedMs: 100 }; }); },
@@ -326,7 +329,7 @@
       }
     };
     state.reset = function () {
-      state.calls.length = 0; state.spoken.length = 0; state.uploads.length = 0; state.imageCalls = 0;
+      state.calls.length = 0; state.spoken.length = 0; state.uploads.length = 0; state.deleted.length = 0; state.imageCalls = 0;
       state.rejected.length = 0; state.writes.length = 0;
     };
     state.db = db;
