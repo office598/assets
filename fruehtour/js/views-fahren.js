@@ -7,7 +7,6 @@
   const A = new Proxy({}, { get: (_, k) => (...a) => App.actions[k](...a) });
   const SEL = new Proxy({}, { get: (_, k) => (...a) => App.sel[k](...a) });
   const getState = () => App.store.getState();
-  const hasSpeech = s => !!((s.caps && s.caps.tts) || (root.speechSynthesis));
 
   // ---------- Fotos groß ----------
   function PhotoView({ close, photos, index }) {
@@ -210,7 +209,6 @@
     };
     const withdraw = async close => { const no = cur.no; close(); await A.withdrawReport(cur.id); undoToast(`Stopp ${no}: Meldung zurückgezogen`); };
     const onReport = () => Date.now() - lastBook < 1000 ? null : U.showSheet(ReportSheet, { stop: cur, onSubmit: submitReport, onWithdraw: withdraw });
-    const speak = () => A.speak(SEL.speakText(s, cur));
     const NavIcon = n => html`<${Icon} n=${n} size=${30} />`;
 
     // Hauptknopf: sagt immer, was als Nächstes zu tun ist
@@ -278,7 +276,6 @@
         <div class="pair" data-guide="pair">
           ${second}
           <button type="button" class="btn" id="problem" onClick=${onReport}><${Icon} n=${cur.report ? 'check' : 'alert'} size=${24} />Melden</button>
-          ${hasSpeech(s) ? html`<button type="button" class="btn" id="speak" onClick=${speak}><${Icon} n="speaker" size=${24} />Vorlesen</button>` : null}
         </div>
       </${V.Bar}>
     </div>`;

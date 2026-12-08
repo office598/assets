@@ -238,7 +238,7 @@ svg { flex: none; }
 .etappe-band { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--info-soft); }
 .etappe-band .t { font-family: var(--font-head); font-weight: 700; font-size: 20px; color: var(--ink); }
 .drive-bar .wrap { gap: 8px; }
-.drive-bar .pair .btn { min-height: 56px; font-size: 18px; flex-direction: column; gap: 2px; padding: 0 4px; }
+.drive-bar .pair .btn { min-height: 56px; font-size: 19px; flex-direction: row; gap: 8px; padding: 0 8px; }
 
 /* ---------- Einlesen ---------- */
 .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }

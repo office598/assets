@@ -412,9 +412,6 @@
         <div class="field"><span class="lbl" id="lbl-nav" style="font-size:15px;font-weight:600;color:var(--muted)">Navigations-App</span>
         <${Seg} label="Navigations-App" value=${st.navApp} onChange=${v => A.setSettings({ navApp: v })} options=${[{ value: 'google', label: 'Google Maps' }, { value: 'apple', label: 'Apple Karten' }, { value: 'waze', label: 'Waze' }]} /></div>
         ${st.navApp !== 'google' ? html`<p class="hint">10er-Etappen gibt es nur mit Google Maps.</p>` : null}</section>
-      <section class="stack-s"><h3 class="h3">Vorlesen</h3>
-        <${Seg} label="Vorlesen" value=${st.speak ? 'an' : 'aus'} onChange=${v => A.setSettings({ speak: v === 'an' })} options=${[{ value: 'aus', label: 'Aus' }, { value: 'an', label: 'An' }]} />
-        <p class="hint">Liest den aktuellen Stopp vor, wenn du in die App zurückkommst.</p></section>
       <section class="stack-s"><h3 class="h3">Darstellung</h3>
         <${Seg} label="Darstellung" value=${st.theme} onChange=${v => A.setSettings({ theme: v })} options=${[{ value: 'auto', label: 'Automatisch' }, { value: 'light', label: 'Hell' }, { value: 'dark', label: 'Dunkel' }]} />
         <p class="hint">Automatisch ist dunkel von 19 bis 7 Uhr.</p></section>

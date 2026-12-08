@@ -19,7 +19,6 @@
   const BACK = { einlesen: 'start', pruefen: 'start', packen: 'pruefen', fahren: 'start', fertig: 'fahren' };
   const SIDE = ['hilfen', 'einstellungen', 'admin', 'produkte', 'fahrtenbuch'];
   let lastMain = 'start'; // wohin „Zurück“ aus den Nebenbildschirmen führt
-  let interacted = false;
 
   function Menu({ close }) {
     const s = App.useStore();
@@ -103,20 +102,11 @@
     applyTheme(App.store.getState().settings.theme);
     render(html`<${Root} />`, el);
 
-    // Erste Berührung merken, erst danach darf vorgelesen werden
-    const mark = () => { interacted = true; };
-    ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, mark, { passive: true, once: true }));
 
-    // Seite wird wieder sichtbar: Darstellung prüfen, aktuellen Stopp einmal vorlesen
+    // Seite wird wieder sichtbar: Darstellung prüfen
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
-      const s = App.store.getState();
-      applyTheme(s.settings.theme);
-      if (!interacted || !s.settings.speak || s.screen !== 'fahren' || !s.tour) return;
-      try {
-        const cur = App.sel.currentStop(s.tour);
-        if (cur) App.actions.speak(App.sel.speakText(s, cur));
-      } catch (e) { /* egal */ }
+      applyTheme(App.store.getState().settings.theme);
     });
   }
 
