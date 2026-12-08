@@ -224,6 +224,21 @@ await t('Grenzen bei 23 Stopps', () => {
   const wp = decodeURIComponent(e.url.split('&waypoints=')[1]).split('|');
   eq(wp.length, 2);
 });
+await t('mitten in der Tour umgeschaltet: nur die offenen Stopps der Etappe gehen an Maps', () => {
+  const st = storeWith(tourWith(23));
+  const a = st.actions;
+  st.getState().tour.stops.slice(0, 17).map((s) => s.id).forEach((id) => a.markDone(id));
+  a.setMode('etappen');
+  let e = S.etappe(st.getState());
+  eq([e.index, e.from, e.to, e.total, e.openCount, e.openFrom, e.openTo], [1, 11, 20, 10, 3, 18, 20]);
+  eq(decodeURIComponent(e.url.split('&waypoints=')[1]).split('|').length, 2, 'zwei Zwischenziele und ein Ziel');
+  a.markDone(st.getState().tour.stops[17].id); a.markDone(st.getState().tour.stops[18].id);
+  e = S.etappe(st.getState());
+  eq([e.openCount, e.openFrom, e.openTo, e.url.includes('waypoints')], [1, 20, 20, false]);
+  a.markDone(st.getState().tour.stops[19].id);
+  e = S.etappe(st.getState());
+  eq([e.finished, e.openCount, e.openFrom, e.openTo], [true, 0, null, null]);
+});
 
 console.log('Fahren');
 await t('markDone / undo / markProblem', () => {

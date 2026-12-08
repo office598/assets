@@ -317,7 +317,7 @@
         </div>
       </div>
 
-      ${et ? html`<div class="etappe-band"><div class="grow"><div class="t">Etappe ${et.index + 1} von ${et.count} · Stopps ${et.from}–${et.to}</div>${et.finished ? html`<div class="muted" style="font-size:16px">Geschafft</div>` : null}</div>
+      ${et ? html`<div class="etappe-band"><div class="grow"><div class="t">Etappe ${et.index + 1} von ${et.count} · Stopps ${et.from}–${et.to}</div>${et.finished ? html`<div class="muted" style="font-size:16px">Geschafft</div>` : et.openCount < et.total ? html`<div class="muted" id="etappe-rest" style="font-size:16px">Noch offen: ${et.openFrom === et.openTo ? 'Stopp ' + et.openFrom : 'Stopp ' + et.openFrom + '–' + et.openTo} · nur ${et.openCount === 1 ? 'dieser geht' : 'diese gehen'} an Google Maps</div>` : null}</div>
         ${et.url ? html`<a class="btn small" href=${et.url} target="_blank" rel="noopener" id="etappe-open"><${Icon} n="nav" size=${22} />In Google Maps öffnen</a>` : null}</div>` : null}
 
       <section class="stopcard" data-guide="stopcard" aria-label=${'Stopp ' + cur.no}>

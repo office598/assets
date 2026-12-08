@@ -66,6 +66,9 @@
     base = Math.max(0, Math.min(n - 1, base));
     var index = Math.floor(base / BLOCK), from0 = index * BLOCK, to0 = Math.min(n, from0 + BLOCK);
     var stops = t.stops.slice(from0, to0), open = stops.filter(isOpen);
+    // Position (1-basiert) des ersten und letzten offenen Stopps der Etappe – nur diese gehen an Maps
+    var openFrom = null, openTo = null;
+    stops.forEach(function (s, i) { if (isOpen(s)) { if (openFrom == null) openFrom = from0 + i + 1; openTo = from0 + i + 1; } });
     var helpOf = function (s) { return helpFor(state, s); };
     // Etappe, die startEtappe() jetzt beginnen würde (nur wenn die laufende fertig ist)
     var nextUrl = '';
@@ -79,6 +82,7 @@
       url: open.length ? MAPS.etappeUrl(open, helpOf) : '',
       done: stops.filter(function (s) { return s.status !== 'open'; }).length,
       nextFrom: to0 < n ? to0 + 1 : null, total: stops.length, finished: open.length === 0,
+      openCount: open.length, openFrom: openFrom, openTo: openTo,
       opened: !!t.etappeNav && t.etappeNav === stops[0].id, nextUrl: nextUrl
     };
   }
