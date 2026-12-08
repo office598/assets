@@ -226,7 +226,7 @@
       tour: null, helps: {}, caps: defaultCaps(), lastTour: null,
       products: {}, central: null, reports: [], reportsState: 'aus', history: [], adminTab: 'heute',
       tourList: null, dayDate: todayISO(), dayStatus: [], dayStatusState: 'aus',
-      demo: false, guide: null, guideView: null
+      adminUnlocked: false, demo: false, guide: null, guideView: null
     };
   }
 

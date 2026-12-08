@@ -302,10 +302,6 @@ video.vid { width: 100%; max-height: 70vh; border-radius: 12px; background: #000
 .stack > * + .list, .stack > * + .pgrid { margin-top: 16px; }
 .stack-s > * + .list { margin-top: 8px; }
 .row.top { align-items: flex-start; }
-.modebar { border-bottom: 1px solid var(--line); background: var(--bg); }
-.modebar .wrap { padding-top: 6px; padding-bottom: 6px; }
-.seg.slim { padding: 2px; }
-.seg.slim > button { min-height: 48px; font-size: 17px; display: flex; align-items: center; justify-content: center; gap: 8px; }
 /* Reiter im Admin-Bereich: unterstrichen statt als Kapsel, damit sie sich vom Umschalter Fahrer | Admin abheben */
 .seg.tabs { background: transparent; padding: 0; gap: 0; border-radius: 0; border-bottom: 1px solid var(--line); justify-content: space-between; min-width: 0; }
 /* fünf Reiter sollen auch bei 360 px ohne Wischen sichtbar sein; das Wischen bleibt nur als Rückfallebene */

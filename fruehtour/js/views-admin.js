@@ -299,6 +299,7 @@
     return html`<div class="wrap page stack">
       <div ref=${tabsRef}><${Seg} cls="tabs" label="Admin-Bereich" value=${tab} options=${opts} onChange=${v => A.setAdminTab(v)} /></div>
       ${tab === 'heute' ? html`<${Heute} s=${s} />` : tab === 'meldungen' ? html`<${Meldungen} s=${s} />` : tab === 'kartei' ? html`<${Kartei} s=${s} admin=${true} />` : tab === 'produkte' ? html`<${V.ProductGrid} s=${s} admin=${true} />` : html`<${Zentral} s=${s} />`}
+      <button type="button" class="btn small quiet block" id="admin-logout" onClick=${() => A.adminLock()}><${Icon} n="x" size=${22} />Abmelden</button>
     </div>`;
   }
 

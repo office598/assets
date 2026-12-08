@@ -10,6 +10,9 @@
   var ADMIN_TABS = ['heute', 'meldungen', 'kartei', 'produkte', 'zentral'];
   var TOUR_SCREENS = ['pruefen', 'packen', 'fahren', 'fertig'];
   var PHASES = ['pruefen', 'packen', 'fahren', 'fertig'];
+  // Vorläufige Anmeldung für den Admin-Bereich. Das ist nur eine provisorische Bildschirmsperre, kein echter Schutz:
+  // Die Daten schützen allein die Zugriffsregeln der Plattform (state.caps.isAdmin).
+  var ADMIN_LOGIN = { user: 'test', pass: 'test' };
   var HISTORY_MAX = 20;
   var LOGBOOK_MAX = 120;
   var PRODUCT_PHOTOS_MAX = 3;
@@ -371,7 +374,7 @@
     var storage = opts.storage || P.ls;
     var listeners = [];
     var persistTimer = null;
-    var mem = { blobs: {}, results: {}, pdfFiles: [], pdfDirty: false, ctl: null, token: 0, wantAdmin: false, retriedOnReady: false, inflight: {}, retrying: false, demo: false, saved: null, statusSig: {}, dayWatch: { date: null, unsub: null }, dayOpened: false, cleanAt: 0 };
+    var mem = { blobs: {}, results: {}, pdfFiles: [], pdfDirty: false, ctl: null, token: 0, retriedOnReady: false, inflight: {}, retrying: false, demo: false, saved: null, statusSig: {}, dayWatch: { date: null, unsub: null }, dayOpened: false, cleanAt: 0 };
 
     // ---------- Wiederherstellen ----------
     function restore() {
@@ -419,8 +422,9 @@
       if (ADMIN_TABS.indexOf(o.adminTab) >= 0) s.adminTab = o.adminTab;
       s.screen = SCREENS.indexOf(o.screen) >= 0 && o.screen !== 'hilfen' && o.screen !== 'produkte' ? o.screen : 'start';
       if (TOUR_SCREENS.indexOf(s.screen) >= 0 && !s.tour) s.screen = 'start';
-      // der Admin-Bereich wird erst geöffnet, wenn die Plattform bestätigt, dass es ein Admin ist
-      if (s.screen === 'admin') { s.screen = 'start'; mem.wantAdmin = true; }
+      // der Admin-Bereich ist nach dem Laden immer gesperrt: zurück zum Start, Anmeldung nötig
+      if (s.screen === 'admin') s.screen = 'start';
+      s.adminUnlocked = false;
       return s;
     }
 
@@ -450,8 +454,6 @@
     // Folgen geänderter Fähigkeiten: Admin-Bereich nur für Admins, nicht gesendete Meldungen einmal nachreichen
     function applyCaps(c) {
       if (state.screen === 'admin' && !state.caps.isAdmin) go('start');
-      else if (mem.wantAdmin && state.caps.isAdmin) { mem.wantAdmin = false; if (state.screen === 'start') go('admin'); }
-      else if (mem.wantAdmin && c.ready) mem.wantAdmin = false;
       if (c.ready && !mem.retriedOnReady) { mem.retriedOnReady = true; retryReports(); }
       statusCheck(); syncDayWatch();
     }
@@ -531,9 +533,20 @@
     function go(screen) {
       if (SCREENS.indexOf(screen) < 0) return;
       if (TOUR_SCREENS.indexOf(screen) >= 0 && !state.tour) screen = 'start';
-      if (screen === 'admin' && !state.caps.isAdmin) screen = 'start';
+      if (screen === 'admin' && !(state.caps.isAdmin && (state.adminUnlocked || mem.demo))) screen = 'start';
       commit([], function (s) { s.screen = screen; });
       if (screen === 'admin') dayEntered();
+    }
+    // vorläufige Anmeldung (Benutzer/Passwort ohne Groß-/Kleinschreibung, Leerzeichen am Rand egal); Nicht-Admins nie
+    function adminLogin(user, pass) {
+      if (!state.caps.isAdmin) return false;
+      var ok = String(user == null ? '' : user).trim().toLowerCase() === ADMIN_LOGIN.user &&
+        String(pass == null ? '' : pass).trim().toLowerCase() === ADMIN_LOGIN.pass;
+      if (ok) commit([], function (s) { s.adminUnlocked = true; }, true);
+      return ok;
+    }
+    function adminLock() {
+      commit([], function (s) { s.adminUnlocked = false; if (s.screen === 'admin') s.screen = 'start'; }, true);
     }
     function setAdminTab(tab) {
       if (ADMIN_TABS.indexOf(tab) < 0) return;
@@ -1557,7 +1570,7 @@
       startEtappe: startEtappe, finishTour: finishTour, discardTour: discardTour,
       markNav: markNav, startDriving: startDriving, markDoneNav: markDoneNav, markEtappeNav: markEtappeNav,
       retryReports: retryReports, resolveReport: resolveReport, removeReport: removeReport,
-      setKm: setKm, removeHistory: removeHistory, setAdminTab: setAdminTab,
+      setKm: setKm, removeHistory: removeHistory, setAdminTab: setAdminTab, adminLogin: adminLogin, adminLock: adminLock,
       saveHelp: saveHelp, createHelp: createHelp, addHelpPhoto: addHelpPhoto, removeHelpPhoto: removeHelpPhoto, addHelpVideo: addHelpVideo, removeHelpVideo: removeHelpVideo, removeHelp: removeHelp,
       saveProduct: saveProduct, addProductPhoto: addProductPhoto, removeProductPhoto: removeProductPhoto, removeProduct: removeProduct,
       saveCentral: saveCentral, saveTourList: saveTourList, addTourToList: addTourToList, setDay: setDay, cleanupStatus: cleanupStatus,

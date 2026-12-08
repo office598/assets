@@ -88,6 +88,7 @@ for (const [w, h] of sizes) {
         { id: 'h1', date: '2026-12-01', title: 'Testrunde', stops: 11, done: 10, problems: 1, pieces: 89, km: 63, minutes: 185, earned: 44.5, startedAt: 1, finishedAt: 2 },
         { id: 'h2', date: '2026-11-28', title: 'Nordrunde', stops: 8, done: 8, problems: 0, pieces: 60, km: null, minutes: null, earned: null, startedAt: 1, finishedAt: 2 }] });
       if (tab) A.setAdminTab(tab);
+      if (s === 'admin') A.adminLogin('Test', 'Test');
       A.go(s);
     }, [s, tab]);
     await page.waitForTimeout(300);
@@ -467,14 +468,17 @@ if (mock) {
   const errs = [];
   const { ctx, page } = await open(390, 844, errs, true, { level: 'view', seed: SEED });
   const { step, click, expect, text } = stepper(page, errs);
-  await step('kein Admin-Umschalter', async () => {
+  await step('kein Admin-Zugang', async () => {
     if (await page.locator('#modebar').count()) throw new Error('Umschalter sichtbar');
+    if (await page.locator('#start-admin').count()) throw new Error('Admin-Knopf auf der Startseite sichtbar');
     await page.locator('#menu').click(); await page.waitForTimeout(250);
     if (await page.locator('#menu-admin').count()) throw new Error('Menüpunkt Admin sichtbar');
     if (!(await page.locator('#menu-fahrtenbuch').count()) || !(await page.locator('#menu-settings').count())) throw new Error('Menüpunkte fehlen');
     if ((await page.locator('#menu-produkte').count()) || (await page.locator('#menu-hilfen').count())) throw new Error('Menüpunkte Produkte/Kundenkartei sind noch da');
     await page.locator('[role=dialog] button[aria-label="Schließen"]').click();
-    await page.evaluate(() => App.actions.go('admin')); await page.waitForTimeout(200);
+    const un = await page.evaluate(() => { const A = App.actions; const r = A.adminLogin('Test', 'Test'); A.go('admin'); return [r, App.store.getState().adminUnlocked]; });
+    if (un[0] !== false || un[1] !== false) throw new Error('Nicht-Admin konnte sich anmelden: ' + un);
+    await page.waitForTimeout(200);
   });
   await expect('start');
   await click('Beispiel laden', 'button:has-text("Beispiel-Tour laden")');
@@ -505,7 +509,27 @@ if (mock) {
   const { ctx, page } = await open(390, 844, errs, true, { level: 'owner' });
   const { step, click, expect, text } = stepper(page, errs);
   const wrote = re => page.evaluate(s => __mockClaude.writes.some(w => new RegExp(s).test(w.path)), re.source);
-  await step('Admin-Umschalter', async () => { await page.waitForSelector('#modebar', { timeout: 3000 }); });
+  await step('Admin-Knopf nur auf der Startseite', async () => {
+    await page.waitForSelector('#start-admin', { timeout: 3000 });
+    if (await page.locator('#modebar').count()) throw new Error('alter Umschalter sichtbar');
+    await page.locator('#menu').click(); await page.waitForTimeout(250);
+    if (await page.locator('#menu-admin').count()) throw new Error('Menüpunkt Admin sichtbar');
+    await page.locator('[role=dialog] button[aria-label="Schließen"]').click(); await page.waitForTimeout(200);
+    for (const sc of ['einlesen', 'einstellungen', 'fahrtenbuch', 'hilfen', 'produkte']) {
+      await page.evaluate(sc => App.actions.go(sc), sc); await page.waitForTimeout(150);
+      if (await page.locator('#start-admin').count()) throw new Error('Admin-Knopf auf ' + sc);
+      if (await page.locator('#modebar').count()) throw new Error('Umschalter auf ' + sc);
+    }
+    await page.evaluate(async () => { await App.actions.loadSampleTour(); App.actions.setPhase('packen'); App.actions.go('packen'); }); await page.waitForTimeout(300);
+    if (await page.locator('#start-admin').count()) throw new Error('Admin-Knopf auf packen');
+    await page.evaluate(() => { App.actions.startDriving(); }); await page.waitForTimeout(300);
+    if (await page.locator('#start-admin, #modebar').count()) throw new Error('Admin-Knopf/Umschalter beim Fahren');
+    await page.evaluate(async () => { await App.actions.discardTour(); App.actions.go('start'); }); await page.waitForTimeout(300);
+  });
+  await step('Gesperrt: go(admin) bleibt auf Start', async () => {
+    await page.evaluate(() => App.actions.go('admin')); await page.waitForTimeout(150);
+    if ((await st()).screen !== 'start') throw new Error('Admin-Bereich ohne Anmeldung');
+  });
   // In der Fahrer-Ansicht sieht auch der Admin nur, was jeder Fahrer sieht
   await step('Fahrer-Ansicht ohne Admin-Funktionen', async () => {
     await page.evaluate(() => App.actions.go('produkte')); await page.waitForTimeout(300);
@@ -517,7 +541,34 @@ if (mock) {
     if (await page.locator('.pthumb.add').count()) throw new Error('Kamera-Knopf in der Packliste');
     await page.evaluate(async () => { await App.actions.discardTour(); App.actions.go('start'); }); await page.waitForTimeout(300);
   });
-  await click('Admin', '#mode-admin'); await expect('admin');
+  await step('Anmeldung über die Oberfläche', async () => {
+    await page.locator('#start-admin').click(); await page.waitForSelector('#admin-user', { timeout: 3000 });
+    await page.fill('#admin-user', 'Test'); await page.fill('#admin-pass', 'falsch');
+    await page.locator('#admin-login').click(); await page.waitForTimeout(200);
+    if (!(await page.locator('[role=dialog] [role=alert]:has-text("Benutzer oder Passwort stimmt nicht.")').count())) throw new Error('Fehlertext fehlt');
+    if ((await st()).screen !== 'start' || await page.evaluate(() => App.store.getState().adminUnlocked)) throw new Error('trotz falschem Passwort entsperrt');
+    await page.fill('#admin-pass', 'Test'); await page.locator('#admin-pass').press('Enter'); await page.waitForTimeout(300);
+    if (await page.locator('[role=dialog]').count()) throw new Error('Anmeldefenster bleibt offen');
+  });
+  await expect('admin');
+  await step('Im Admin-Bereich: kein Umschalter, Abmelden da', async () => {
+    if (await page.locator('#modebar').count()) throw new Error('Umschalter sichtbar');
+    if (await page.locator('#start-admin').count()) throw new Error('Admin-Knopf im Admin-Bereich');
+    if (!(await page.locator('#admin-logout').count())) throw new Error('Abmelden fehlt');
+    await page.locator('#back').click(); await page.waitForTimeout(200);
+    if ((await st()).screen !== 'start' || !(await page.evaluate(() => App.store.getState().adminUnlocked))) throw new Error('Zurück sperrt oder bleibt im Admin-Bereich');
+    await page.locator('#start-admin').click(); await page.waitForTimeout(200);
+    if (await page.locator('#admin-user').count()) throw new Error('entsperrt, aber Anmeldung wieder gefragt');
+  });
+  await expect('admin');
+  await step('Abmelden sperrt', async () => {
+    await page.locator('#admin-logout').click(); await page.waitForTimeout(200);
+    if ((await st()).screen !== 'start' || await page.evaluate(() => App.store.getState().adminUnlocked)) throw new Error('Abmelden sperrt nicht');
+    await page.evaluate(() => App.actions.go('admin')); await page.waitForTimeout(150);
+    if ((await st()).screen !== 'start') throw new Error('gesperrt, aber Admin-Bereich offen');
+    await page.locator('#start-admin').click(); await page.fill('#admin-user', ' test '); await page.fill('#admin-pass', 'TEST'); await page.locator('#admin-login').click(); await page.waitForTimeout(300);
+  });
+  await expect('admin');
   await click('Tab Produkte', '.seg.tabs button:has-text("Produkte")');
   await click('Produkt hinzufügen', '#prod-add');
   await step('Produkt anlegen', async () => {
@@ -561,7 +612,7 @@ if (mock) {
     if (!(await page.evaluate(() => (document.querySelector('[role=dialog] video').getAttribute('src') || '').startsWith('/_blob/')))) throw new Error('src nicht gesetzt');
     await page.locator('[role=dialog] .ib[aria-label="Schließen"]').click(); await page.waitForTimeout(200);
     if (await page.locator('video').count()) throw new Error('Video nach dem Schließen noch da');
-    await page.evaluate(async () => { await App.actions.discardTour(); App.actions.go('admin'); }); await page.waitForTimeout(300);
+    await page.evaluate(async () => { await App.actions.discardTour(); App.actions.adminLogin('Test', 'Test'); App.actions.go('admin'); }); await page.waitForTimeout(300);
   });
   await step('Video verkleinern (erzwungen, echter Browser)', async () => {
     await page.locator('.list .item', { hasText: 'Testweg 5' }).first().click();
@@ -614,8 +665,9 @@ if (mock) {
   });
   await step('Meldung im Admin', async () => {
     await page.evaluate(() => { App.actions.go('start'); }); await page.waitForTimeout(300);
-    const badge = await text('#mode-admin'); if (!/1/.test(badge)) throw new Error('Zahl am Umschalter fehlt: ' + badge);
-    await page.locator('#mode-admin').click(); await page.evaluate(() => App.actions.setAdminTab('meldungen')); await page.waitForTimeout(400);
+    const badge = await text('#start-admin'); if (!/1/.test(badge)) throw new Error('Zahl am Admin-Knopf fehlt: ' + badge);
+    if (!/1 offene Meldungen/.test(await page.locator('#start-admin .badge').getAttribute('aria-label'))) throw new Error('aria-label am Badge');
+    await page.locator('#start-admin').click(); await page.evaluate(() => App.actions.setAdminTab('meldungen')); await page.waitForTimeout(400);
     const card = page.locator('.report', { hasText: 'Adresse nicht gefunden' });
     await card.waitFor({ timeout: 4000 });
     if (!/Beispiel-Tour/.test(await card.innerText())) throw new Error('Chip Beispiel-Tour fehlt');
@@ -643,7 +695,7 @@ if (mock) {
   const FIX = path.join(HERE, 'fixtures');
   const board = () => text('#board');
   const rowOf = n => page.locator('#board .trow', { hasText: n });
-  await page.evaluate(() => { App.actions.go('admin'); App.actions.setAdminTab('zentral'); }); await page.waitForTimeout(300);
+  await page.evaluate(() => { App.actions.adminLogin('Test', 'Test'); App.actions.go('admin'); App.actions.setAdminTab('zentral'); }); await page.waitForTimeout(300);
   await step('Zwei Touren anlegen', async () => {
     await page.locator('#tour-add').click(); await page.locator('#tour-add').click(); await page.waitForTimeout(150);
     const names = page.locator('.tedit-name');
@@ -679,7 +731,7 @@ if (mock) {
     if (d[1].phase !== 'da' || d[1].total !== 35 || d[1].tourKey !== '3wallerseenord') throw new Error(JSON.stringify(d));
     if (/Hinterleitner|Birkenweg/.test(JSON.stringify(d[1]))) throw new Error('Kundendaten im Status');
   });
-  await page.evaluate(() => { App.actions.go('admin'); App.actions.setAdminTab('heute'); }); await page.waitForTimeout(500);
+  await page.evaluate(() => { App.actions.adminLogin('Test', 'Test'); App.actions.go('admin'); App.actions.setAdminTab('heute'); }); await page.waitForTimeout(500);
   await step('Board: da', async () => {
     const r = rowOf('3. Wallersee Nord');
     if (!/\bda\b/.test(await r.locator('.chip').last().innerText())) throw new Error('Chip: ' + await r.innerText());
@@ -689,7 +741,7 @@ if (mock) {
   // fahren und einen Stopp abhaken
   await page.evaluate(() => { const A = App.actions; A.setPhase('packen'); A.startDriving(); }); await page.waitForTimeout(400);
   await page.evaluate(() => { const A = App.actions; A.markDone(App.sel.currentStop(App.store.getState().tour).id); }); await page.waitForTimeout(400);
-  await page.evaluate(() => { App.actions.go('admin'); }); await page.waitForTimeout(500);
+  await page.evaluate(() => { App.actions.adminLogin('Test', 'Test'); App.actions.go('admin'); }); await page.waitForTimeout(500);
   await step('Board: unterwegs', async () => {
     const r = rowOf('3. Wallersee Nord');
     const t = await r.innerText();

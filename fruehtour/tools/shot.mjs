@@ -38,7 +38,7 @@ await page.waitForSelector('#app *', { timeout: 8000 });
 if (flag('mock')) await page.waitForFunction(() => window.App && App.store.getState().caps.ready, null, { timeout: 12000 }).catch(() => console.error('caps nicht bereit'));
 if (theme) await page.evaluate(t => App.actions.setSettings({ theme: t }), theme);
 if (evalJs) await page.evaluate(evalJs);
-if (screen) await page.evaluate(s => App.actions.go(s), screen);
+if (screen) await page.evaluate(s => { if (s === 'admin') App.actions.adminLogin('Test', 'Test'); App.actions.go(s); }, screen); // Admin-Bereich: vorläufige Anmeldung vorab
 await page.waitForTimeout(600);
 await page.screenshot({ path: out, fullPage: flag('full') });
 console.log('Gespeichert:', out);

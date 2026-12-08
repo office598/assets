@@ -571,11 +571,45 @@ await t('Bildschirme: admin nur für Admins, neue Bildschirme', () => {
   a.go('fahrtenbuch'); eq(s().screen, 'fahrtenbuch');
   a.go('admin'); eq(s().screen, 'start', 'kein Admin');
   st.setState({ caps: Object.assign(M.defaultCaps(), { isAdmin: true }) });
+  a.go('admin'); eq(s().screen, 'start', 'gesperrt');
+  ok(a.adminLogin('Test', 'Test'));
   a.go('admin'); eq(s().screen, 'admin');
   a.setAdminTab('kartei'); a.setAdminTab('quatsch'); eq(s().adminTab, 'kartei');
   st.flush();
   const again = fresh().getState();
   eq([again.screen, again.adminTab], ['start', 'kartei'], 'Admin-Bildschirm wird nicht ungeprüft wiederhergestellt');
+});
+await t('Admin-Zugang: vorläufige Anmeldung, nicht gespeichert, Führung ohne Anmeldung', () => {
+  mem.clear();
+  const adm = Object.assign(M.defaultCaps(), { isAdmin: true });
+  const st = fresh(), a = st.actions, s = () => st.getState();
+  st.setState({ caps: adm });
+  eq(s().adminUnlocked, false, 'standardmäßig gesperrt');
+  a.go('admin'); eq(s().screen, 'start', 'gesperrt: bleibt auf Start');
+  eq(a.adminLogin('test', 'falsch'), false); eq(a.adminLogin('', ''), false); eq(a.adminLogin('falsch', 'Test'), false);
+  eq(s().adminUnlocked, false); a.go('admin'); eq(s().screen, 'start');
+  eq(a.adminLogin(' test ', ' TEST '), true); eq(s().adminUnlocked, true);
+  a.adminLock(); eq(s().adminUnlocked, false);
+  eq(a.adminLogin('TEST', 'Test'), true);
+  a.go('admin'); eq(s().screen, 'admin');
+  a.adminLock(); eq([s().adminUnlocked, s().screen], [false, 'start'], 'Sperren verlässt den Admin-Bereich');
+  // nicht gespeichert
+  a.adminLogin('Test', 'Test'); a.go('admin'); st.flush();
+  ok(JSON.parse(mem.get('fruehtour-v1')).adminUnlocked === undefined, 'Flag nicht im Speicher');
+  ok(!/adminUnlocked/.test(mem.get('fruehtour-v1')));
+  const again = fresh(); again.setState({ caps: adm });
+  eq([again.getState().adminUnlocked, again.getState().screen], [false, 'start'], 'nach dem Laden gesperrt und auf Start');
+  // Nicht-Admin kann nie
+  const dr = fresh();
+  eq(dr.actions.adminLogin('Test', 'Test'), false); eq(dr.getState().adminUnlocked, false);
+  dr.actions.go('admin'); eq(dr.getState().screen, 'start');
+  // Führung: ohne Anmeldung, danach wieder gesperrt
+  const g = fresh(); g.setState({ caps: adm });
+  g.actions.guideStart(); g.actions.guideSet({ screen: 'admin', caps: { isAdmin: true } });
+  eq(g.getState().screen, 'admin');
+  g.actions.go('start'); g.actions.go('admin'); eq(g.getState().screen, 'admin', 'Führung braucht keine Anmeldung');
+  g.actions.guideEnd(); eq(g.getState().adminUnlocked, false);
+  g.actions.go('admin'); eq(g.getState().screen, 'start');
 });
 await t('productInfo, productList, kartei, tourAddresses, problemShare, createHelp', () => {
   mem.clear();
@@ -1154,13 +1188,14 @@ await t('Karteieintrag: lokal angelegt, später per db nachgereicht (Stufe owner
 });
 await t('Admin-Bildschirm nach Neuladen: erst nach Bestätigung', async () => {
   const st = await mockStore({ level: 'owner' });
+  ok(st.actions.adminLogin('Test', 'Test'));
   st.actions.go('admin'); eq(st.getState().screen, 'admin');
   st.flush();
   mock.install({ delay: 2, level: 'owner' }); P._reset();
   const st2 = fresh({ platform: true });
   eq(st2.getState().screen, 'start', 'bis die Plattform bestätigt hat');
   await until(() => st2.getState().caps.isAdmin); await wait(10);
-  eq(st2.getState().screen, 'admin');
+  eq([st2.getState().screen, st2.getState().adminUnlocked], ['start', false], 'nach dem Neuladen gesperrt, kein Sprung in den Admin-Bereich');
   st2.flush();
   mock.install({ delay: 2, level: 'interact' }); P._reset();
   const st3 = fresh({ platform: true });
@@ -1763,7 +1798,7 @@ await t('Tagesübersicht: ein Listener auf den Tag, erst beim Öffnen, neu nur b
   const b0 = globalThis.__mockClaude.snapshots.status || 0;
   const cnt = () => (globalThis.__mockClaude.snapshots.status || 0) - b0;
   eq([cnt(), s().dayStatusState, s().dayStatus], [0, 'aus', []], 'vor dem Öffnen kein Listener');
-  a.go('admin'); await wait(30);
+  a.adminLogin('Test', 'Test'); a.go('admin'); await wait(30);
   eq([cnt(), s().dayStatusState, s().dayStatus.length, s().dayStatus[0].phase], [1, 'bereit', 1, 'unterwegs']);
   a.setAdminTab('kartei'); a.setAdminTab('heute'); a.go('start'); a.go('admin'); await wait(20);
   eq(cnt(), 1, 'kein neuer Listener beim Hin- und Herwechseln');
@@ -1795,7 +1830,7 @@ await t('Tagesübersicht: alte Stände (über 14 Tage) werden beim Öffnen wegge
   const st = await mockStore({ level: 'owner', seed });
   const oldCount = () => [...mdb().keys()].filter((k) => k.startsWith('status/' + old)).length;
   eq(oldCount(), 35);
-  st.actions.go('admin'); await wait(150);
+  st.actions.adminLogin('Test', 'Test'); st.actions.go('admin'); await wait(150);
   eq(oldCount(), 5, 'höchstens 30 je Besuch');
   eq(globalThis.__mockClaude.writes.filter((w) => w.kind === 'delete').length, 30);
   ok(mdb().has('status/' + edge + '_tourrand') && mdb().has('status/' + TODAY + '_tournord'), 'Neues bleibt');

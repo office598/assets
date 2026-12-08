@@ -30,6 +30,23 @@
   }
   V.Bar = Bar; V.NavLink = NavLink;
 
+  // ===================================================================== Admin-Anmeldung (vorläufig)
+  function AdminLoginSheet({ close }) {
+    const [user, setUser] = useState('');
+    const [pass, setPass] = useState('');
+    const [err, setErr] = useState('');
+    const submit = () => {
+      if (A.adminLogin(user, pass)) { close(); A.go('admin'); }
+      else setErr('Benutzer oder Passwort stimmt nicht.');
+    };
+    return html`<${Sheet} title="Admin-Anmeldung" onClose=${close}
+      foot=${html`<button type="button" class="btn" onClick=${close}>Abbrechen</button><button type="button" class="btn primary" id="admin-login" style=${{ minHeight: '56px', fontSize: '20px' }} onClick=${submit}>Anmelden</button>`}>
+      <div class="stack-s">
+        <${Field} id="admin-user" label="Benutzer"><input class="input" id="admin-user" autocapitalize="off" autocomplete="off" spellcheck=${false} value=${user} onInput=${e => { setUser(e.target.value); setErr(''); }} /></${Field}>
+        <${Field} id="admin-pass" label="Passwort" hint=${err ? html`<span role="alert" style="color:var(--bad);font-weight:600">${err}</span>` : null}><input class="input" id="admin-pass" type="password" autocomplete="off" value=${pass} onInput=${e => { setPass(e.target.value); setErr(''); }} onKeyDown=${e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }} /></${Field}>
+      </div></${Sheet}>`;
+  }
+
   // ===================================================================== Start
   function Start({ s }) {
     const { settings, tour, lastTour } = s;
@@ -54,6 +71,8 @@
       if (tour && !(await U.confirm({ title: 'Beispiel laden?', text: 'Die aktuelle Tour wird vom Gerät gelöscht.', ok: 'Beispiel laden', danger: true }))) return;
       await A.loadSampleTour(); A.go('pruefen');
     };
+    const openAdmin = () => { if (s.adminUnlocked || s.demo) A.go('admin'); else U.showSheet(AdminLoginSheet, {}); };
+    const openReports = SEL.openReports(s);
     const startGuide = () => { if (!App.guide.start()) U.toast('Warte, bis das Einlesen fertig ist.'); };
     return html`<div class="wrap page stack">
       ${!settings.guideSeen && !s.demo ? html`<section class="panel stack-s" aria-labelledby="guide-h" id="guide-card">
@@ -86,6 +105,7 @@
         <button type="button" class="btn grow" onClick=${saveSetup}>Speichern</button></div></section>` : null}
 
       ${lastTour ? html`<button type="button" class="linkrow" id="last-tour" onClick=${() => A.go('fahrtenbuch')}><span class="grow">Letzte Tour: ${[U.fmtDateShort(lastTour.date), lastTour.title].filter(Boolean).join(' · ')} · ${num(lastTour.done)} von ${num(lastTour.stops)} erledigt${num(lastTour.problems) ? ', ' + num(lastTour.problems) + ' nicht zugestellt' : ''}</span><${Icon} n="chevR" size=${22} /></button>` : null}
+      ${s.caps && s.caps.isAdmin ? html`<button type="button" class="btn small quiet block" id="start-admin" data-guide="admin-entry" onClick=${openAdmin}><${Icon} n="shield" size=${22} />Admin-Bereich${openReports > 0 ? html`<span class="badge" aria-label=${openReports + ' offene Meldungen'}>${openReports}</span>` : null}</button>` : null}
     </div>`;
   }
 

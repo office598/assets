@@ -27,8 +27,7 @@
       <button type="button" class="btn block" onClick=${() => go('start')}><${Icon} n="home" />Start</button>
       <button type="button" class="btn block" id="menu-fahrtenbuch" onClick=${() => go('fahrtenbuch')}><${Icon} n="book" />Fahrtenbuch</button>
       <button type="button" class="btn block" id="menu-settings" onClick=${() => go('einstellungen')}><${Icon} n="settings" />Einstellungen</button>
-      <button type="button" class="btn block" id="menu-guide" onClick=${() => { close(); if (!App.guide.start()) U.toast('Warte, bis das Einlesen fertig ist.'); }}><${Icon} n="play" />Führung</button>
-      ${s.caps && s.caps.isAdmin ? html`<button type="button" class="btn block" id="menu-admin" onClick=${() => go('admin')}><${Icon} n="shield" />Admin-Bereich</button>` : null}</div></${U.Sheet}>`;
+      <button type="button" class="btn block" id="menu-guide" onClick=${() => { close(); if (!App.guide.start()) U.toast('Warte, bis das Einlesen fertig ist.'); }}><${Icon} n="play" />Führung</button></div></${U.Sheet}>`;
   }
 
   function TopBar({ screen, tour }) {
@@ -46,19 +45,12 @@
     </div></header>`;
   }
 
-  // Zweite Zeile nur für Admins: Fahrer | Admin
-  function ModeBar({ screen, open }) {
-    const adminMode = screen === 'admin';
-    return html`<div class="modebar"><div class="wrap"><div class="seg slim" role="group" aria-label="Ansicht" id="modebar" data-guide="modebar">
-      <button type="button" id="mode-driver" aria-pressed=${!adminMode ? 'true' : 'false'} onClick=${() => { if (adminMode) App.actions.go(lastMain); }}>Fahrer</button>
-      <button type="button" id="mode-admin" aria-pressed=${adminMode ? 'true' : 'false'} onClick=${() => App.actions.go('admin')}>Admin${open > 0 ? html`<span class="badge" aria-label=${open + ' offene Meldungen'}>${open}</span>` : null}</button>
-    </div></div></div>`;
-  }
-
   function Screen({ s }) {
     const m = { start: V.Start, einlesen: V.Einlesen, pruefen: V.Pruefen, packen: V.Packen, fahren: V.Fahren, fertig: V.Fertig, hilfen: V.Hilfen, einstellungen: V.Einstellungen, admin: V.Admin, produkte: V.Produkte, fahrtenbuch: V.Fahrtenbuch };
-    const C = m[s.screen] || V.Start;
-    return html`<${C} s=${s} key=${s.screen} />`;
+    // gesperrt (und keine Führung): kein Admin-Inhalt, sondern der Start
+    const locked = s.screen === 'admin' && !(s.caps && s.caps.isAdmin && (s.adminUnlocked || s.demo));
+    const C = locked ? V.Start : (m[s.screen] || V.Start);
+    return html`<${C} s=${s} key=${locked ? 'start' : s.screen} />`;
   }
 
   function Root() {
@@ -89,7 +81,6 @@
 
     return html`<${U.Boundary}><div class="shell" inert=${!!s.demo}>
       <${TopBar} screen=${screen} tour=${s.tour} />
-      ${s.caps && s.caps.isAdmin && screen !== 'fahren' ? html`<${ModeBar} screen=${screen} open=${App.sel.openReports(s)} />` : null}
       <main id="main"><${U.Boundary}><${Screen} s=${s} /></${U.Boundary}></main>
     </div><div class="sheet-host" inert=${!!s.demo}><${U.SheetHost} /></div><${U.ToastHost} />
     ${s.demo && s.guide ? html`<${App.guide.Overlay} s=${s} />` : null}</${U.Boundary}>`;
