@@ -332,3 +332,58 @@ Eine geführte Vorstellung aller Funktionen mit Sprechblasen: Der erklärte Bere
 ### 9.5 Abnahme
 
 Die Führung läuft bei 390 × 844 und 360 × 740, hell und dunkel, von Schritt 1 bis 26 und zurück: Jedes Ziel existiert, das Loch liegt sichtbar im Bildschirm, die Sprechblase ganz im Bildschirm und verdeckt das Ziel nicht (außer es ist höher als der halbe Bildschirm), kein horizontales Scrollen, keine Seitenfehler. Beenden an jeder Stelle stellt den vorherigen Zustand her. Mit dem Claude-Ersatz: während der gesamten Führung kein Schreibvorgang und kein Aufruf an Claude.
+
+## 10. Runde 3 – Rückmeldung aus der ersten echten Tour
+
+Erste echte Tour (54 Stopps) lief gut. Änderungen daraus. Abschnitte 1–9 gelten weiter; wo Abschnitt 10 etwas anderes sagt, gilt Abschnitt 10.
+
+### 10.1 Melden statt „Problem“ (Logik)
+
+Eine Meldung ist ein Hinweis an den Admin und hat mit „zugestellt oder nicht“ zunächst nichts zu tun. Beispiel: geklingelt, niemand kam, Sackerl vor die Tür gestellt → gemeldet **und** zugestellt.
+
+- `stop.report: null | { id, sent, kind:'problem'|'hinweis', reason:'', text:'', photo: null|{ id, url, kind }, delivered: true|false|null }`. `stop.status` bleibt `open|done|problem`; `problem` heißt ab jetzt nur noch „nicht zugestellt“.
+- `reportStop(stopId, { kind, reason, text, file, notDelivered })` → `Promise<{ sent }>`: legt die Meldung an bzw. ersetzt die bestehende des Stopps. `notDelivered:true` setzt zusätzlich den Status `problem` (wie bisher `markProblem`, das als Hülle bleibt). Ohne `notDelivered` bleibt der Status, wie er ist.
+- `markDone`/`markDoneNav` auf einem Stopp mit Meldung behalten die Meldung und setzen `delivered:true` (eine gesendete Meldung wird dabei einmal nachgeführt). `markDelivered(stopId)`: aus „nicht zugestellt“ wird „zugestellt“, die Meldung bleibt.
+- **Zurückgezogen wird eine Meldung nur noch** über „Rückgängig“ direkt nach dem Melden (`undo`) oder ausdrücklich über `withdrawReport(stopId)`. `reopen` löscht keine Meldung mehr. (Fehler aus der ersten Tour: Der Pfeil „wieder öffnen“ im Fertig-Bildschirm hat die Meldung beim Admin gelöscht.)
+- Meldungs-Eintrag zentral zusätzlich: `kind`, `text`, `delivered`, `photo:{ id }`. `P.reports.update(id, patch)` für das Nachführen.
+- Foto zur Meldung (höchstens eines) nur, wenn der Betrachter hochladen darf (`caps.assets`).
+- Alte gespeicherte Touren laden sauber: aus `status:'problem'` + `problem:'…'` wird eine Meldung mit `kind:'problem'`, `delivered:false`.
+- Selektoren: `tourReports(tour)` (alle Stopps mit Meldung), `unsentReports` (Meldung vorhanden und nicht gesendet), `problemShare` listet alle Meldungen mit „zugestellt“/„nicht zugestellt“.
+- Admin: `adoptReport(owner, id)` übernimmt eine Meldung in die Kundenkartei (Text wird an die Beschreibung angehängt, Foto angehängt, solange unter 4; Meldung wird „erledigt“) und liefert den `helpKey`.
+
+### 10.2 Fahren-Bildschirm
+
+- **Navigation ist grün.** Der Knopf „Navigation“ in der zweiten Reihe ist grün gefüllt; ebenso der Hauptknopf, wenn er eine reine Navigation startet („Navigation starten“, „Etappe in Google Maps öffnen“, „Nächste Etappe öffnen“) sowie „Nach Hause navigieren“ und „Zur Bäckerei navigieren“. „Zugestellt & weiter“ bleibt Bernstein. Neue Tokens `--go` / `--go-ink` (hell: #17804F / #FFFFFF, dunkel: #4CC38A / #06281A).
+- **Stoppkarte, von oben nach unten:** Nummer und Adresse · Name · **Ablagehinweis des Kunden** als eigener Block mit kleiner Überschrift „Ablage“ und einem Sackerl-Zeichen (nicht mehr die Kartennadel), Text groß · Vermerke (Probe, Reklamation …) · **Zugangshilfe aus der Kartei** an der Stelle, wo bisher die Artikel standen: Beschreibung, Code groß, Fotos als große Vorschaubilder (antippen = groß) · eingeklappte Zeile **„Inhalt · 4 Stück“** (antippen klappt die Artikel auf) · Vermerk „gemeldet: …“, wenn es eine Meldung gibt · „Danach: …“.
+- Kein „Hilfe ergänzen/bearbeiten“ mehr in der Fahrer-Ansicht. Die Kartei pflegt nur der Admin.
+- Zweite Reihe: „Navigation“ (grün) · **„Melden“** (statt „Problem“) · „Vorlesen“.
+- **Melden-Blatt:** Auswahl (eine): „Niemand angetroffen“, „Adresse nicht gefunden“, „Kein Zugang“, „Annahme verweigert“, „Hinweis zur Adresse“ · Textfeld „Was sollen die anderen wissen?“ · „Foto dazu“ (nur wenn Hochladen möglich) · unten zwei Knöpfe: **„Melden“** (Stopp bleibt, wie er ist) und **„Melden · nicht zugestellt“** (Stopp gilt als nicht zugestellt, weiter zum nächsten). Gibt es schon eine Meldung: Blatt ist vorbelegt, dazu „Meldung zurückziehen“. Mindestens Auswahl oder Text nötig.
+- Hinweis nach dem Melden: „Stopp 10: gemeldet“ bzw. „… gespeichert – noch nicht gesendet“, mit „Rückgängig“.
+
+### 10.3 Fertig-Bildschirm
+
+- Kachel „Probleme“ heißt „nicht zugestellt“.
+- Abschnitt **„Meldungen dieser Tour“**: je Stopp mit Meldung Nummer, Adresse, Grund/Text, Vermerke „zugestellt“ bzw. „nicht zugestellt“ und „gemeldet“ bzw. „nicht gesendet“. Bei „nicht zugestellt“ ein Knopf **„Doch zugestellt“**. Der Pfeil „wieder öffnen“ entfällt.
+- „Per WhatsApp schicken“ und „Nochmal senden“ wie bisher.
+
+### 10.4 Admin-Bereich und Menü
+
+- Menü für alle: Start · Fahrtenbuch · Einstellungen · Führung · (Admin-Bereich nur für Admins). Die Menüpunkte „Kundenkartei“ und „Produkte“ entfallen, ebenso der Knopf „Zugangshilfen“ in den Einstellungen. Produktbilder bleiben über die Vorschaubilder beim Packen erreichbar.
+- Kartei (Admin): der Abschnitt „Aktuelle Tour“ entfällt. Hinweistext: „Was du hier einträgst, sehen die Fahrer beim jeweiligen Stopp. Die Kartei selbst sehen nur Admins.“
+- Meldungen (Admin): Art (Problem/Hinweis), Text, Foto, „zugestellt“/„nicht zugestellt“; Aktion **„In Kartei übernehmen“** (führt `adoptReport` aus und öffnet danach den Eintrag zum Nachbessern) statt „Hilfe anlegen/öffnen“; „Erledigt“ und Löschen wie bisher.
+
+### 10.5 Führung
+
+Texte anpassen (Schrittnummern wie in 9.4):
+- 12 Text: „Groß und auch nachts gut lesbar: Stoppnummer, Adresse, Name und der Ablagehinweis des Kunden. Was im Sackerl ist, lässt sich bei Bedarf aufklappen.“
+- 13 Text: „Keine Hausnummer, kein Name an der Klingel, Adresse zu neu für Google? Beschreibung, Code und Fotos aus der Kundenkartei stehen direkt beim Stopp. Neue Hinweise melden die Fahrer mit einem Tipp, der Admin übernimmt sie in die Kartei.“
+- 16 Titel „Melden, Vorlesen, Navigation“, Text: „Niemand da, Adresse nicht gefunden oder ein Hinweis für die Kollegen: „Melden“ schickt das in zwei Tipps an den Admin – auch wenn trotzdem zugestellt wurde. „Vorlesen“ sagt den Stopp an.“
+- 19 Titel „Meldungen weitergeben“, Text: „Alle Meldungen der Tour auf einen Blick. Sie landen beim Admin und gehen zusätzlich mit einem Tipp als fertige Nachricht per WhatsApp hinaus.“
+- 22 Text: „Jede Meldung erscheint hier mit Stopp, Adresse, Grund und Fahrer. Hinweise wandern mit einem Tipp in die Kundenkartei.“
+
+### 10.6 Touren und Tagesübersicht (zweiter Teil, nach 10.1–10.5)
+
+- Zentrale Tourenliste (`config/touren`: `{ list:[ { key, name, days:[0..6] } ], alarm:'04:30' }`), gepflegt unter Admin → Zentral; `key` = normalisierter Tourname aus dem PDF-Kopf.
+- Jedes Gerät führt für seine echte Tour (keine Beispiel-Tour) einen Stand in `status/<Datum>_<tourKey>`: `{ date, tourKey, title, by, phase:'da'|'packt'|'unterwegs'|'fertig', total, done, notDelivered, curNo, arrivedAt, packAt, startedAt, finishedAt, updatedAt }` – geschrieben beim Einlesen, beim ersten Abhaken, bei „Tour starten“, nach jedem Stopp und am Ende. Regel beim Veröffentlichen: `{ path:"status", read:"interact", write:"interact" }`.
+- Admin → neuer erster Reiter **„Heute“**: je Tour des Tages Name, Fahrer, Stand („noch nicht da“ · „da seit 02:10“ · „packt seit 02:14“ · „unterwegs · Stopp 25 von 54“ · „fertig 06:46 · 53 von 54“) mit Fortschrittsbalken; nach der Alarmzeit sind fehlende Touren rot markiert und oben steht „2 Touren fehlen noch“. Touren, die sich melden, aber nicht in der Liste stehen, erscheinen mit „In die Liste aufnehmen“. Stände, die älter als 14 Tage sind, räumt der Admin-Bildschirm weg.
+- Benachrichtigung bei geschlossener App und die Erinnerung für den vorletzten Fahrer kommen erst mit dem Umzug auf die eigene Website (dort können alle Fahrer schreiben und ein Server kann zur Alarmzeit prüfen).
