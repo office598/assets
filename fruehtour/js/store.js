@@ -419,6 +419,7 @@
       if (Array.isArray(o.history)) s.history = o.history.filter(function (h) { return h && h.id; }).slice(0, LOGBOOK_MAX);
       else if (s.lastTour) s.history = [historyFromLast(s.lastTour)];
       s.settings.guideSeen = !!s.settings.guideSeen;
+      s.settings.packReverse = !!s.settings.packReverse;
       if (ADMIN_TABS.indexOf(o.adminTab) >= 0) s.adminTab = o.adminTab;
       s.screen = SCREENS.indexOf(o.screen) >= 0 && o.screen !== 'hilfen' && o.screen !== 'produkte' ? o.screen : 'start';
       if (TOUR_SCREENS.indexOf(s.screen) >= 0 && !s.tour) s.screen = 'start';
@@ -528,6 +529,7 @@
         });
         if (['google', 'apple', 'waze'].indexOf(cur.navApp) < 0) cur.navApp = 'google';
         if (['auto', 'light', 'dark'].indexOf(cur.theme) < 0) cur.theme = 'auto';
+        cur.packReverse = !!cur.packReverse;
       });
     }
     function go(screen) {

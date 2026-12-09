@@ -283,14 +283,19 @@
     tour.stops.forEach(st => (st.items || []).forEach(it => { total++; if (it.packed) packed++; }));
     const extra = App.model.packSummary(tour);
     const pieces = load.reduce((n, l) => n + (Number(l.qty) || 0), 0);
+    // Wer von hinten packt, hat Stopp 1 oben in der Kiste. Gilt nur für die Anzeige, bleibt am Gerät gemerkt.
+    const rev = !!s.settings.packReverse;
+    const stops = rev ? tour.stops.slice().reverse() : tour.stops;
     return html`<div class="wrap page has-bar stack">
       <${Seg} label="Ansicht" value=${tab} onChange=${setTab} options=${[{ value: 'sack', label: 'Sackerl' }, { value: 'lade', label: 'Übersicht' }]} />
       ${extra.length ? html`<div class="packtask" id="load-extra" role="note"><b>Mitnehmen:</b> ${extra.join(' · ')}</div>` : null}
       ${tab === 'lade' ? html`<div class="stack-s"><div class="row"><span class="grow" style="font-weight:600">${load.length} Artikel · ${pieces} Stück</span></div></div>`
-        : html`<div class="stack-s"><div class="row"><span class="grow" style="font-weight:600">${packed} von ${total} Positionen gepackt</span></div><${Progress} value=${total ? packed / total * 100 : 0} tone="ok" /></div>`}
+        : html`<div class="stack-s"><div class="row"><span class="grow" style="font-weight:600">${packed} von ${total} Positionen gepackt</span></div><${Progress} value=${total ? packed / total * 100 : 0} tone="ok" />
+          ${stops.length > 1 ? html`<button type="button" class="btn small block choice" id="pack-order" aria-pressed=${rev ? 'true' : 'false'} onClick=${() => A.setSettings({ packReverse: !rev })}><${Icon} n="updown" size=${22} />Reihenfolge umkehren</button>` : null}
+          ${rev && stops.length > 1 ? html`<div class="muted" id="pack-order-hint" style="font-size:16px">Letzter Stopp zuerst. So liegt Stopp ${tour.stops[0].no} oben in der Kiste.</div>` : null}</div>`}
       ${tab === 'lade' ? html`<div class="stack-s">${load.map((l, i) => html`<${V.ArticleRow} key=${l.key} s=${s} guide=${i < 3 ? 'load-first' : undefined} qty=${l.qty} name=${l.name} />`)}
           ${!load.length ? html`<p class="muted">Keine Artikel in dieser Tour.</p>` : null}</div>`
-        : html`<div class="stack">${tour.stops.map((st, si) => { const all = (st.items || []).every(it => it.packed) && (st.items || []).length > 0;
+        : html`<div class="stack">${stops.map((st, si) => { const all = (st.items || []).every(it => it.packed) && (st.items || []).length > 0;
           return html`<section class="panel stack-s" key=${st.id} data-guide=${si === 0 ? 'sack-first' : undefined} aria-label=${'Sackerl Stopp ' + st.no}>
             <div class="row"><span class=${'sign' + (all ? ' done' : '')}>${st.no}</span><div class="grow"><div class="num" style="font-size:22px;line-height:1.1">${st.address}</div><div class="muted" style="font-size:16px">${[st.city, st.name].filter(Boolean).join(' · ')}</div>
               </div></div>

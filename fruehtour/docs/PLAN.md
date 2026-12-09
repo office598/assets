@@ -425,3 +425,9 @@ Nach der ersten Tour als unnötig gestrichen: der Knopf „Vorlesen“ am Fahren
 - Zustand `adminUnlocked` (nicht gespeichert, nach dem Laden immer `false`; ein geladener Bildschirm `admin` wird zu `start`, das frühere automatische Zurückspringen nach der Plattform-Bestätigung entfällt). Aktionen `adminLogin(user, pass)` (`true`/`false`, für Nicht-Admins immer `false`) und `adminLock()` (sperrt und geht zum Start). `go('admin')` gilt nur mit `caps.isAdmin` und (`adminUnlocked` oder Vorführmodus); beim Zeichnen zeigt ein gesperrter Bildschirm `admin` den Start. Im Admin-Bereich unten „Abmelden“ (`#admin-logout`); der Zurück-Pfeil sperrt nicht.
 - Die Führung (Vorführmodus) braucht keine Anmeldung; Schritt „Der Admin-Bereich“ zeigt den neuen Knopf auf der Startseite (`admin-entry`), die folgenden Admin-Schritte öffnen den Bereich wie bisher. Es bleiben 27 Schritte; nach der Führung ist der echte Stand wie vorher.
 - Kein echter Schutz: Die Anmeldung ist nur eine provisorische Bildschirmsperre. Geschützt sind die Daten allein durch die Zugriffsstufe der Plattform; alle `caps.isAdmin`-Prüfungen an den Datenaktionen bleiben unverändert.
+
+### 10.12 Packen von hinten
+
+- Wer mit dem letzten Stopp beginnt, hat Stopp 1 oben in der Kiste. Im Reiter „Sackerl“ steht dafür unter dem Fortschritt der Knopf „Reihenfolge umkehren“ (`#pack-order`, `aria-pressed`), bei mehr als einem Stopp.
+- Umgekehrt ist nur die Anzeige der Sackerl-Karten; die Tour, die „Übersicht“ und das Fahren bleiben unverändert. Aktiv steht darunter `#pack-order-hint`: „Letzter Stopp zuerst. So liegt Stopp 1 oben in der Kiste.“
+- Gemerkt wird es als Geräte-Einstellung `settings.packReverse` (Standard `false`), also auch für die nächste Tour.

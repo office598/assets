@@ -1871,6 +1871,18 @@ await t('bags: Speichern und Laden, alte Touren ohne bags', () => {
   st.actions.updateStop(id[0], { name: 'Neu' }); st.actions.setBags(id[0], 2);
   st.actions.updateStop(id[0], { name: 'Neuer' }); eq(st.getState().tour.stops[0].bags, 2, 'Bearbeiten behält bags');
 });
+await t('packReverse: Einstellung am Gerät, bleibt über Touren, alte Stände ohne das Feld', () => {
+  const st = storeWith(tourWith(3)), before = st.getState().tour.stops.map((x) => x.id);
+  eq(st.getState().settings.packReverse, false, 'Standard: wie auf der Liste');
+  st.actions.setSettings({ packReverse: true }); st.flush();
+  eq(st.getState().tour.stops.map((x) => x.id), before, 'die Tour selbst bleibt in ihrer Reihenfolge');
+  eq(fresh().getState().settings.packReverse, true, 'gespeichert');
+  const o = JSON.parse(mem.get('fruehtour-v1')); delete o.settings.packReverse; mem.set('fruehtour-v1', JSON.stringify(o));
+  eq(fresh().getState().settings.packReverse, false, 'alter Stand');
+  o.settings.packReverse = 'ja'; mem.set('fruehtour-v1', JSON.stringify(o));
+  eq(fresh().getState().settings.packReverse, true, 'wird zu wahr/falsch');
+  st.actions.setSettings({ packReverse: 0 }); eq(st.getState().settings.packReverse, false);
+});
 
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');
 if (fail) { console.log('Fehlgeschlagen: ' + failures.join('; ')); process.exit(1); }

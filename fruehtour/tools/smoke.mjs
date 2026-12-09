@@ -148,6 +148,21 @@ function stepper(page, errs) {
     if (labels.join('|') !== 'Sackerl|Übersicht') throw new Error('Reiter-Reihenfolge ' + labels.join('|'));
     if (!(await page.locator('section[aria-label^="Sackerl Stopp"]').count())) throw new Error('keine Sackerl-Karten');
   });
+  await step('Packen: Reihenfolge umkehren', async () => {
+    const nos = async () => (await page.locator('section[aria-label^="Sackerl Stopp"]').evaluateAll(els => els.map(e => e.getAttribute('aria-label').replace('Sackerl Stopp ', ''))));
+    const a = await nos();
+    if (a.length < 2) throw new Error('zu wenige Karten');
+    if (await page.locator('#pack-order').getAttribute('aria-pressed') !== 'false' || await page.locator('#pack-order-hint').count()) throw new Error('Anfangszustand');
+    await page.locator('#pack-order').click(); await page.waitForTimeout(200);
+    const b = await nos();
+    if (b.join(',') !== a.slice().reverse().join(',')) throw new Error('nicht umgekehrt: ' + b.join(','));
+    if (await page.locator('#pack-order').getAttribute('aria-pressed') !== 'true') throw new Error('Knopf nicht als gedrückt markiert');
+    if (!new RegExp('So liegt Stopp ' + a[0] + ' oben in der Kiste').test(await text('#pack-order-hint'))) throw new Error('Hinweis: ' + await text('#pack-order-hint'));
+    const order = await page.evaluate(() => App.store.getState().tour.stops.map(x => String(x.no)).join(','));
+    if (order !== a.join(',')) throw new Error('Tour-Reihenfolge verändert: ' + order);
+    await page.locator('#pack-order').click(); await page.waitForTimeout(200);
+    if ((await nos()).join(',') !== a.join(',')) throw new Error('nicht zurückgestellt');
+  });
   await step('Vorschaubild-Knopf nicht im Abhak-Knopf', async () => { const n = await page.locator('.check .pthumb, button button').count(); if (n) throw new Error('Knopf im Knopf'); });
   // Übersicht: nur Anzeige, alle Artikel mit Menge, keine Kästchen
   await click('Übersicht', '.seg button:has-text("Übersicht")');
