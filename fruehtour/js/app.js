@@ -71,10 +71,10 @@
       if (prevScreen.current !== screen) { prevScreen.current = screen; try { root.scrollTo(0, 0); } catch (e) { /* egal */ } }
     }, [screen]);
 
-    // Bildschirm wach halten beim Fahren
+    // Bildschirm wach halten beim Packen und Fahren: da liegt das Handy oft länger unberührt daneben
     useEffect(() => {
       try {
-        if (screen === 'fahren' && App.platform && App.platform.wakeLock) App.platform.wakeLock.request();
+        if ((screen === 'fahren' || screen === 'packen') && App.platform && App.platform.wakeLock) App.platform.wakeLock.request();
         else if (App.platform && App.platform.wakeLock) App.platform.wakeLock.release();
       } catch (e) { /* egal */ }
     }, [screen]);

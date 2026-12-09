@@ -163,6 +163,19 @@ function stepper(page, errs) {
     await page.locator('#pack-order').click(); await page.waitForTimeout(200);
     if ((await nos()).join(',') !== a.join(',')) throw new Error('nicht zurückgestellt');
   });
+  await step('Packen hält den Bildschirm wach', async () => {
+    const r = await page.evaluate(async () => {
+      const w = App.platform.wakeLock, o = { request: w.request, release: w.release }, n = { req: 0, rel: 0 };
+      w.request = () => { n.req++; }; w.release = () => { n.rel++; };
+      const wait = () => new Promise(res => setTimeout(res, 150));
+      App.actions.go('einstellungen'); await wait(); const a = { ...n };
+      App.actions.go('packen'); await wait(); const b = { ...n };
+      w.request = o.request; w.release = o.release;
+      return { a, b };
+    });
+    if (r.a.rel !== 1 || r.a.req !== 0) throw new Error('Einstellungen: ' + JSON.stringify(r.a));
+    if (r.b.req !== 1 || r.b.rel !== 1) throw new Error('Packen: ' + JSON.stringify(r.b));
+  });
   await step('Vorschaubild-Knopf nicht im Abhak-Knopf', async () => { const n = await page.locator('.check .pthumb, button button').count(); if (n) throw new Error('Knopf im Knopf'); });
   // Übersicht: nur Anzeige, alle Artikel mit Menge, keine Kästchen
   await click('Übersicht', '.seg button:has-text("Übersicht")');

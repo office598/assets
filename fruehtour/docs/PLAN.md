@@ -431,3 +431,7 @@ Nach der ersten Tour als unnötig gestrichen: der Knopf „Vorlesen“ am Fahren
 - Wer mit dem letzten Stopp beginnt, hat Stopp 1 oben in der Kiste. Im Reiter „Sackerl“ steht dafür unter dem Fortschritt der Knopf „Reihenfolge umkehren“ (`#pack-order`, `aria-pressed`), bei mehr als einem Stopp.
 - Umgekehrt ist nur die Anzeige der Sackerl-Karten; die Tour, die „Übersicht“ und das Fahren bleiben unverändert. Aktiv steht darunter `#pack-order-hint`: „Letzter Stopp zuerst. So liegt Stopp 1 oben in der Kiste.“
 - Gemerkt wird es als Geräte-Einstellung `settings.packReverse` (Standard `false`), also auch für die nächste Tour.
+
+### 10.13 Bildschirm bleibt beim Packen an
+
+- Die Bildschirmsperre (`App.platform.wakeLock`) wird jetzt auch auf dem Bildschirm „Packen“ angefordert, nicht nur beim Fahren; auf allen anderen Bildschirmen wird sie freigegeben. Lehnt der Browser ab, bleibt alles wie bisher.
