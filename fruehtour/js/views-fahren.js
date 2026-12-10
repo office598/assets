@@ -192,7 +192,7 @@
   }
 
   // ---------- Stoppliste ----------
-  function StopListSheet({ close }) {
+  function StopListSheet({ close, onPick }) {
     const s = App.useStore(); const tour = s.tour;
     if (!tour) return null;
     const cur = SEL.currentStop(tour);
@@ -200,10 +200,10 @@
       <ul class="list">${tour.stops.map(st => {
         const isCur = cur && cur.id === st.id;
         return html`<li key=${st.id} class=${(st.status === 'done' ? 'is-done ' : '') + (isCur ? 'is-current' : '')}>
-          <div class="item" style="cursor:default"><span class=${'sign ' + (st.status === 'done' ? 'done' : st.status === 'problem' ? 'bad' : 'plain')}>${st.status === 'done' ? html`<${Icon} n="check" size=${24} />` : st.no}</span>
-            <div class="grow"><div class="t">${st.address}</div>
-            <div class="s">${[st.city, st.name].filter(Boolean).join(' · ')}</div>
-            <div style="margin-top:2px">${st.status === 'done' ? html`<${Chip} tone="ok" icon="check">erledigt${st.doneAt ? ' ' + U.fmtTime(st.doneAt) : ''}</${Chip}>` : st.status === 'problem' ? html`<${Chip} tone="bad" icon="alert">nicht zugestellt${st.problem ? ': ' + st.problem : ''}</${Chip}>` : isCur ? html`<${Chip} tone="warn" icon="nav">jetzt</${Chip}>` : html`<${Chip}>offen</${Chip}>`}${st.report && st.status !== 'problem' ? html` <${Chip} tone="info" icon="msg">gemeldet</${Chip}>` : null}</div></div></div>
+          <button type="button" class="item" data-stop=${st.id} aria-label=${`Stopp ${st.no} ansehen: ${st.address}`} onClick=${() => { close(); if (onPick) onPick(st.id); }}><span class=${'sign ' + (st.status === 'done' ? 'done' : st.status === 'problem' ? 'bad' : 'plain')}>${st.status === 'done' ? html`<${Icon} n="check" size=${24} />` : st.no}</span>
+            <span class="grow"><span class="t" style="display:block">${st.address}</span>
+            <span class="s" style="display:block">${[st.city, st.name].filter(Boolean).join(' · ')}</span>
+            <span style="display:block;margin-top:2px">${st.status === 'done' ? html`<${Chip} tone="ok" icon="check">erledigt${st.doneAt ? ' ' + U.fmtTime(st.doneAt) : ''}</${Chip}>` : st.status === 'problem' ? html`<${Chip} tone="bad" icon="alert">nicht zugestellt${st.problem ? ': ' + st.problem : ''}</${Chip}>` : isCur ? html`<${Chip} tone="warn" icon="nav">jetzt</${Chip}>` : html`<${Chip}>offen</${Chip}>`}${st.report && st.status !== 'problem' ? html` <${Chip} tone="info" icon="msg">gemeldet</${Chip}>` : null}</span></span></button>
           ${st.status !== 'open' ? html`<button type="button" class="ib" style="align-self:center" aria-label=${`Stopp ${st.no} wieder öffnen`} onClick=${() => { A.reopen(st.id); U.toast(`Stopp ${st.no} ist wieder offen`); }}><${Icon} n="undo" /></button>` : null}
         </li>`; })}</ul></${Sheet}>`;
   }
@@ -241,19 +241,28 @@
     const tour = s.tour; const now = useNow(20000);
     const cur = SEL.currentStop(tour);
     const [expId, setExpId] = useState(null);
+    // Blättern: ein anderer Stopp wird nur angesehen (peekId), „dran“ bleibt immer der erste offene
+    const [peekId, setPeek] = useState(null);
     useEffect(() => { if (!cur) A.finishTour(); }, [!cur]);
+    useEffect(() => { setPeek(null); }, [cur && cur.id]);
     if (!cur) return null;
     const next = SEL.nextStop(tour);
     const prog = SEL.progress(tour);
-    const idx = tour.stops.findIndex(x => x.id === cur.id) + 1;
+    const peek = peekId ? tour.stops.filter(x => x.id === peekId)[0] : null;
+    const view = peek && peek.id !== cur.id ? peek : cur;
+    const viewing = view !== cur;
+    const vIdx = tour.stops.findIndex(x => x.id === view.id);
+    const idx = vIdx + 1;
+    const show = id => { setPeek(id && id !== cur.id ? id : null); setExpId(null); try { root.scrollTo(0, 0); } catch (e) { /* egal */ } };
+    const step = d => { const st = tour.stops[vIdx + d]; if (st) show(st.id); };
     const etappen = tour.mode === 'etappen' && s.settings.navApp === 'google';
     const et = etappen ? SEL.etappe(s) : null;
     const eta = prog.done >= 3 ? SEL.eta(s) : null;
-    const help = SEL.helpFor(s, cur);
+    const help = SEL.helpFor(s, view);
     const photos = (help && help.photos) || [];
     const videos = (help && help.videos) || [];
-    const open = expId === cur.id;
-    const pcs = SEL.pieces(cur);
+    const open = expId === view.id;
+    const pcs = SEL.pieces(view);
     const nextHelp = (() => { const h = next ? SEL.helpFor(s, next) : null; return !!(h && (h.text || h.code || (h.photos || []).length || (h.videos || []).length)); })();
     const isLastOpen = prog.open <= 1;
     const nextUrl = next ? SEL.navUrl(s, next) : '';
@@ -304,39 +313,51 @@
         : doneLink('btn primary block', 'Zugestellt & weiter', NavIcon('check'), 'main');
       second = curUrl ? navNow : null;
     }
+    // Ein anderer Stopp ist nur zur Ansicht da: hinfahren, abhaken bzw. wieder öffnen, oder zurück zum aktuellen
+    let peekLeft = null, peekRight = null;
+    if (viewing) {
+      const vUrl = SEL.navUrl(s, view);
+      main = vUrl ? html`<a class="btn primary go block" id="peek-nav" href=${vUrl} target="_blank" rel="noopener" onClick=${starting(() => { })}>${NavIcon('nav')}Navigation zu Stopp ${view.no}</a>` : null;
+      peekLeft = html`<button type="button" class="btn" id="peek-back" onClick=${starting(() => show(null))}><${Icon} n="undo" size=${24} />Zu Stopp ${cur.no}</button>`;
+      peekRight = view.status === 'open'
+        ? html`<button type="button" class="btn" id="peek-done" onClick=${booking(() => { const no = view.no; A.markDone(view.id); show(null); undoToast(`Stopp ${no} erledigt`); finishIfDone(); })}><${Icon} n="check" size=${24} />Zugestellt</button>`
+        : html`<button type="button" class="btn" id="peek-reopen" onClick=${booking(() => { const no = view.no; A.reopen(view.id); show(null); U.toast(`Stopp ${no} ist wieder offen`); })}><${Icon} n="undo" size=${24} />Wieder öffnen</button>`;
+    }
 
     return html`<div class="wrap page has-bar stack drive">
       <div class="stack-s" data-guide="drive-head">
-        <div class="drive-head"><span class="where" id="where">Stopp ${idx} von ${tour.stops.length}</span>
+        <div class="drive-head"><span class="where" id="where"><span>Stopp ${idx}</span> <span>von ${tour.stops.length}</span></span>
+          <span class="pager" role="group" aria-label="Stopps durchblättern"><button type="button" class="ib boxed" id="stop-prev" aria-label="Voriger Stopp" disabled=${vIdx <= 0} onClick=${() => step(-1)}><${Icon} n="chevL" size=${26} /></button><button type="button" class="ib boxed" id="stop-next" aria-label="Nächster Stopp" disabled=${vIdx >= tour.stops.length - 1} onClick=${() => step(1)}><${Icon} n="chevR" size=${26} /></button></span>
           <span class="clock" aria-label="Uhrzeit">${U.fmtTime(now)}</span></div>
         <${Progress} value=${tour.stops.length ? (prog.done + prog.problems) / tour.stops.length * 100 : 0} label="Tour-Fortschritt" />
         <div class="row">
           ${eta && eta.finishAt ? html`<${Chip} tone=${eta.late ? 'warn' : 'ok'} icon=${eta.late ? 'alert' : 'clock'}>Ende ca. ${timeOf(eta.finishAt)}${eta.deadline ? ' · Schluss ' + timeOf(eta.deadline) : ''}${eta.late ? ' · knapp' : ''}</${Chip}>` : html`<span class="muted" style="font-size:16px">${prog.done} erledigt${prog.problems ? ' · ' + prog.problems + ' nicht zugestellt' : ''}</span>`}
           <span class="grow"></span>
-          <button type="button" class="btn small" id="open-list" onClick=${() => U.showSheet(StopListSheet, {})}><${Icon} n="list" size=${22} />Liste</button>
+          <button type="button" class="btn small" id="open-list" onClick=${() => U.showSheet(StopListSheet, { onPick: show })}><${Icon} n="list" size=${22} />Liste</button>
         </div>
       </div>
 
       ${et ? html`<div class="etappe-band"><div class="grow"><div class="t">Etappe ${et.index + 1} von ${et.count} · Stopps ${et.from}–${et.to}</div>${et.finished ? html`<div class="muted" style="font-size:16px">Geschafft</div>` : et.openCount < et.total ? html`<div class="muted" id="etappe-rest" style="font-size:16px">Noch offen: ${et.openFrom === et.openTo ? 'Stopp ' + et.openFrom : 'Stopp ' + et.openFrom + '–' + et.openTo} · nur ${et.openCount === 1 ? 'dieser geht' : 'diese gehen'} an Google Maps</div>` : null}</div>
         ${et.url ? html`<a class="btn small" href=${et.url} target="_blank" rel="noopener" id="etappe-open"><${Icon} n="nav" size=${22} />In Google Maps öffnen</a>` : null}</div>` : null}
 
-      <section class="stopcard" data-guide="stopcard" aria-label=${'Stopp ' + cur.no}>
-        <div class="top"><span class="sign big" aria-label=${'Stoppnummer ' + cur.no}>${cur.no}</span>
-          <div class="grow"><div class="addr" id="stop-address">${cur.address}</div><div class="city">${[cur.plz, cur.city].filter(Boolean).join(' ')}</div></div></div>
-        ${cur.name ? html`<div class="who">${cur.name}</div>` : null}
-        ${(cur.bags || 1) >= 2 ? html`<div class="bagsblock" id="stop-bags"><${Icon} n="bag" size=${28} /><b>${cur.bags} Sackerl</b></div>` : null}
+      <section class=${'stopcard' + (viewing ? ' peek' : '')} data-guide="stopcard" aria-label=${'Stopp ' + view.no}>
+        ${viewing ? html`<div class="peekband" id="peek-band">${view.status === 'done' ? html`<${Chip} tone="ok" icon="check">erledigt${view.doneAt ? ' ' + U.fmtTime(view.doneAt) : ''}</${Chip}>` : view.status === 'problem' ? html`<${Chip} tone="bad" icon="alert">nicht zugestellt</${Chip}>` : html`<${Chip}>noch offen</${Chip}>`}<span>Nur Ansicht · dran ist Stopp ${cur.no}</span></div>` : null}
+        <div class="top"><span class="sign big" aria-label=${'Stoppnummer ' + view.no}>${view.no}</span>
+          <div class="grow"><div class="addr" id="stop-address">${view.address}</div><div class="city">${[view.plz, view.city].filter(Boolean).join(' ')}</div></div></div>
+        ${view.name ? html`<div class="who">${view.name}</div>` : null}
+        ${(view.bags || 1) >= 2 ? html`<div class="bagsblock" id="stop-bags"><${Icon} n="bag" size=${28} /><b>${view.bags} Sackerl</b></div>` : null}
         ${App.model.notPacked(cur).length ? html`<div class="notpacked" id="stop-notpacked"><${Icon} n="alert" size=${24} /><span>Beim Packen nicht abgehakt: ${App.model.notPackedText(cur)}</span></div>` : null}
-        ${cur.note ? html`<div class="ablage" data-guide="ablage"><div class="lbl"><${Icon} n="bag" size=${20} />Ablage</div><div class="txt">${cur.note}</div></div>` : null}
-        ${((cur.marks || []).length || cur.unsure || cur.cut) ? html`<div class="chips">${V.MarkChips({ stop: cur })}${cur.unsure ? html`<${Chip} tone="warn" icon="alert">Unsicher gelesen: ${cur.unsure}</${Chip}>` : null}${cur.cut ? html`<${Chip} tone="warn" icon="alert">Zettel abgeschnitten</${Chip}>` : null}</div>` : null}
-        ${(cur.marks || []).includes('RKL') ? html`<div class="rkl-hint">${App.model.MARKS.RKL.hint}</div>` : null}
+        ${view.note ? html`<div class="ablage" data-guide="ablage"><div class="lbl"><${Icon} n="bag" size=${20} />Ablage</div><div class="txt">${view.note}</div></div>` : null}
+        ${((view.marks || []).length || view.unsure || view.cut) ? html`<div class="chips">${V.MarkChips({ stop: cur })}${view.unsure ? html`<${Chip} tone="warn" icon="alert">Unsicher gelesen: ${view.unsure}</${Chip}>` : null}${view.cut ? html`<${Chip} tone="warn" icon="alert">Zettel abgeschnitten</${Chip}>` : null}</div>` : null}
+        ${(view.marks || []).includes('RKL') ? html`<div class="rkl-hint">${App.model.MARKS.RKL.hint}</div>` : null}
         ${help && (help.text || help.code || photos.length || videos.length) ? html`<div class="help" data-guide="help"><div class="row" style="align-items:flex-start"><${Icon} n="key" size=${24} /><div class="grow">
             ${help.text ? html`<p>${help.text}</p>` : null}${help.code ? html`<div class="code">Code ${help.code}</div>` : null}</div></div>
           ${photos.length ? html`<div class="photos helpphotos">${photos.map((p, i) => html`<button type="button" key=${p.id} aria-label=${'Foto ' + (i + 1) + ' groß'} onClick=${() => U.showSheet(PhotoView, { photos, index: i })}><img src=${p.url} alt=${p.caption || 'Zugangshilfe'} /></button>`)}</div>` : null}
           ${videos.length ? html`<div class="vbtns">${videos.map((v, i) => html`<button type="button" key=${v.id} class="btn block vbtn" onClick=${() => playVideo(videos, i)}><${Icon} n="play" />${videos.length > 1 ? 'Video ' + (i + 1) : 'Video ansehen'}</button>`)}</div>` : null}</div>` : null}
-        ${(cur.items || []).length ? html`<div class="contents"><button type="button" class="contents-btn" id="contents-toggle" aria-expanded=${open ? 'true' : 'false'} aria-controls="contents-list" onClick=${() => setExpId(open ? null : cur.id)}><span>Inhalt · ${pcs} Stück · ${cur.bags || 1} Sackerl</span><${Icon} n=${open ? 'chevU' : 'chevD'} size=${24} /></button>
-          ${open ? html`<div class="items" id="contents-list" aria-label="Artikel">${cur.items.map((it, i) => html`<span class="q" key=${'q' + i}>${it.qty} ×</span><span class="n" key=${'n' + i}>${it.name}</span>`)}</div>` : null}</div>` : null}
-        ${cur.report ? html`<div class="reported" id="reported"><${Icon} n="check" size=${20} /><span>gemeldet: ${App.model.reportText(cur.report) || 'Hinweis'}${cur.report.sent ? '' : ' · nicht gesendet'}</span></div>` : null}
-        ${next ? html`<div class="after"><${Icon} n="chevR" size=${20} /><div class="grow"><div>Danach: <b>${next.no}</b> · ${next.address}${next.city ? ', ' + next.city : ''}</div>
+        ${(view.items || []).length ? html`<div class="contents"><button type="button" class="contents-btn" id="contents-toggle" aria-expanded=${open ? 'true' : 'false'} aria-controls="contents-list" onClick=${() => setExpId(open ? null : view.id)}><span>Inhalt · ${pcs} Stück · ${view.bags || 1} Sackerl</span><${Icon} n=${open ? 'chevU' : 'chevD'} size=${24} /></button>
+          ${open ? html`<div class="items" id="contents-list" aria-label="Artikel">${view.items.map((it, i) => html`<span class="q" key=${'q' + i}>${it.qty} ×</span><span class="n" key=${'n' + i}>${it.name}</span>`)}</div>` : null}</div>` : null}
+        ${view.report ? html`<div class="reported" id="reported"><${Icon} n="check" size=${20} /><span>gemeldet: ${App.model.reportText(view.report) || 'Hinweis'}${view.report.sent ? '' : ' · nicht gesendet'}</span></div>` : null}
+        ${next && !viewing ? html`<div class="after"><${Icon} n="chevR" size=${20} /><div class="grow"><div>Danach: <b>${next.no}</b> · ${next.address}${next.city ? ', ' + next.city : ''}</div>
           ${nextHelp || (next.marks || []).includes('RKL') || (next.bags || 1) >= 2 || next.note ? html`<div class="after-more">${nextHelp || (next.marks || []).includes('RKL') || (next.bags || 1) >= 2 ? html`<span class="after-tags">${(next.bags || 1) >= 2 ? html`<span class="tag warn"><${Icon} n="bag" size=${16} />${next.bags} Sackerl</span>` : null}${nextHelp ? html`<span class="tag"><${Icon} n="key" size=${16} />Zugangshilfe vorhanden</span>` : null}${(next.marks || []).includes('RKL') ? html`<span class="tag warn"><${Icon} n="alert" size=${16} />Reklamation</span>` : null}</span>` : null}${next.note ? html`<span class="after-note">${next.note}</span>` : null}</div>` : null}</div></div>` : null}
       </section>
 
@@ -344,8 +365,8 @@
       <${V.Bar} cls="drive-bar">
         ${main}
         <div class="pair" data-guide="pair">
-          ${second}
-          <button type="button" class="btn" id="problem" onClick=${onReport}><${Icon} n=${cur.report ? 'check' : 'alert'} size=${24} />Melden</button>
+          ${viewing ? peekLeft : second}
+          ${viewing ? peekRight : html`<button type="button" class="btn" id="problem" onClick=${onReport}><${Icon} n=${cur.report ? 'check' : 'alert'} size=${24} />Melden</button>`}
         </div>
       </${V.Bar}>
     </div>`;

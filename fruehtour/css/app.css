@@ -195,10 +195,16 @@ svg { flex: none; }
 .list li.is-moved { background: var(--warn-soft); }
 
 /* ---------- Fahren ---------- */
-.drive-head { display: flex; align-items: center; gap: 12px; }
+.drive-head { display: flex; align-items: center; gap: 8px; }
 .drive .row > .chip { flex: 0 1 auto; min-width: 0; white-space: normal; }
-.drive-head .where { font-family: var(--font-head); font-weight: 700; font-size: 22px; }
+/* „Stopp 12“ und „von 14“ bleiben je zusammen; wird es eng (schmales Handy, Ersatzschrift), bricht es dazwischen um */
+.drive-head .where { font-family: var(--font-head); font-weight: 700; font-size: 22px; line-height: 1.15; min-width: 0; }
+.drive-head .where > span { white-space: nowrap; }
 .drive-head .clock { margin-left: auto; font-family: var(--font-head); font-weight: 700; font-size: 26px; }
+/* Blättern zwischen den Stopps: zwei umrandete Pfeile neben „Stopp 5 von 23“; ein nur angesehener Stopp ist gestrichelt umrandet */
+.drive-head .pager { display: inline-flex; gap: 6px; flex: 0 0 auto; }
+.stopcard.peek { border: 3px dashed var(--info); }
+.peekband { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: -4px 0 12px; padding: 8px 10px; border-radius: var(--r-ctl); background: var(--info-soft); color: var(--info); font-weight: 600; font-size: 17px; }
 .stopcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 18px 16px; }
 .stopcard .top { display: flex; align-items: flex-start; gap: 12px; }
 .stopcard .addr { font-family: var(--font-head); font-weight: 700; font-size: 34px; line-height: 1.05; overflow-wrap: break-word; hyphens: auto; }

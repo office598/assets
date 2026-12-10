@@ -311,6 +311,45 @@ function stepper(page, errs) {
     await page.evaluate((b) => { App.store.setState({ tour: JSON.parse(b), screen: 'fahren' }); }, before); await page.waitForTimeout(300);
     if ((await st()).screen !== 'fahren') throw new Error('nicht zurück auf Fahren');
   });
+  await step('Fahren: Stopps durchblättern, nur Ansicht', async () => {
+    const before = await page.evaluate(() => JSON.stringify(App.store.getState().tour));
+    const info = await page.evaluate(() => { const s = App.store.getState(), t = s.tour; return { n: t.stops.length, no: t.stops.map(x => x.no), id: t.stops.map(x => x.id), addr: t.stops.map(x => x.address), url1: App.sel.navUrl(s, t.stops[1]) }; });
+    const where = async () => (await text('#where')).trim();
+    if (await where() !== 'Stopp 1 von ' + info.n) throw new Error('Anfang: ' + await where());
+    if (!(await page.locator('#stop-prev').isDisabled()) || await page.locator('#peek-band').count()) throw new Error('Anfangszustand der Pfeile');
+    // vor: Stopp 2 nur ansehen
+    await page.locator('#stop-next').click(); await page.waitForTimeout(200);
+    if (await where() !== 'Stopp 2 von ' + info.n) throw new Error('nach „vor“: ' + await where());
+    const band = (await text('#peek-band')).replace(/\s+/g, ' ');
+    if (!/noch offen/.test(band) || !band.includes('Nur Ansicht · dran ist Stopp ' + info.no[0])) throw new Error('Band: ' + band);
+    if ((await text('#stop-address')).trim() !== info.addr[1]) throw new Error('Adresse: ' + await text('#stop-address'));
+    if (await page.locator('#peek-nav').getAttribute('href') !== info.url1) throw new Error('Navigation führt nicht zu Stopp 2');
+    if (!new RegExp('Navigation zu Stopp ' + info.no[1]).test(await text('#peek-nav'))) throw new Error('Hauptknopf: ' + await text('#peek-nav'));
+    if (await page.locator('#done, #nav-start, #problem, .after').count()) throw new Error('Knöpfe des aktuellen Stopps in der Ansicht');
+    if (await page.evaluate(() => JSON.stringify(App.store.getState().tour)) !== before) throw new Error('Ansehen hat die Tour verändert');
+    // zurück zum aktuellen
+    await page.locator('#peek-back').click(); await page.waitForTimeout(200);
+    if (await where() !== 'Stopp 1 von ' + info.n || await page.locator('#peek-band').count()) throw new Error('nicht zurück beim aktuellen Stopp');
+    // über die Liste springen und dort abhaken
+    await page.locator('#open-list').click(); await page.locator('[role=dialog] .item[data-stop="' + info.id[2] + '"]').click(); await page.waitForTimeout(250);
+    if (await page.locator('[role=dialog]').count()) throw new Error('Liste bleibt offen');
+    if (await where() !== 'Stopp 3 von ' + info.n) throw new Error('nach Liste: ' + await where());
+    await page.waitForTimeout(1100);
+    await page.locator('#peek-done').click(); await page.waitForTimeout(250);
+    let r = await page.evaluate(() => App.store.getState().tour.stops.map(x => x.status).slice(0, 3).join(','));
+    if (r !== 'open,open,done') throw new Error('Abhaken außer der Reihe: ' + r);
+    if (await where() !== 'Stopp 1 von ' + info.n) throw new Error('nach Abhaken nicht beim aktuellen: ' + await where());
+    // zurück zu einem erledigten Stopp und wieder öffnen
+    await page.evaluate((id) => App.actions.markDone(id), info.id[0]); await page.waitForTimeout(200);
+    if (await where() !== 'Stopp 2 von ' + info.n) throw new Error('nach Stopp 1: ' + await where());
+    await page.locator('#stop-prev').click(); await page.waitForTimeout(200);
+    if (!/erledigt/.test(await text('#peek-band')) || (await text('#stop-address')).trim() !== info.addr[0]) throw new Error('voriger Stopp: ' + await text('#peek-band'));
+    await page.waitForTimeout(1100);
+    await page.locator('#peek-reopen').click(); await page.waitForTimeout(250);
+    r = await page.evaluate(() => App.store.getState().tour.stops[0].status);
+    if (r !== 'open' || await where() !== 'Stopp 1 von ' + info.n || await page.locator('#peek-band').count()) throw new Error('Wieder öffnen: ' + r + ' / ' + await where());
+    await page.evaluate((b) => { App.store.setState({ tour: JSON.parse(b) }); }, before); await page.waitForTimeout(1100);
+  });
   // „Gleich losfahren“-Zustand: ohne navAt ist der Hauptknopf „Navigation starten“ für den ersten Stopp
   await step('Navigation starten ohne navAt', async () => {
     await page.evaluate(() => { const s = App.store.getState(); const t = JSON.parse(JSON.stringify(s.tour)); t.stops[0].navAt = null; App.store.setState({ tour: t }); });
