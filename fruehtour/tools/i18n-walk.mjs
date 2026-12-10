@@ -1,7 +1,8 @@
-// Sprachprüfung im Browser. node tools/i18n-walk.mjs [--port 4310] [--lang xx|en|de] [--do "schritte"] [--shots ordner]
+// Sprachprüfung im Browser. node tools/i18n-walk.mjs [--port 4310] [--lang xx|en|de] [--width 390] [--do "schritte"] [--shots ordner]
 // --lang xx (Vorgabe): Prüfsprache. Jeder Text aus tr() steht in ⟦Klammern⟧. Ausgegeben wird, was sichtbar ist und
 //   keine Klammern hat: entweder Daten (Namen, Adressen, Artikel – in Ordnung) oder ein vergessener Text.
 // --lang en: gibt alle sichtbaren Texte je Schritt aus, zum Gegenlesen. Mit --shots auch Bilder.
+//   Dazu je Schritt: Seite breiter als der Bildschirm? Texte in Knöpfen abgeschnitten? (--quiet: nur diese Befunde)
 // --do: eigene Schritte, mit ; getrennt:  sample | go:<bildschirm> | phase:<phase> | click:<selektor> | eval:<js> | wait:<ms> | close | scan:<name>
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -15,6 +16,8 @@ const opt = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i
 const port = Number(opt('port', 4310));
 const lang = opt('lang', 'xx');
 const shots = opt('shots', '');
+const width = Number(opt('width', 390));
+const quiet = args.includes('--quiet');
 const DEFAULT = [
   'go:start', 'scan:start', 'click:#menu', 'scan:menue', 'close',
   'go:einstellungen', 'scan:einstellungen',
@@ -34,7 +37,7 @@ const steps = opt('do', DEFAULT).split(';').map(s => s.trim()).filter(Boolean);
 let srv = null;
 try { srv = await listen(port); } catch { /* läuft schon */ }
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1, locale: 'de-AT' });
+const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: shots ? 2 : 1, locale: 'de-AT' });
 await ctx.addInitScript(c => { globalThis.__mockClaudeConfig = c; }, {});
 await ctx.addInitScript({ path: path.join(HERE, 'mock-claude.js') });
 await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, r => r.abort());
@@ -71,7 +74,16 @@ const scan = (mode) => page.evaluate((mode) => {
   return [...new Set(bad)];
 }, mode);
 
-let total = 0, n = 0;
+// Passt der Text in dieser Sprache? Seite zu breit, Text in Knopf oder Marke abgeschnitten
+const fit = () => page.evaluate(() => {
+  const de = document.documentElement; const cut = [];
+  document.querySelectorAll('button, a.btn, .chip, h1, h2, h3, label, .seg > button').forEach(el => {
+    if (!el.getClientRects().length) return;
+    if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2) cut.push((el.id ? '#' + el.id + ' ' : '') + (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40));
+  });
+  return { sw: de.scrollWidth, cw: de.clientWidth, cut: [...new Set(cut)] };
+});
+let total = 0, n = 0, tight = 0;
 for (const s of steps) {
   const i = s.indexOf(':'); const cmd = i < 0 ? s : s.slice(0, i); const arg = i < 0 ? '' : s.slice(i + 1);
   try {
@@ -87,13 +99,17 @@ for (const s of steps) {
       const list = await scan(lang);
       if (shots) await page.screenshot({ path: path.join(shots, String(++n).padStart(2, '0') + '-' + arg + '.png') });
       if (lang === 'xx') { total += list.length; console.log((list.length ? 'OFFEN ' : 'ok    ') + arg + (list.length ? '\n   ' + list.join('\n   ') : '')); }
-      else console.log('== ' + arg + '\n   ' + list.join('\n   '));
+      else if (!quiet) console.log('== ' + arg + '\n   ' + list.join('\n   '));
+      const f = await fit();
+      if (f.sw > f.cw + 1) { tight++; console.log(`BREIT ${arg}: Seite ${f.sw} > ${f.cw}`); }
+      if (f.cut.length) { tight += f.cut.length; console.log(`ENG   ${arg}: ` + f.cut.join(' | ')); }
       continue;
     }
     await page.waitForTimeout(250);
   } catch (e) { errs.push(s + ': ' + String(e.message).split('\n')[0]); }
 }
 if (errs.length) console.log('Fehler beim Ablauf:\n   ' + errs.join('\n   '));
+console.log(tight ? `${tight} Stellen zu eng bei ${width} px` : `Platz reicht bei ${width} px`);
 if (lang === 'xx') console.log(total ? `${total} Texte ohne Klammern (Daten sind in Ordnung, alles andere fehlt noch)` : 'Alles in Klammern');
 await browser.close();
 if (srv) srv.close();

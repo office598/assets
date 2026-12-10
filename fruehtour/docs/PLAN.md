@@ -455,3 +455,13 @@ Nach der ersten Tour als unnötig gestrichen: der Knopf „Vorlesen“ am Fahren
 - Leiste in der Ansicht: „Navigation zu Stopp 4“ (`#peek-nav`, ändert nichts an der Tour), links „Zu Stopp 5“ (`#peek-back`), rechts bei offenen Stopps „Zugestellt“ (`#peek-done`, Abhaken außer der Reihe mit Rückgängig), sonst „Wieder öffnen“ (`#peek-reopen`). Beide verbuchenden Knöpfe laufen über die Doppeltipp-Sperre `booking()`. „Melden“ gibt es nur am aktuellen Stopp.
 - Wechselt der aktuelle Stopp (abgehakt, wieder geöffnet, rückgängig), endet die Ansicht von selbst.
 - Kopfzeile: „Stopp 12“ und „von 14“ bleiben je zusammen und brechen nur dazwischen um, falls es eng wird (Ersatzschrift ohne Netz).
+
+### 10.17 Sprachen
+
+- **Grundsatz:** Der deutsche Text ist der Schlüssel. `tr('Zugestellt')` liefert auf Deutsch genau diesen Text, in jeder anderen Sprache den Eintrag aus `js/lang/<code>.js`. Fehlt ein Eintrag, bleibt es deutsch. Deutsch ändert sich dadurch nie, und eine halbfertige Sprache ist benutzbar.
+- **Bausteine** (`js/i18n.js`, läuft auch in Node): `App.i18n.t(key, vars)` mit Platzhaltern `{n}`; `mark(key)` für feste Listen am Dateianfang (übersetzt wird erst beim Zeichnen mit `tr(wert)`); `plural(n, eins, viele)`; Zusatz `##…` am Schlüssel unterscheidet gleiche Wörter und wird nie angezeigt. In jeder Datei heißen die Helfer `tr` und `trMark`.
+- **Sprachwahl:** `settings.lang` – leer heißt „wie das Gerät“ (erste Sprache des Geräts, die es gibt, sonst Deutsch). Umschalter unten auf der Startseite (`#start-lang`) und in den Einstellungen (`#set-lang`); die Namen stehen immer in der eigenen Sprache.
+- **Bleibt deutsch:** Admin-Bereich (`views-admin.js`, `views-produkte.js`); alles, was an die Zentrale geht oder für sie gespeichert wird (WhatsApp-Text, Grund einer Meldung – der Fahrer sieht ihn übersetzt); die Ansage am Stopp; die Anweisungen an Claude; Beispiel- und Kundendaten.
+- **Neue Sprache in drei Schritten:** `node tools/i18n-check.mjs --template hu > js/lang/hu.js` (alle Schlüssel, Englisch als Hilfe), übersetzen, in `LANGS` (`js/i18n.js`) und `index.html` eintragen.
+- **Prüfen:** `node tools/i18n-check.mjs` (jeder Text im Code hat eine Übersetzung, kein sichtbarer Text ohne `tr()`, Platzhalter gleich) und `node tools/i18n-walk.mjs` (läuft die Bildschirme in einer Prüfsprache ab, in der jeder übersetzbare Text in ⟦Klammern⟧ steht; mit `--lang en --width 360` zeigt es, wo englischer Text nicht passt). Der Rauchtest läuft fest auf Deutsch (`locale: de-AT`).
+- **Grenze:** Mehrzahl kennt zwei Formen (eins, viele). Sprachen mit mehr Formen brauchen eine Erweiterung von `plural`.
