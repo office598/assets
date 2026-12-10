@@ -256,8 +256,6 @@ video.vid { width: 100%; max-height: 70vh; border-radius: 12px; background: #000
 .btn.choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--surface-2); }
 .sheet-foot > .grow2 { flex: 1.5; min-height: 56px; font-size: 19px; }
 .sheet-foot > .btn { min-height: 56px; }
-.etappe-band { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; border-radius: var(--r-ctl); background: var(--info-soft); }
-.etappe-band .t { font-family: var(--font-head); font-weight: 700; font-size: 20px; color: var(--ink); }
 .drive-bar .wrap { gap: 8px; }
 .drive-bar .pair .btn { min-height: 56px; font-size: 19px; flex-direction: row; gap: 8px; padding: 0 8px; }
 

@@ -215,8 +215,8 @@
       km: toInt(p.km, 0), partner: str(p.partner), sample: !!p.sample,
       totals: (p.totals || []).map(function (t) { return { name: str(t.name), qty: toInt(t.qty, 0) }; }),
       stops: (p.stops || []).map(newStop),
-      phase: 'pruefen', mode: 'einzeln', etappeStart: null, load: {}, startedAt: null, finishedAt: null,
-      suggestion: null, readTier: p.readTier || 'default', readBy: p.readBy === 'pdf' || p.readBy === 'claude' ? p.readBy : 'hand', history: [], kmDriven: null, etappeNav: null,
+      phase: 'pruefen', load: {}, startedAt: null, finishedAt: null,
+      suggestion: null, readTier: p.readTier || 'default', readBy: p.readBy === 'pdf' || p.readBy === 'claude' ? p.readBy : 'hand', history: [], kmDriven: null,
       // Tagesübersicht (PLAN 10.6): Datum des Geräts beim Laden (bleibt auch nach Mitternacht), Ankunft, erstes Abhaken beim Packen
       statusDate: /^\d{4}-\d{2}-\d{2}$/.test(p.statusDate || '') ? p.statusDate : todayISO(), arrivedAt: typeof p.arrivedAt === 'number' ? p.arrivedAt : Date.now(), packAt: null
     };

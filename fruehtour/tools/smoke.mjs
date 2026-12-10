@@ -459,22 +459,15 @@ function stepper(page, errs) {
   });
   for (const p of ctx.pages()) if (p !== page) await p.close().catch(() => {});
 
-  // Etappen-Modus
-  let sawEtappe = false;
-  await step('Etappe', async () => {
-    await page.evaluate(() => [...document.querySelectorAll('.seg button')].find(b => /10er/.test(b.textContent)).click()); await page.waitForTimeout(250);
-    sawEtappe = !!(await page.locator('.etappe-band').count());
-    const et = await page.evaluate(() => { const s = App.store.getState(); const e = App.sel.etappe(s); return { url: e.url, opened: e.opened }; });
-    const main = page.locator('[data-role=etappe]'); await main.waitFor({ timeout: 3000 });
-    if (!/Etappe in Google Maps öffnen/.test(await main.innerText())) throw new Error('Text ' + await main.innerText());
-    opened.length = 0;
-    await main.click({ noWaitAfter: true }); await page.waitForTimeout(400);
-    if (opened[0] !== et.url) throw new Error('Etappe öffnete ' + JSON.stringify(opened));
-    await page.waitForFunction(() => App.sel.etappe(App.store.getState()).opened, null, { timeout: 2000 });
-    await page.evaluate(() => [...document.querySelectorAll('.seg button')].find(b => /Einzeln/.test(b.textContent)).click()); await page.waitForTimeout(250);
+  // 10er-Etappen gibt es nicht mehr: kein Umschalter, kein Etappen-Knopf, immer nur ein Ziel
+  await step('Fahren: keine Etappen', async () => {
+    const n = await page.evaluate(() => document.querySelectorAll('[data-guide=mode], [data-role=etappe], .etappe-band').length);
+    if (n) throw new Error('Etappen-Teile noch da: ' + n);
+    const txt = await page.locator('#main').innerText();
+    if (/Etappe/.test(txt)) throw new Error('Text „Etappe“ noch sichtbar');
+    const url = await page.evaluate(() => App.sel.startUrl(App.store.getState()));
+    if (/waypoints=/.test(url)) throw new Error('Link mit Zwischenzielen: ' + url);
   });
-  for (const p of ctx.pages()) if (p !== page) await p.close().catch(() => {});
-  if (!sawEtappe) errs.push('Etappenband fehlt');
 
   // Rest durchklicken
   let guard = 0;
@@ -906,8 +899,8 @@ if (mock) {
   await ctx.close();
 }
 
-// ---- Führung: alle 27 Schritte vor und zurück, Beenden an beliebiger Stelle, kein Schreiben, kein Claude ----
-const GUIDE_STEPS = 27;
+// ---- Führung: alle 26 Schritte vor und zurück, Beenden an beliebiger Stelle, kein Schreiben, kein Claude ----
+const GUIDE_STEPS = 26;
 async function guideCheck(page, i) {
   return page.evaluate(i => {
     const bad = [];

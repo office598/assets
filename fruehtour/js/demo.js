@@ -109,7 +109,7 @@
   }
 
   // ---------- Tour in verschiedenen Ständen ----------
-  // stage: 'pruefen' | 'packen' | 'fahren' | 'etappen' | 'fertig'
+  // stage: 'pruefen' | 'packen' | 'fahren' | 'fertig'
   function tourStage(stage, now) {
     now = now || Date.now();
     var t = M.sampleTour(M.todayISO(new Date(now)));
@@ -121,12 +121,11 @@
       t.load = { semmel: true, handsemmerl: true };
       t.stops[0].items.forEach(function (it) { it.packed = true; });
       t.stops[1].items[0].packed = true;
-    } else if (stage === 'fahren' || stage === 'etappen') {
+    } else if (stage === 'fahren') {
       t.phase = 'fahren'; t.load = allLoad; packAll();
       t.startedAt = now - 27 * MIN;
       [19, 11, 3].forEach(function (ago, i) { t.stops[i].status = 'done'; t.stops[i].doneAt = now - ago * MIN; });
       t.stops[3].navAt = now - MIN;
-      if (stage === 'etappen') { t.mode = 'etappen'; t.etappeStart = 0; t.etappeNav = null; }
     } else if (stage === 'fertig') {
       t.phase = 'fertig'; t.load = allLoad; packAll();
       t.finishedAt = now - MIN; t.startedAt = t.finishedAt - 185 * MIN;

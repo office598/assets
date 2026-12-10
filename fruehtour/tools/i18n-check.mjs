@@ -15,8 +15,8 @@ const ROOT = path.join(HERE, '..');
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : d; };
 
-// Dateien mit Texten für Fahrer. Der Admin-Bereich (views-admin, views-produkte) bleibt vorerst deutsch.
-const VIEWS = ['app.js', 'ui.js', 'views.js', 'views-fahren.js', 'guide.js'];
+// Dateien mit Texten für Fahrer. Der Admin-Bereich (views-admin) bleibt vorerst deutsch.
+const VIEWS = ['app.js', 'ui.js', 'views.js', 'views-fahren.js', 'views-produkte.js', 'guide.js'];
 const CORE = ['model.js', 'store.js', 'extract.js', 'pdfparse.js', 'platform.js', 'maps.js', 'demo.js'];
 const only = opt('files', '');
 const files = only ? only.split(',').map(s => s.trim()).filter(Boolean) : VIEWS.concat(CORE);

@@ -7,12 +7,14 @@
   const A = new Proxy({}, { get: (_, k) => (...a) => App.actions[k](...a) });
   const SEL = new Proxy({}, { get: (_, k) => (...a) => App.sel[k](...a) });
   const getState = () => App.store.getState();
+  const tr = (k, v) => App.i18n.t(k, v); // Text in der gewählten Sprache; der deutsche Text ist der Schlüssel
+  const trMark = App.i18n.mark;
 
   const REASONS = {
-    forbidden: 'Das dürfen nur Admins.', empty: 'Bitte einen Namen eintragen.', max: 'Mehr als 3 Fotos gehen nicht.',
-    missing: 'Das gibt es nicht mehr.', unreadable: 'Das Foto konnte nicht gelesen werden.'
+    forbidden: trMark('Das dürfen nur Admins.'), empty: trMark('Bitte einen Namen eintragen.'), max: trMark('Mehr als 3 Fotos gehen nicht.'),
+    missing: trMark('Das gibt es nicht mehr.'), unreadable: trMark('Das Foto konnte nicht gelesen werden.')
   };
-  const reasonText = r => REASONS[r && r.reason] || 'Das hat nicht geklappt.';
+  const reasonText = r => tr(REASONS[r && r.reason] || trMark('Das hat nicht geklappt.'));
 
   // Produktdaten zu einem Schlüssel (Katalog) oder, ohne Eintrag, zu einem Namen
   function infoFor(s, key, name) {
@@ -61,44 +63,44 @@
     };
     const removePhoto = async () => {
       if (!cur) return;
-      if (!(await U.confirm({ title: 'Foto entfernen?', text: 'Das Foto wird für alle gelöscht.', ok: 'Entfernen', danger: true }))) return;
+      if (!(await U.confirm({ title: tr('Foto entfernen?'), text: tr('Das Foto wird für alle gelöscht.'), ok: tr('Entfernen'), danger: true }))) return;
       const r = await A.removeProductPhoto(productKey, cur.id);
-      if (!r || !r.ok) U.toast(reasonText(r), { bad: true }); else { setI(0); U.toast('Foto entfernt'); }
+      if (!r || !r.ok) U.toast(reasonText(r), { bad: true }); else { setI(0); U.toast(tr('Foto entfernt')); }
     };
     const save = async () => {
       setBusy(true);
       try {
         const r = await A.saveProduct(productKey, { name: nm.trim(), text: tx.trim() });
         if (!r || !r.ok) { U.toast(reasonText(r), { bad: true }); return; }
-        U.toast(SEL.mayWrite(getState()) ? 'Produkt gespeichert' : 'Gespeichert – nur auf diesem Gerät');
+        U.toast(SEL.mayWrite(getState()) ? tr('Produkt gespeichert') : tr('Gespeichert – nur auf diesem Gerät'));
         close();
       } finally { setBusy(false); }
     };
     const remove = async () => {
-      if (!(await U.confirm({ title: 'Produkt löschen?', text: `${info.name}: Beschreibung und Fotos werden für alle gelöscht.`, ok: 'Löschen', danger: true }))) return;
+      if (!(await U.confirm({ title: tr('Produkt löschen?'), text: tr('{name}: Beschreibung und Fotos werden für alle gelöscht.', { name: info.name }), ok: tr('Löschen'), danger: true }))) return;
       const r = await A.removeProduct(productKey);
-      if (!r || !r.ok) U.toast(reasonText(r), { bad: true }); else { U.toast('Produkt gelöscht'); close(); }
+      if (!r || !r.ok) U.toast(reasonText(r), { bad: true }); else { U.toast(tr('Produkt gelöscht')); close(); }
     };
 
     return html`<${Sheet} title=${info.name} onClose=${close} guide="product-sheet"
-      foot=${admin ? html`<button type="button" class="btn" onClick=${close}>Abbrechen</button><button type="button" class="btn primary" style=${{ minHeight: '56px', fontSize: '20px' }} disabled=${busy || !nm.trim()} onClick=${save}>Speichern</button>` : null}>
+      foot=${admin ? html`<button type="button" class="btn" onClick=${close}>${tr('Abbrechen')}</button><button type="button" class="btn primary" style=${{ minHeight: '56px', fontSize: '20px' }} disabled=${busy || !nm.trim()} onClick=${save}>${tr('Speichern')}</button>` : null}>
       <div class="stack-s">
-        <${BigPhoto} photo=${cur} fallback=${info.thumb} alt=${'Foto: ' + info.name} />
-        ${photos.length > 1 ? html`<div class="row pager"><button type="button" class="ib boxed" aria-label="Voriges Foto" disabled=${idx === 0} onClick=${() => setI(idx - 1)}><${Icon} n="chevL" /></button>
-          <span class="grow" style="text-align:center;font-weight:600">Foto ${idx + 1} von ${photos.length}</span>
-          <button type="button" class="ib boxed" aria-label="Nächstes Foto" disabled=${idx === photos.length - 1} onClick=${() => setI(idx + 1)}><${Icon} n="chevR" /></button></div>` : null}
+        <${BigPhoto} photo=${cur} fallback=${info.thumb} alt=${tr('Foto: {name}', { name: info.name })} />
+        ${photos.length > 1 ? html`<div class="row pager"><button type="button" class="ib boxed" aria-label=${tr('Voriges Foto')} disabled=${idx === 0} onClick=${() => setI(idx - 1)}><${Icon} n="chevL" /></button>
+          <span class="grow" style="text-align:center;font-weight:600">${tr('Foto {n} von {total}', { n: idx + 1, total: photos.length })}</span>
+          <button type="button" class="ib boxed" aria-label=${tr('Nächstes Foto')} disabled=${idx === photos.length - 1} onClick=${() => setI(idx + 1)}><${Icon} n="chevR" /></button></div>` : null}
         ${!admin && info.text ? html`<p style="font-size:19px;margin:8px 0 0">${info.text}</p>` : null}
-        ${!admin && !info.text && !photos.length && !info.thumb ? html`<p class="muted">Zu diesem Produkt gibt es noch nichts.</p>` : null}
+        ${!admin && !info.text && !photos.length && !info.thumb ? html`<p class="muted">${tr('Zu diesem Produkt gibt es noch nichts.')}</p>` : null}
         ${admin ? html`<div class="stack-s" style="margin-top:8px">
-          ${!SEL.mayWrite(s) ? html`<${Note} icon="info">Du kannst hier nur lesen. Deine Änderungen bleiben auf diesem Gerät.</${Note}>` : null}
-          ${info.unsynced ? html`<div><${Chip} tone="warn">nur auf diesem Gerät</${Chip}></div>` : null}
-          ${cur ? html`<button type="button" class="btn small block" onClick=${removePhoto}><${Icon} n="trash" size=${22} />Dieses Foto entfernen</button>` : null}
+          ${!SEL.mayWrite(s) ? html`<${Note} icon="info">${tr('Du kannst hier nur lesen. Deine Änderungen bleiben auf diesem Gerät.')}</${Note}>` : null}
+          ${info.unsynced ? html`<div><${Chip} tone="warn">${tr('nur auf diesem Gerät')}</${Chip}></div>` : null}
+          ${cur ? html`<button type="button" class="btn small block" onClick=${removePhoto}><${Icon} n="trash" size=${22} />${tr('Dieses Foto entfernen')}</button>` : null}
           ${photos.length < 3 ? html`<div class="row">
-            <label class="btn filebtn grow stack-label" aria-disabled=${busy ? 'true' : 'false'}><${Icon} n="image" />Aus Fotos<input type="file" id="prod-file" accept="image/*" multiple onChange=${addPhoto} disabled=${busy} /></label>
-            <label class="btn filebtn grow stack-label"><${Icon} n="camera" />Kamera<input type="file" id="prod-cam" accept="image/*" capture="environment" onChange=${addPhoto} disabled=${busy} /></label></div>` : html`<p class="hint">Mehr als 3 Fotos gehen nicht.</p>`}
-          <${Field} id="prod-name" label="Name"><input class="input" id="prod-name" value=${nm} onInput=${e => setNm(e.target.value)} /></${Field}>
-          <${Field} id="prod-text" label="Beschreibung"><textarea class="textarea" id="prod-text" placeholder="z. B. Weizengebäck mit Kümmel, 85 g" value=${tx} onInput=${e => setTx(e.target.value)}></textarea></${Field}>
-          ${info.exists ? html`<button type="button" class="btn danger small block" onClick=${remove}><${Icon} n="trash" size=${22} />Produkt löschen</button>` : null}
+            <label class="btn filebtn grow stack-label" aria-disabled=${busy ? 'true' : 'false'}><${Icon} n="image" />${tr('Aus Fotos')}<input type="file" id="prod-file" accept="image/*" multiple onChange=${addPhoto} disabled=${busy} /></label>
+            <label class="btn filebtn grow stack-label"><${Icon} n="camera" />${tr('Kamera')}<input type="file" id="prod-cam" accept="image/*" capture="environment" onChange=${addPhoto} disabled=${busy} /></label></div>` : html`<p class="hint">${tr('Mehr als 3 Fotos gehen nicht.')}</p>`}
+          <${Field} id="prod-name" label=${tr('Name')}><input class="input" id="prod-name" value=${nm} onInput=${e => setNm(e.target.value)} /></${Field}>
+          <${Field} id="prod-text" label=${tr('Beschreibung')}><textarea class="textarea" id="prod-text" placeholder=${tr('z. B. Weizengebäck mit Kümmel, 85 g')} value=${tx} onInput=${e => setTx(e.target.value)}></textarea></${Field}>
+          ${info.exists ? html`<button type="button" class="btn danger small block" onClick=${remove}><${Icon} n="trash" size=${22} />${tr('Produkt löschen')}</button>` : null}
         </div>` : null}
       </div></${Sheet}>`;
   }
@@ -108,8 +110,8 @@
   function ThumbBtn({ s, name }) {
     const info = SEL.productInfo(s, name);
     const open = () => openProduct(info.key, name, false);
-    if (info.thumb) return html`<button type="button" class="pthumb" data-guide=${info.key === 'semmel' ? 'thumb-semmel' : undefined} aria-label=${'Produktbild ' + name} onClick=${open}><img src=${info.thumb} alt="" /></button>`;
-    if (info.has) return html`<button type="button" class="pthumb empty" aria-label=${'Produktinfo ' + name} onClick=${open}><${Icon} n="info" size=${24} /></button>`;
+    if (info.thumb) return html`<button type="button" class="pthumb" data-guide=${info.key === 'semmel' ? 'thumb-semmel' : undefined} aria-label=${tr('Produktbild {name}', { name })} onClick=${open}><img src=${info.thumb} alt="" /></button>`;
+    if (info.has) return html`<button type="button" class="pthumb empty" aria-label=${tr('Produktinfo {name}', { name })} onClick=${open}><${Icon} n="info" size=${24} /></button>`;
     return null; // Fotos legt der Admin im Admin-Bereich an
   }
   // Abhak-Zeile mit Vorschaubild: kein Knopf im Knopf
@@ -132,14 +134,14 @@
     const go = async () => {
       const name = nm.trim();
       const key = App.model.productKey(name);
-      if (!key) { setErr('Bitte einen Namen eintragen.'); return; }
+      if (!key) { setErr(tr('Bitte einen Namen eintragen.')); return; }
       const r = await A.saveProduct(key, { name });
       if (!r || !r.ok) { setErr(reasonText(r)); return; }
       close(); openProduct(key, name, true);
     };
-    return html`<${Sheet} title="Produkt hinzufügen" onClose=${close}
-      foot=${html`<button type="button" class="btn" onClick=${close}>Abbrechen</button><button type="button" class="btn primary" style=${{ minHeight: '56px', fontSize: '20px' }} onClick=${go}>Weiter</button>`}>
-      <${Field} id="newprod-name" label="Name des Produkts" hint=${err || 'Danach kannst du Fotos und eine Beschreibung ergänzen.'}><input class="input" id="newprod-name" autocomplete="off" value=${nm} onInput=${e => { setNm(e.target.value); setErr(''); }} /></${Field}></${Sheet}>`;
+    return html`<${Sheet} title=${tr('Produkt hinzufügen')} onClose=${close}
+      foot=${html`<button type="button" class="btn" onClick=${close}>${tr('Abbrechen')}</button><button type="button" class="btn primary" style=${{ minHeight: '56px', fontSize: '20px' }} onClick=${go}>${tr('Weiter')}</button>`}>
+      <${Field} id="newprod-name" label=${tr('Name des Produkts')} hint=${err || tr('Danach kannst du Fotos und eine Beschreibung ergänzen.')}><input class="input" id="newprod-name" autocomplete="off" value=${nm} onInput=${e => { setNm(e.target.value); setErr(''); }} /></${Field}></${Sheet}>`;
   }
 
   // admin: nur im Admin-Bereich gesetzt (Admin → Produkte). Im Menüpunkt „Produkte“ ist das Raster für alle nur zum Ansehen.
@@ -154,20 +156,20 @@
     if (qq) list = list.filter(p => (p.name + ' ' + (p.text || '')).toLowerCase().includes(qq));
     if (admin && nophoto) list = list.slice().sort((a, b) => (hasPic(a) ? 1 : 0) - (hasPic(b) ? 1 : 0));
     return html`<div class="stack">
-      ${admin ? html`<button type="button" class="btn block" id="prod-add" onClick=${() => U.showSheet(NewProductSheet, {})}><${Icon} n="plus" />Produkt hinzufügen</button>` : null}
-      <${Field} id="prod-search" label="Suchen"><input class="input" id="prod-search" type="search" placeholder="Produktname" value=${q} onInput=${e => setQ(e.target.value)} /></${Field}>
-      ${admin && all.length ? html`<div class="row repbar" data-guide="prod-count"><span class="grow" id="prod-missing">${missing ? `${missing} von ${all.length} ohne Foto` : 'Alle Produkte haben ein Foto'}</span>
-        ${missing ? html`<button type="button" class="btn small quiet" id="prod-sort" aria-pressed=${nophoto ? 'true' : 'false'} onClick=${() => setNophoto(!nophoto)}>${nophoto ? 'Nach Name sortieren' : 'Diese zuerst zeigen'}</button>` : null}</div>` : null}
+      ${admin ? html`<button type="button" class="btn block" id="prod-add" onClick=${() => U.showSheet(NewProductSheet, {})}><${Icon} n="plus" />${tr('Produkt hinzufügen')}</button>` : null}
+      <${Field} id="prod-search" label=${tr('Suchen')}><input class="input" id="prod-search" type="search" placeholder=${tr('Produktname')} value=${q} onInput=${e => setQ(e.target.value)} /></${Field}>
+      ${admin && all.length ? html`<div class="row repbar" data-guide="prod-count"><span class="grow" id="prod-missing">${missing ? tr('{n} von {total} ohne Foto', { n: missing, total: all.length }) : tr('Alle Produkte haben ein Foto')}</span>
+        ${missing ? html`<button type="button" class="btn small quiet" id="prod-sort" aria-pressed=${nophoto ? 'true' : 'false'} onClick=${() => setNophoto(!nophoto)}>${nophoto ? tr('Nach Name sortieren') : tr('Diese zuerst zeigen')}</button>` : null}</div>` : null}
       ${list.length ? html`<ul class="pgrid" data-guide="prod-count">${list.map(p => html`<li key=${p.key}><button type="button" class="ptile" onClick=${() => openProduct(p.key, p.name, admin)}>
         <span class=${'img' + (p.thumb ? '' : ' empty')}>${p.thumb ? html`<img src=${p.thumb} alt="" />` : html`<${Icon} n=${admin ? 'camera' : (p.text ? 'info' : 'image')} size=${32} />`}</span>
         <span class="nm">${p.name}</span>
-        ${p.inTour ? html`<span class="tq">${p.qty} × heute</span>` : null}</button></li>`)}</ul>`
-        : html`<p class="muted">${q ? 'Nichts gefunden.' : (admin ? 'Noch keine Produkte. Lies eine Liste ein oder füg ein Produkt hinzu.' : 'Noch keine Produkte.')}</p>`}
+        ${p.inTour ? html`<span class="tq">${tr('{n} × heute', { n: p.qty })}</span>` : null}</button></li>`)}</ul>`
+        : html`<p class="muted">${q ? tr('Nichts gefunden.') : (admin ? tr('Noch keine Produkte. Lies eine Liste ein oder füg ein Produkt hinzu.') : tr('Noch keine Produkte.'))}</p>`}
     </div>`;
   }
   function Produkte({ s }) {
     return html`<div class="wrap page stack">
-      <${Note} icon="info">So sehen die Produkte aus. Tipp auf ein Produkt zeigt Foto und Beschreibung.</${Note}>
+      <${Note} icon="info">${tr('So sehen die Produkte aus. Tipp auf ein Produkt zeigt Foto und Beschreibung.')}</${Note}>
       <${ProductGrid} s=${s} /></div>`;
   }
 

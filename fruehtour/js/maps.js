@@ -40,17 +40,5 @@
   function navUrlAddress(navApp, address) {
     return placeUrl(navApp, String(address || '').trim(), null);
   }
-  // Etappe (nur Google): stops = offene Stopps in Fahrreihenfolge, helpOf(stop) -> Hilfe
-  function etappeUrl(stops, helpOf) {
-    stops = (stops || []).slice(0, 10);
-    if (!stops.length) return '';
-    var texts = stops.map(function (s) { return target(s, helpOf ? helpOf(s) : null).text; });
-    var dest = texts[texts.length - 1];
-    var url = 'https://www.google.com/maps/dir/?api=1&destination=' + enc(dest) + '&travelmode=driving&dir_action=navigate';
-    var via = texts.slice(0, -1);
-    if (via.length) url += '&waypoints=' + via.map(enc).join('%7C');
-    return url;
-  }
-
-  App.maps = { target: target, navUrl: navUrl, navUrlAddress: navUrlAddress, etappeUrl: etappeUrl, enc: enc };
+  App.maps = { target: target, navUrl: navUrl, navUrlAddress: navUrlAddress, enc: enc };
 })();

@@ -196,61 +196,12 @@ await t('Apple und Waze', () => {
   ok(MAPS.navUrl('waze', sampleStop, null).startsWith('https://waze.com/ul?q=Musterstra%C3%9Fe'));
   ok(MAPS.navUrl('waze', sampleStop, null).endsWith('&navigate=yes'));
 });
-await t('Etappe mit genau 9 Zwischenzielen', () => {
-  const tr = tourWith(12);
-  const open = tr.stops.slice(0, 10);
-  const u = MAPS.etappeUrl(open, null);
-  const wp = decodeURIComponent(u.split('&waypoints=')[1]).split('|');
-  eq(wp.length, 9);
-  ok(wp[0].startsWith('Testweg 1,') && wp[8].startsWith('Testweg 9,'));
-  ok(decodeURIComponent(u.split('destination=')[1].split('&')[0]).startsWith('Testweg 10,'));
-  ok(u.indexOf('%7C') > 0);
-  eq(MAPS.etappeUrl(open.slice(0, 1), null).indexOf('waypoints'), -1);
-});
 await t('navUrl/navUrlTo über Zustand', () => {
   const st = storeWith(tourWith(3), { navApp: 'apple', start: { label: 'Bäckerei', address: 'Backweg 1, 5301 Eugendorf' }, home: { address: '' } });
   const s = st.getState();
   ok(S.navUrl(s, s.tour.stops[0]).startsWith('https://maps.apple.com/'));
   ok(S.navUrlTo(s, 'start').indexOf('Backweg') > 0);
   eq(S.navUrlTo(s, 'home'), '');
-});
-
-console.log('Etappen');
-await t('Grenzen bei 23 Stopps', () => {
-  const st = storeWith(tourWith(23));
-  const a = st.actions;
-  a.setMode('etappen');
-  let e = S.etappe(st.getState());
-  eq([e.index, e.count, e.from, e.to, e.stops.length, e.nextFrom, e.done], [0, 3, 1, 10, 10, 11, 0]);
-  ok(e.url.includes('waypoints'));
-  const ids = () => st.getState().tour.stops.map((s) => s.id);
-  ids().slice(0, 10).forEach((id) => a.markDone(id));
-  e = S.etappe(st.getState());
-  eq([e.index, e.done, e.finished, e.url], [0, 10, true, ''], 'Etappe 1 bleibt stehen, bis die nächste gestartet wird');
-  a.startEtappe();
-  e = S.etappe(st.getState());
-  eq([e.index, e.from, e.to, e.nextFrom, e.stops.length], [1, 11, 20, 21, 10]);
-  ids().slice(10, 20).forEach((id) => a.markDone(id));
-  a.startEtappe();
-  e = S.etappe(st.getState());
-  eq([e.index, e.from, e.to, e.nextFrom, e.stops.length], [2, 21, 23, null, 3]);
-  const wp = decodeURIComponent(e.url.split('&waypoints=')[1]).split('|');
-  eq(wp.length, 2);
-});
-await t('mitten in der Tour umgeschaltet: nur die offenen Stopps der Etappe gehen an Maps', () => {
-  const st = storeWith(tourWith(23));
-  const a = st.actions;
-  st.getState().tour.stops.slice(0, 17).map((s) => s.id).forEach((id) => a.markDone(id));
-  a.setMode('etappen');
-  let e = S.etappe(st.getState());
-  eq([e.index, e.from, e.to, e.total, e.openCount, e.openFrom, e.openTo], [1, 11, 20, 10, 3, 18, 20]);
-  eq(decodeURIComponent(e.url.split('&waypoints=')[1]).split('|').length, 2, 'zwei Zwischenziele und ein Ziel');
-  a.markDone(st.getState().tour.stops[17].id); a.markDone(st.getState().tour.stops[18].id);
-  e = S.etappe(st.getState());
-  eq([e.openCount, e.openFrom, e.openTo, e.url.includes('waypoints')], [1, 20, 20, false]);
-  a.markDone(st.getState().tour.stops[19].id);
-  e = S.etappe(st.getState());
-  eq([e.finished, e.openCount, e.openFrom, e.openTo], [true, 0, null, null]);
 });
 
 console.log('Fahren');
@@ -341,7 +292,6 @@ await t('Rundlauf: gleiche Stelle nach dem Neuladen', () => {
   a.setSettings({ name: 'Test', start: { address: 'Backweg 1' }, theme: 'dark' });
   a.loadSampleTour();
   a.setPhase('fahren');
-  a.setMode('etappen');
   const ids = st.getState().tour.stops.map((s) => s.id);
   a.markDone(ids[0]); a.markDone(ids[1]); a.markProblem(ids[2], 'zu');
   a.togglePacked(ids[3], 0);
@@ -354,7 +304,6 @@ await t('Rundlauf: gleiche Stelle nach dem Neuladen', () => {
   eq(b.screen, 'fahren');
   eq(b.settings, o.settings);
   eq(b.tour.stops.map((s) => [s.id, s.status]), o.tour.stops.map((s) => [s.id, s.status]));
-  eq(b.tour.mode, 'etappen'); eq(b.tour.etappeStart, o.tour.etappeStart);
   eq(S.currentStop(b.tour).id, ids[3]);
   eq(b.import, { pages: [], running: false, error: '', progress: '' });
   eq(b.caps.sample, false);
@@ -426,7 +375,7 @@ await t('navAt: Start, markDoneNav, Problem, reopen, undo', async () => {
   st2.actions.markDoneNav(idsOf(st2)[0]);
   eq(st2.getState().tour.stops[0].status, 'done');
 });
-await t('startUrl einzeln und Etappe', () => {
+await t('startUrl: erster offener Stopp', () => {
   const st = storeWith(tourWith(12));
   const s = () => st.getState();
   const u = S.startUrl(s());
@@ -434,33 +383,10 @@ await t('startUrl einzeln und Etappe', () => {
   ok(u.indexOf('destination=Testweg%201%2C') > 0, u);
   st.actions.markDone(idsOf(st)[0]);
   ok(S.startUrl(s()).indexOf('Testweg%202%2C') > 0, 'erster offener Stopp');
-  st.actions.setMode('etappen');
-  const e = S.startUrl(s());
-  ok(e.indexOf('waypoints=') > 0 && e === S.etappe(s()).url, e);
+  ok(S.startUrl(s()).indexOf('waypoints=') < 0, 'immer nur ein Ziel');
   eq(S.startUrl({ tour: null, settings: M.defaultSettings(), helps: {} }), '');
   const noAddr = storeWith(M.newTour({ stops: [{ no: 1, name: 'x' }] }));
   eq(S.startUrl(noAddr.getState()), '', 'ohne Ziel kein Link');
-});
-await t('etappe(): opened und nextUrl', () => {
-  const st = storeWith(tourWith(13)), a = st.actions, s = () => st.getState();
-  a.setMode('etappen');
-  let e = S.etappe(s());
-  eq([e.opened, e.nextUrl], [false, '']);
-  a.startDriving();
-  e = S.etappe(s()); eq([e.opened, e.nextUrl], [true, '']);
-  idsOf(st).slice(0, 9).forEach((id) => a.markDone(id));
-  eq(S.etappe(s()).nextUrl, '', 'Etappe noch nicht zu Ende');
-  a.markDone(idsOf(st)[9]);
-  e = S.etappe(s());
-  eq([e.finished, e.opened], [true, true]);
-  ok(e.nextUrl.indexOf('destination=Testweg%2013%2C') > 0 && e.nextUrl.indexOf('waypoints=') > 0, e.nextUrl);
-  a.startEtappe(); a.markEtappeNav();
-  e = S.etappe(s());
-  eq([e.index, e.opened, e.nextUrl], [1, true, '']);
-  a.startEtappe();
-  eq(S.etappe(s()).opened, true, 'gleiche Etappe bleibt geöffnet');
-  idsOf(st).slice(10).forEach((id) => a.markDone(id));
-  eq(S.etappe(s()).nextUrl, '', 'keine weitere Etappe');
 });
 
 console.log('Kilometer, Verdienst, Fahrtenbuch');
@@ -550,14 +476,15 @@ await t('Laden eines alten Speicherstands', () => {
     v: 1, screen: 'fahren', savedAt: 1,
     settings: { name: 'Alt', start: { label: 'B', address: 'Altweg 1' }, home: { address: '' }, navApp: 'waze', speak: true, theme: 'dark', deadline: { weekday: '06:00', weekend: '08:00' }, setupDone: true },
     lastTour: { date: '2026-11-20', title: 'Alte Tour', stops: 12, done: 11, problems: 1, startedAt: 1000000, finishedAt: 1000000 + 70 * 60000 },
-    tour: { id: 't1', title: 'Alt', date: '2026-11-21', depot: '', km: 50, partner: '', sample: false, totals: [], phase: 'fahren', mode: 'einzeln', etappeStart: null, load: {}, startedAt: 5, finishedAt: null, suggestion: null, readTier: 'default', history: [],
+    tour: { id: 't1', title: 'Alt', date: '2026-11-21', depot: '', km: 50, partner: '', sample: false, totals: [], phase: 'fahren', mode: 'etappen', etappeStart: 10, etappeNav: 's1', load: {}, startedAt: 5, finishedAt: null, suggestion: null, readTier: 'default', history: [],
       stops: [{ id: 's1', no: 1, address: 'Altweg 3', plz: '5201', city: 'Ort', name: 'A, B', note: '', isNew: false, items: [{ name: 'Semmel', qty: 2, packed: false }], unsure: '', cut: false, status: 'problem', doneAt: 7, problem: 'zu', helpKey: 'altweg35201' },
         { id: 's2', no: 2, address: 'Altweg 5', plz: '5201', city: 'Ort', name: 'C, D', note: '', isNew: false, items: [], unsure: '', cut: false, status: 'open', doneAt: null, problem: '', helpKey: 'altweg55201' }] }
   };
   mem.set('fruehtour-v1', JSON.stringify(old));
   const s = fresh().getState();
   eq(s.settings.pay, { perPiece: null, minPerTour: null }); eq(s.settings.navApp, 'waze');
-  eq([s.tour.kmDriven, s.tour.etappeNav], [null, null]);
+  eq(s.tour.kmDriven, null);
+  eq(['mode' in s.tour, 'etappeStart' in s.tour, 'etappeNav' in s.tour], [false, false, false], 'Etappen-Felder alter Touren fallen weg');
   eq(s.tour.stops.map((x) => x.navAt), [null, null]);
   eq([s.tour.stops[0].report.kind, s.tour.stops[0].report.reason, s.tour.stops[0].report.delivered, s.tour.stops[0].report.sent, s.tour.stops[1].report], ['problem', 'zu', false, false, null], 'alter Problem-Stopp lädt als Meldung');
   eq(s.history.length, 1); eq([s.history[0].title, s.history[0].minutes, s.history[0].km, s.history[0].earned], ['Alte Tour', 70, null, null]);
@@ -1965,12 +1892,6 @@ await t('backToPacking: vom Fahren zurück; unberührte Tour gilt wieder als nic
   eq([g().screen, g().tour.phase, g().tour.startedAt, g().tour.stops[0].status], ['packen', 'packen', t0, 'done']);
   st.actions.startDriving(3000);
   eq([g().screen, g().tour.phase, g().tour.startedAt, App.sel.currentStop(g().tour).id], ['fahren', 'fahren', t0, id[1]]);
-  // Etappen: Anfang der Etappe wird bei unberührter Tour neu bestimmt
-  const e = storeWith(tourWith(12)), ge = () => e.getState();
-  e.actions.setMode('etappen'); e.actions.startDriving(1000);
-  ok(ge().tour.etappeNav != null && ge().tour.etappeStart != null, 'Etappe läuft');
-  e.actions.backToPacking();
-  eq([ge().tour.etappeNav, ge().tour.etappeStart, ge().tour.mode], [null, null, 'etappen']);
   const n = fresh(); n.setState({ tour: null }); n.actions.backToPacking(); eq(n.getState().tour, null, 'ohne Tour: nichts');
 });
 

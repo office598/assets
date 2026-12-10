@@ -21,7 +21,6 @@
   var PRODUCT_PHOTOS_MAX = 3;
   var HELP_VIDEOS_MAX = 3;
   var MAX_PAGES = 20;
-  var BLOCK = 10;
 
   // =====================================================================
   // Selektoren (rein)
@@ -62,41 +61,10 @@
     var c = (state && state.caps) || {};
     return !!c.db && c.canWrite !== false && !c.writeRefused;
   }
-  function etappe(state) {
-    var t = state && state.tour;
-    if (!t || !t.stops.length) return null;
-    var n = t.stops.length, count = Math.ceil(n / BLOCK);
-    var fo = -1;
-    t.stops.some(function (s, i) { if (isOpen(s)) { fo = i; return true; } return false; });
-    var base = t.etappeStart != null ? t.etappeStart : (fo >= 0 ? fo : n - 1);
-    base = Math.max(0, Math.min(n - 1, base));
-    var index = Math.floor(base / BLOCK), from0 = index * BLOCK, to0 = Math.min(n, from0 + BLOCK);
-    var stops = t.stops.slice(from0, to0), open = stops.filter(isOpen);
-    // Position (1-basiert) des ersten und letzten offenen Stopps der Etappe – nur diese gehen an Maps
-    var openFrom = null, openTo = null;
-    stops.forEach(function (s, i) { if (isOpen(s)) { if (openFrom == null) openFrom = from0 + i + 1; openTo = from0 + i + 1; } });
-    var helpOf = function (s) { return helpFor(state, s); };
-    // Etappe, die startEtappe() jetzt beginnen würde (nur wenn die laufende fertig ist)
-    var nextUrl = '';
-    if (!open.length && fo >= 0) {
-      var nf = Math.floor(fo / BLOCK) * BLOCK;
-      var nopen = t.stops.slice(nf, Math.min(n, nf + BLOCK)).filter(isOpen);
-      nextUrl = nopen.length ? MAPS.etappeUrl(nopen, helpOf) : '';
-    }
-    return {
-      index: index, count: count, from: from0 + 1, to: to0, stops: stops,
-      url: open.length ? MAPS.etappeUrl(open, helpOf) : '',
-      done: stops.filter(function (s) { return s.status !== 'open'; }).length,
-      nextFrom: to0 < n ? to0 + 1 : null, total: stops.length, finished: open.length === 0,
-      openCount: open.length, openFrom: openFrom, openTo: openTo,
-      opened: !!t.etappeNav && t.etappeNav === stops[0].id, nextUrl: nextUrl
-    };
-  }
-  // Link, den „Tour starten“ öffnet: erster offener Stopp bzw. die Etappe; '' ohne Ziel
+  // Link, den „Tour starten“ öffnet: erster offener Stopp; '' ohne Ziel
   function startUrl(state) {
     var t = state && state.tour;
     if (!t) return '';
-    if (t.mode === 'etappen') { var e = etappe(state); return e ? e.url : ''; }
     var cur = currentStop(t);
     return cur ? navUrl(state, cur) : '';
   }
@@ -362,7 +330,7 @@
   App.sel = {
     currentStop: currentStop, nextStop: nextStop, progress: progress,
     pieces: M.pieces, tourPieces: M.tourPieces, totalsCheck: M.totalsCheck, gaps: M.gaps,
-    fullAddress: M.fullAddress, navUrl: navUrl, navUrlTo: navUrlTo, etappe: etappe, eta: eta,
+    fullAddress: M.fullAddress, navUrl: navUrl, navUrlTo: navUrlTo, eta: eta,
     helpFor: helpFor, speakText: speakText, packProgress: packProgress, loadList: loadList, itemsText: M.itemsText,
     eff: eff, mayWrite: mayWrite, startUrl: startUrl, productInfo: productInfo, productList: productList,
     kartei: kartei, tourAddresses: tourAddresses, earnings: earnings, distance: distance, duration: duration,
@@ -402,10 +370,10 @@
         t.load = t.load && typeof t.load === 'object' ? t.load : {};
         t.totals = Array.isArray(t.totals) ? t.totals : [];
         t.suggesting = false; t.suggestError = '';
-        t.mode = t.mode === 'etappen' ? 'etappen' : 'einzeln';
+        // 10er-Etappen gibt es nicht mehr: alte gespeicherte Touren fahren einzeln weiter
+        delete t.mode; delete t.etappeStart; delete t.etappeNav;
         if (PHASES.indexOf(t.phase) < 0) t.phase = 'pruefen';
         t.kmDriven = typeof t.kmDriven === 'number' && isFinite(t.kmDriven) ? t.kmDriven : null;
-        t.etappeNav = t.etappeNav || null;
         // Tagesübersicht: alte Touren ohne die Felder bekommen das heutige Datum und die Ladezeit
         t.statusDate = /^\d{4}-\d{2}-\d{2}$/.test(t.statusDate || '') ? t.statusDate : M.todayISO();
         t.arrivedAt = typeof t.arrivedAt === 'number' ? t.arrivedAt : Date.now();
@@ -842,10 +810,7 @@
     function enterPhase(t, s, phase) {
       t.phase = phase;
       s.screen = phase;
-      if (phase === 'fahren') {
-        if (!t.startedAt) t.startedAt = Date.now();
-        if (t.mode === 'etappen' && t.etappeStart == null) t.etappeStart = firstOpenIndex(t);
-      }
+      if (phase === 'fahren' && !t.startedAt) t.startedAt = Date.now();
     }
     function setPhase(phase) {
       if (PHASES.indexOf(phase) < 0) return;
@@ -858,24 +823,15 @@
         t.phase = 'packen'; s.screen = 'packen';
         var touched = t.stops.some(function (x) { return !isOpen(x) || !!x.report; });
         if (touched) return;
-        t.startedAt = null; t.etappeStart = null; t.etappeNav = null;
+        t.startedAt = null;
         t.stops.forEach(function (x) { x.navAt = null; });
       });
     }
-    // erster Stopp der Etappe, in der gerade gefahren wird
-    function etappeFirstId(t) {
-      if (!t.stops.length) return null;
-      var fo = firstOpenIndex(t);
-      var base = t.etappeStart != null ? t.etappeStart : (fo != null ? fo : t.stops.length - 1);
-      base = Math.max(0, Math.min(t.stops.length - 1, base));
-      return t.stops[Math.floor(base / BLOCK) * BLOCK].id;
-    }
-    // „Tour starten“: Phase und Bildschirm fahren; die Navigation zum ersten Stopp bzw. der ersten Etappe läuft schon
+    // „Tour starten“: Phase und Bildschirm fahren; die Navigation zum ersten Stopp läuft schon
     function startDriving(now) {
       tourCommit(function (t, s) {
         enterPhase(t, s, 'fahren');
         now = now || Date.now();
-        if (t.mode === 'etappen') { t.etappeNav = etappeFirstId(t); return; }
         var i = firstOpenIndex(t);
         if (i != null && !t.stops[i].navAt) t.stops[i].navAt = now;
       });
@@ -907,7 +863,7 @@
     // ---------- Fahren ----------
     function pushHistory(t, s, extra) {
       t.history.push(Object.assign({
-        stopId: s.id, status: s.status, doneAt: s.doneAt, problem: s.problem, etappeStart: t.etappeStart,
+        stopId: s.id, status: s.status, doneAt: s.doneAt, problem: s.problem,
         navAt: s.navAt == null ? null : s.navAt, report: s.report ? M.clone(s.report) : null
       }, extra || {}));
       if (t.history.length > HISTORY_MAX) t.history.splice(0, t.history.length - HISTORY_MAX);
@@ -953,9 +909,6 @@
     function markDone(stopId, now) { doMarkDone(stopId, now, false); }
     // wie markDone, dazu läuft die Navigation zum dann nächsten Stopp
     function markDoneNav(stopId, now) { doMarkDone(stopId, now, true); }
-    function markEtappeNav() {
-      tourCommit(function (t) { t.etappeNav = etappeFirstId(t); });
-    }
     // „nicht zugestellt“ wird „zugestellt“, die Meldung bleibt
     function markDelivered(stopId, now) {
       var sync = false;
@@ -1054,7 +1007,6 @@
         }
         s.report = hr;
         if (h.navStop) { var nx = findStop(t, h.navStop); if (nx && nx.id !== s.id) nx.navAt = null; }
-        t.etappeStart = h.etappeStart;
         if (h.startedAtSet) t.startedAt = null;
         restored = s.id;
       });
@@ -1062,14 +1014,6 @@
       if (resend) sendReport(tourId, restored, resend);
       return restored;
     }
-    function setMode(mode) {
-      if (mode !== 'einzeln' && mode !== 'etappen') return;
-      tourCommit(function (t) {
-        t.mode = mode;
-        if (mode === 'etappen' && t.etappeStart == null) t.etappeStart = firstOpenIndex(t);
-      });
-    }
-    function startEtappe() { tourCommit(function (t) { t.etappeStart = firstOpenIndex(t); }); }
     function finishTour() {
       tourCommit(function (t, s) { t.phase = 'fertig'; t.finishedAt = Date.now(); s.screen = 'fertig'; });
       retryReports();
@@ -1589,9 +1533,9 @@
       setItem: setItem, addItem: addItem, removeItem: removeItem,
       suggestOrder: suggestOrder, applySuggestion: applySuggestion, dismissSuggestion: dismissSuggestion, resetOrder: resetOrder,
       setPhase: setPhase, backToPacking: backToPacking, togglePacked: togglePacked, setBags: setBags, packAll: packAll, toggleLoad: toggleLoad,
-      markDone: markDone, markProblem: markProblem, reportStop: reportStop, withdrawReport: withdrawReport, markDelivered: markDelivered, adoptReport: adoptReport, reopen: reopen, undo: undo, setMode: setMode,
-      startEtappe: startEtappe, finishTour: finishTour, discardTour: discardTour,
-      markNav: markNav, startDriving: startDriving, markDoneNav: markDoneNav, markEtappeNav: markEtappeNav,
+      markDone: markDone, markProblem: markProblem, reportStop: reportStop, withdrawReport: withdrawReport, markDelivered: markDelivered, adoptReport: adoptReport, reopen: reopen, undo: undo,
+      finishTour: finishTour, discardTour: discardTour,
+      markNav: markNav, startDriving: startDriving, markDoneNav: markDoneNav,
       retryReports: retryReports, resolveReport: resolveReport, removeReport: removeReport,
       setKm: setKm, removeHistory: removeHistory, setAdminTab: setAdminTab, adminLogin: adminLogin, adminLock: adminLock,
       saveHelp: saveHelp, createHelp: createHelp, addHelpPhoto: addHelpPhoto, removeHelpPhoto: removeHelpPhoto, addHelpVideo: addHelpVideo, removeHelpVideo: removeHelpVideo, removeHelp: removeHelp,

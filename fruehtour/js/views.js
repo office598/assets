@@ -482,8 +482,7 @@
         <p class="hint">${(cp.perPiece != null || cp.minPerTour != null) ? tr('Leer gelassen gilt die Vorgabe der Bäckerei (grau angezeigt).') : tr('Leer gelassen gilt die Vorgabe der Bäckerei.')} ${tr('Nur du siehst deinen Verdienst.')}</p></section>
       <section class="stack-s"><h3 class="h3">${tr('Navigation')}</h3>
         <div class="field"><span class="lbl" id="lbl-nav" style="font-size:15px;font-weight:600;color:var(--muted)">${tr('Navigations-App')}</span>
-        <${Seg} label=${tr('Navigations-App')} value=${st.navApp} onChange=${v => A.setSettings({ navApp: v })} options=${[{ value: 'google', label: 'Google Maps' }, { value: 'apple', label: tr('Apple Karten') }, { value: 'waze', label: 'Waze' }]} /></div>
-        ${st.navApp !== 'google' ? html`<p class="hint">${tr('10er-Etappen gibt es nur mit Google Maps.')}</p>` : null}</section>
+        <${Seg} label=${tr('Navigations-App')} value=${st.navApp} onChange=${v => A.setSettings({ navApp: v })} options=${[{ value: 'google', label: 'Google Maps' }, { value: 'apple', label: tr('Apple Karten') }, { value: 'waze', label: 'Waze' }]} /></div></section>
       <section class="stack-s"><h3 class="h3">${tr('Sprache')}</h3>
         <${LangSwitch} id="set-lang" /></section>
       <section class="stack-s"><h3 class="h3">${tr('Darstellung')}</h3>

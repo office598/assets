@@ -218,7 +218,7 @@
   }
   function timeOf(v) { if (!v) return ''; if (typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v)) return v; return U.fmtTime(v); }
 
-  // Doppeltipp-Schutz: gemeinsame Sperre für alles, was einen Stopp verbucht oder die Etappe wechselt
+  // Doppeltipp-Schutz: gemeinsame Sperre für alles, was einen Stopp verbucht
   // Die Sperre gilt auch direkt nach dem Start einer Navigation: Dort wechselt der Hauptknopf an derselben
   // Stelle von „Navigation starten“ bzw. „Tour starten“ zu „Zugestellt & weiter“ – ein zweiter schneller
   // Tipp darf den Stopp nicht verbuchen.
@@ -257,8 +257,6 @@
     const idx = vIdx + 1;
     const show = id => { setPeek(id && id !== cur.id ? id : null); setExpId(null); try { root.scrollTo(0, 0); } catch (e) { /* egal */ } };
     const step = d => { const st = tour.stops[vIdx + d]; if (st) show(st.id); };
-    const etappen = tour.mode === 'etappen' && s.settings.navApp === 'google';
-    const et = etappen ? SEL.etappe(s) : null;
     const eta = prog.done >= 3 ? SEL.eta(s) : null;
     const help = SEL.helpFor(s, view);
     const photos = (help && help.photos) || [];
@@ -295,18 +293,7 @@
       ? html`<button type="button" class=${cls} data-role="done" data-guide=${guide} id="done" onClick=${onDone}>${icon}${label}</button>`
       : html`<a class=${cls} data-role="done" data-guide=${guide} id="done" href=${nextUrl} target="_blank" rel="noopener" onClick=${onDoneNav}>${icon}${label}</a>`;
     const navNow = html`<a class="btn go" href=${curUrl} target="_blank" rel="noopener" id="nav-now" onClick=${() => A.markNav(cur.id)}><${Icon} n="nav" size=${24} />${tr('Navigation')}</a>`;
-    if (et) {
-      if (et.finished) {
-        main = et.nextUrl
-          ? html`<a class="btn primary go block" data-role="etappe" data-guide="main" id="next-etappe" href=${et.nextUrl} target="_blank" rel="noopener" onClick=${booking(() => { A.startEtappe(); A.markEtappeNav(); })}>${NavIcon('route')}${tr('Nächste Etappe öffnen')}</a>`
-          : html`<button type="button" class="btn primary block" data-role="etappe" data-guide="main" id="next-etappe" onClick=${booking(() => { A.startEtappe(); U.toast(tr('Nächste Etappe gestartet.')); })}>${NavIcon('route')}${tr('Nächste Etappe starten')}</button>`;
-      } else if (!et.opened && et.url) {
-        main = html`<a class="btn primary go block" data-role="etappe" data-guide="main" id="etappe-main" href=${et.url} target="_blank" rel="noopener" onClick=${starting(() => A.markEtappeNav())}>${NavIcon('route')}${tr('Etappe in Google Maps öffnen')}</a>`;
-      } else {
-        main = html`<button type="button" class="btn primary block" data-role="done" data-guide="main" id="done" onClick=${onDone}>${NavIcon('check')}${isLastOpen ? tr('Zugestellt · Tour fertig') : tr('Zugestellt')}</button>`;
-      }
-      second = navNow;
-    } else if (!cur.navAt && curUrl) {
+    if (!cur.navAt && curUrl) {
       main = html`<a class="btn primary go block" data-role="nav" data-guide="main" id="nav-start" href=${curUrl} target="_blank" rel="noopener" onClick=${starting(() => A.markNav(cur.id))}>${NavIcon('nav')}${tr('Navigation starten')}</a>`;
       second = doneLink('btn', tr('Zugestellt'), html`<${Icon} n="check" size=${24} />`);
     } else {
@@ -339,8 +326,6 @@
         </div>
       </div>
 
-      ${et ? html`<div class="etappe-band"><div class="grow"><div class="t">${tr('Etappe {n} von {count} · Stopps {from}–{to}', { n: et.index + 1, count: et.count, from: et.from, to: et.to })}</div>${et.finished ? html`<div class="muted" style="font-size:16px">${tr('Geschafft')}</div>` : et.openCount < et.total ? html`<div class="muted" id="etappe-rest" style="font-size:16px">${et.openCount === 1 ? tr('Noch offen: {range} · nur dieser geht an Google Maps', { range: et.openFrom === et.openTo ? tr('Stopp {n}', { n: et.openFrom }) : tr('Stopp {from}–{to}', { from: et.openFrom, to: et.openTo }) }) : tr('Noch offen: {range} · nur diese gehen an Google Maps', { range: et.openFrom === et.openTo ? tr('Stopp {n}', { n: et.openFrom }) : tr('Stopp {from}–{to}', { from: et.openFrom, to: et.openTo }) })}</div>` : null}</div>
-        ${et.url ? html`<a class="btn small" href=${et.url} target="_blank" rel="noopener" id="etappe-open"><${Icon} n="nav" size=${22} />${tr('In Google Maps öffnen')}</a>` : null}</div>` : null}
 
       <section class=${'stopcard' + (viewing ? ' peek' : '')} data-guide="stopcard" aria-label=${tr('Stopp {n}', { n: view.no })}>
         ${viewing ? html`<div class="peekband" id="peek-band">${view.status === 'done' ? html`<${Chip} tone="ok" icon="check">${view.doneAt ? tr('erledigt {time}', { time: U.fmtTime(view.doneAt) }) : tr('erledigt')}</${Chip}>` : view.status === 'problem' ? html`<${Chip} tone="bad" icon="alert">${tr('nicht zugestellt')}</${Chip}>` : html`<${Chip}>${tr('noch offen')}</${Chip}>`}<span>${tr('Nur Ansicht · dran ist Stopp {no}', { no: cur.no })}</span></div>` : null}
@@ -363,7 +348,6 @@
           ${nextHelp || (next.marks || []).includes('RKL') || (next.bags || 1) >= 2 || next.note ? html`<div class="after-more">${nextHelp || (next.marks || []).includes('RKL') || (next.bags || 1) >= 2 ? html`<span class="after-tags">${(next.bags || 1) >= 2 ? html`<span class="tag warn"><${Icon} n="bag" size=${16} />${tr('{n} Sackerl', { n: next.bags })}</span>` : null}${nextHelp ? html`<span class="tag"><${Icon} n="key" size=${16} />${tr('Zugangshilfe vorhanden')}</span>` : null}${(next.marks || []).includes('RKL') ? html`<span class="tag warn"><${Icon} n="alert" size=${16} />${tr('Reklamation')}</span>` : null}</span>` : null}${next.note ? html`<span class="after-note">${next.note}</span>` : null}</div>` : null}</div></div>` : null}
       </section>
 
-      ${s.settings.navApp === 'google' ? html`<div class="seg" role="group" aria-label=${tr('Fahrweise')} data-guide="mode"><button type="button" aria-pressed=${!etappen ? 'true' : 'false'} onClick=${() => A.setMode('einzeln')}>${tr('Einzeln')}</button><button type="button" aria-pressed=${etappen ? 'true' : 'false'} onClick=${() => A.setMode('etappen')}>${tr('10er-Etappe')}</button></div>` : null}
       <${V.Bar} cls="drive-bar">
         ${main}
         <div class="pair" data-guide="pair">
