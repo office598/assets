@@ -1,6 +1,8 @@
 (function (root) {
   const App = root.App = root.App || {};
   const { html, render, useEffect, useRef } = App.lib;
+  const tr = (k, v) => App.i18n.t(k, v); // Text in der gewählten Sprache; der deutsche Text ist der Schlüssel
+  const trMark = App.i18n.mark;          // nur kennzeichnen (feste Listen am Dateianfang), übersetzt wird beim Zeichnen mit tr(wert)
   const U = App.ui; const V = App.views;
   const { Icon } = U;
 
@@ -15,7 +17,7 @@
   }
   App.resolveTheme = resolveTheme;
 
-  const TITLES = { start: 'Frühtour', einlesen: 'Liste einlesen', pruefen: 'Prüfen', packen: 'Packen', fahren: 'Fahren', fertig: 'Fertig', hilfen: 'Kundenkartei', einstellungen: 'Einstellungen', admin: 'Admin-Bereich', produkte: 'Produkte', fahrtenbuch: 'Fahrtenbuch' };
+  const TITLES = { start: trMark('Frühtour'), einlesen: trMark('Liste einlesen'), pruefen: trMark('Prüfen'), packen: trMark('Packen'), fahren: trMark('Fahren'), fertig: trMark('Fertig'), hilfen: trMark('Kundenkartei'), einstellungen: trMark('Einstellungen'), admin: trMark('Admin-Bereich'), produkte: trMark('Produkte'), fahrtenbuch: trMark('Fahrtenbuch') };
   const BACK = { einlesen: 'start', pruefen: 'start', packen: 'pruefen', fahren: 'packen', fertig: 'fahren' };
   const SIDE = ['hilfen', 'einstellungen', 'admin', 'produkte', 'fahrtenbuch'];
   let lastMain = 'start'; // wohin „Zurück“ aus den Nebenbildschirmen führt
@@ -23,11 +25,11 @@
   function Menu({ close }) {
     const s = App.useStore();
     const go = sc => { close(); App.actions.go(sc); };
-    return html`<${U.Sheet} title="Menü" onClose=${close}><div class="menu-list">
-      <button type="button" class="btn block" onClick=${() => go('start')}><${Icon} n="home" />Start</button>
-      <button type="button" class="btn block" id="menu-fahrtenbuch" onClick=${() => go('fahrtenbuch')}><${Icon} n="book" />Fahrtenbuch</button>
-      <button type="button" class="btn block" id="menu-settings" onClick=${() => go('einstellungen')}><${Icon} n="settings" />Einstellungen</button>
-      <button type="button" class="btn block" id="menu-guide" onClick=${() => { close(); if (!App.guide.start()) U.toast('Warte, bis das Einlesen fertig ist.'); }}><${Icon} n="play" />Führung</button></div></${U.Sheet}>`;
+    return html`<${U.Sheet} title=${tr('Menü')} onClose=${close}><div class="menu-list">
+      <button type="button" class="btn block" onClick=${() => go('start')}><${Icon} n="home" />${tr('Start')}</button>
+      <button type="button" class="btn block" id="menu-fahrtenbuch" onClick=${() => go('fahrtenbuch')}><${Icon} n="book" />${tr('Fahrtenbuch')}</button>
+      <button type="button" class="btn block" id="menu-settings" onClick=${() => go('einstellungen')}><${Icon} n="settings" />${tr('Einstellungen')}</button>
+      <button type="button" class="btn block" id="menu-guide" onClick=${() => { close(); if (!App.guide.start()) U.toast(tr('Warte, bis das Einlesen fertig ist.')); }}><${Icon} n="play" />${tr('Führung')}</button></div></${U.Sheet}>`;
   }
 
   function TopBar({ screen, tour }) {
@@ -39,11 +41,11 @@
       if (screen === 'packen') App.actions.setPhase('pruefen');
       App.actions.go(back || 'start');
     };
-    const title = screen === 'pruefen' && tour ? 'Prüfen' : TITLES[screen] || 'Frühtour';
+    const title = screen === 'pruefen' && tour ? trMark('Prüfen') : TITLES[screen] || 'Frühtour';
     return html`<header class="topbar"><div class="wrap">
-      ${back ? html`<button type="button" class="ib" aria-label=${screen === 'fahren' ? 'Zurück zum Packen' : 'Zurück'} id="back" onClick=${goBack}><${Icon} n="chevL" size=${28} /></button>` : null}
-      <h1>${title}</h1>
-      <button type="button" class="ib" aria-label="Menü" id="menu" onClick=${() => U.showSheet(Menu, {})}><${Icon} n="menu" size=${28} /></button>
+      ${back ? html`<button type="button" class="ib" aria-label=${screen === 'fahren' ? tr('Zurück zum Packen') : tr('Zurück')} id="back" onClick=${goBack}><${Icon} n="chevL" size=${28} /></button>` : null}
+      <h1>${tr(title)}</h1>
+      <button type="button" class="ib" aria-label=${tr('Menü')} id="menu" onClick=${() => U.showSheet(Menu, {})}><${Icon} n="menu" size=${28} /></button>
     </div></header>`;
   }
 

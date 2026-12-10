@@ -1,6 +1,8 @@
 (function (root) {
   const App = root.App = root.App || {};
   const { html, useState, useEffect, useRef, Component } = App.lib;
+  const tr = (k, v) => App.i18n.t(k, v); // Text in der gewählten Sprache; der deutsche Text ist der Schlüssel
+  const trMark = App.i18n.mark;          // nur kennzeichnen (feste Listen am Dateianfang), übersetzt wird beim Zeichnen mit tr(wert)
 
   // ---------- Icons (24er Raster, Linie 2) ----------
   const P = {
@@ -54,7 +56,7 @@
   }
   function Progress({ value, tone = '', label }) {
     const v = Math.max(0, Math.min(100, Math.round(value)));
-    return html`<div class=${'progress ' + tone} role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${v} aria-label=${label || 'Fortschritt'}><i style=${{ width: v + '%' }}></i></div>`;
+    return html`<div class=${'progress ' + tone} role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${v} aria-label=${label || tr('Fortschritt')}><i style=${{ width: v + '%' }}></i></div>`;
   }
   function Field({ id, label, hint, children }) {
     return html`<div class="field"><label for=${id}>${label}</label>${children}${hint ? html`<div class="hint">${hint}</div>` : null}</div>`;
@@ -109,7 +111,7 @@
     }, []);
     return html`<div class=${'shade' + (mid ? ' mid' : '')} onClick=${e => { if (e.target === e.currentTarget && onClose) onClose(); }}>
       <div class="sheet" role="dialog" aria-modal="true" aria-label=${title} ref=${ref} data-guide=${guide}>
-        <div class="sheet-head"><h2>${title}</h2><button type="button" class="ib" aria-label="Schließen" onClick=${onClose}><${Icon} n="x" /></button></div>
+        <div class="sheet-head"><h2>${title}</h2><button type="button" class="ib" aria-label=${tr('Schließen')} onClick=${onClose}><${Icon} n="x" /></button></div>
         <div class="sheet-body">${children}</div>
         ${foot ? html`<div class="sheet-foot">${foot}</div>` : null}
       </div></div>`;
@@ -117,7 +119,7 @@
   function ConfirmSheet({ close, opts, done }) {
     const fin = v => { close(); done(v); };
     return html`<${Sheet} title=${opts.title} mid=${true} onClose=${() => fin(false)}
-      foot=${html`<button type="button" class="btn" onClick=${() => fin(false)}>${opts.cancel || 'Abbrechen'}</button>
+      foot=${html`<button type="button" class="btn" onClick=${() => fin(false)}>${opts.cancel || tr('Abbrechen')}</button>
         <button type="button" class=${'btn ' + (opts.danger ? 'danger' : 'primary')} style=${opts.danger ? { background: 'var(--bad)', color: 'var(--surface)', borderColor: 'var(--bad)' } : { minHeight: '48px', fontSize: '19px' }} onClick=${() => fin(true)}>${opts.ok || 'OK'}</button>`}>
       <p style="font-size:18px;margin:0">${opts.text}</p></${Sheet}>`;
   }
@@ -159,10 +161,10 @@
     render() {
       if (!this.state.err) return this.props.children;
       const msg = String((this.state.err && (this.state.err.stack || this.state.err.message)) || this.state.err);
-      return html`<div class="wrap"><div class="errbox ui-error" role="alert"><h2 class="h3">Da ist etwas schiefgegangen</h2>
-        <p>Deine Tour ist auf dem Gerät gespeichert. Versuch es nochmal oder geh zurück zum Start.</p>
-        <div class="row wrapr"><button type="button" class="btn" onClick=${() => this.setState({ err: null })}>Nochmal versuchen</button>
-        <button type="button" class="btn" onClick=${() => { this.setState({ err: null }); try { App.actions.go('start'); } catch (e) { /* egal */ } }}>Zum Start</button></div>
+      return html`<div class="wrap"><div class="errbox ui-error" role="alert"><h2 class="h3">${tr('Da ist etwas schiefgegangen')}</h2>
+        <p>${tr('Deine Tour ist auf dem Gerät gespeichert. Versuch es nochmal oder geh zurück zum Start.')}</p>
+        <div class="row wrapr"><button type="button" class="btn" onClick=${() => this.setState({ err: null })}>${tr('Nochmal versuchen')}</button>
+        <button type="button" class="btn" onClick=${() => { this.setState({ err: null }); try { App.actions.go('start'); } catch (e) { /* egal */ } }}>${tr('Zum Start')}</button></div>
         <pre>${msg.slice(0, 600)}</pre></div></div>`;
     }
   }
@@ -181,10 +183,10 @@
   }
   function fmtDur(ms) {
     const min = Math.max(0, Math.round(ms / 60000));
-    return min >= 60 ? Math.floor(min / 60) + ' Std. ' + String(min % 60).padStart(2, '0') + ' Min.' : min + ' Min.';
+    return min >= 60 ? Math.floor(min / 60) + ' ' + tr('Std.') + ' ' + String(min % 60).padStart(2, '0') + ' ' + tr('Min.') : min + ' ' + tr('Min.');
   }
-  const MONTHS = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-  function fmtMonth(ym) { const m = /^(\d{4})-(\d{2})$/.exec(ym || ''); return m ? (MONTHS[+m[2] - 1] || m[2]) + ' ' + m[1] : (ym || ''); }
+  const MONTHS = [trMark('Jänner'), trMark('Februar'), trMark('März'), trMark('April'), trMark('Mai'), trMark('Juni'), trMark('Juli'), trMark('August'), trMark('September'), trMark('Oktober'), trMark('November'), trMark('Dezember')];
+  function fmtMonth(ym) { const m = /^(\d{4})-(\d{2})$/.exec(ym || ''); return m ? (MONTHS[+m[2] - 1] ? tr(MONTHS[+m[2] - 1]) : m[2]) + ' ' + m[1] : (ym || ''); }
   function fmtHM(min) { if (typeof min !== 'number' || !isFinite(min)) return '–'; const m = Math.max(0, Math.round(min)); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ' h'; }
   // Zahl für ein Eingabefeld: 0.5 -> "0,5"
   function numIn(n) { return typeof n === 'number' && isFinite(n) ? String(n).replace('.', ',') : ''; }

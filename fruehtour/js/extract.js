@@ -5,6 +5,8 @@
   'use strict';
   var App = (globalThis.App = globalThis.App || {});
   var M = App.model;
+  function tr(k, v) { return App.i18n.t(k, v); }
+  function trMark(k) { return k; }
 
   var MAX_SIDE = 2400;          // lange Kante der vorbereiteten Seite
   var HALF_TOP = 0.58;          // obere Hälfte: 0 bis 58 %
@@ -57,25 +59,25 @@
 
   // ---------- Fehlertexte ----------
   var ERROR_TEXT = {
-    not_granted: 'Ohne Freigabe kann Claude die Liste nicht lesen. Du kannst die Stopps von Hand eingeben.',
-    not_declared: 'Ohne Freigabe kann Claude die Liste nicht lesen. Du kannst die Stopps von Hand eingeben.',
-    capability_disabled: 'Claude steht hier nicht zur Verfügung. Du kannst die Stopps von Hand eingeben.',
-    capability_removed: 'Claude steht hier nicht zur Verfügung. Du kannst die Stopps von Hand eingeben.',
-    sampling_disabled: 'Claude ist für dein Konto nicht verfügbar. Du kannst die Stopps von Hand eingeben.',
-    images_unavailable: 'Mit diesem Zugang kann Claude keine Bilder lesen. Du kannst die Stopps von Hand eingeben.',
-    rate_limited: 'Claude ist gerade ausgelastet oder dein Kontingent ist erschöpft. Versuch es später nochmal.',
-    image_rejected: 'Claude konnte ein Bild nicht lesen. Nimm die Seite neu auf oder wähle ein anderes Bild.',
-    invalid_json: 'Claude hat keine brauchbare Antwort geliefert. Versuch es nochmal oder gib die Stopps von Hand ein.',
-    refused: 'Claude hat diese Seite nicht gelesen. Versuch ein anderes Foto.',
-    empty_completion: 'Claude hat nichts geliefert. Versuch es nochmal.',
-    session_expired: 'Du bist nicht mehr angemeldet. Lade die Seite neu und versuch es nochmal.',
-    prompt_too_large: 'Die Liste ist zu groß für einen Durchgang. Lies weniger Seiten auf einmal.',
+    not_granted: trMark('Ohne Freigabe kann Claude die Liste nicht lesen. Du kannst die Stopps von Hand eingeben.'),
+    not_declared: trMark('Ohne Freigabe kann Claude die Liste nicht lesen. Du kannst die Stopps von Hand eingeben.'),
+    capability_disabled: trMark('Claude steht hier nicht zur Verfügung. Du kannst die Stopps von Hand eingeben.'),
+    capability_removed: trMark('Claude steht hier nicht zur Verfügung. Du kannst die Stopps von Hand eingeben.'),
+    sampling_disabled: trMark('Claude ist für dein Konto nicht verfügbar. Du kannst die Stopps von Hand eingeben.'),
+    images_unavailable: trMark('Mit diesem Zugang kann Claude keine Bilder lesen. Du kannst die Stopps von Hand eingeben.'),
+    rate_limited: trMark('Claude ist gerade ausgelastet oder dein Kontingent ist erschöpft. Versuch es später nochmal.'),
+    image_rejected: trMark('Claude konnte ein Bild nicht lesen. Nimm die Seite neu auf oder wähle ein anderes Bild.'),
+    invalid_json: trMark('Claude hat keine brauchbare Antwort geliefert. Versuch es nochmal oder gib die Stopps von Hand ein.'),
+    refused: trMark('Claude hat diese Seite nicht gelesen. Versuch ein anderes Foto.'),
+    empty_completion: trMark('Claude hat nichts geliefert. Versuch es nochmal.'),
+    session_expired: trMark('Du bist nicht mehr angemeldet. Lade die Seite neu und versuch es nochmal.'),
+    prompt_too_large: trMark('Die Liste ist zu groß für einen Durchgang. Lies weniger Seiten auf einmal.'),
     cancelled: '',
-    upstream_error: 'Das Auslesen hat nicht geklappt. Prüf die Verbindung und versuch es nochmal.'
+    upstream_error: trMark('Das Auslesen hat nicht geklappt. Prüf die Verbindung und versuch es nochmal.')
   };
   function errorText(code) {
     var c = code && typeof code === 'object' ? code.code : code;
-    return Object.prototype.hasOwnProperty.call(ERROR_TEXT, c) ? ERROR_TEXT[c] : ERROR_TEXT.upstream_error;
+    return Object.prototype.hasOwnProperty.call(ERROR_TEXT, c) ? tr(ERROR_TEXT[c]) : tr(ERROR_TEXT.upstream_error);
   }
 
   // ---------- Abbildung der Antwort ----------
@@ -182,7 +184,7 @@
           best.marks = M.normMarks((best.marks || []).concat(v.marks || []));
         });
         best.cut = vs.every(function (v) { return v.cut; });
-        var msg = 'Doppelt gelesen (Seitenrand), bitte prüfen.';
+        var msg = tr('Doppelt gelesen (Seitenrand), bitte prüfen.');
         best.unsure = best.unsure ? (best.unsure.indexOf(msg) >= 0 ? best.unsure : best.unsure + ' ' + msg) : msg;
       }
       stops.push(best);
@@ -273,7 +275,7 @@
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
       var blob = await App.platform.canvasToBlob(c, 'image/jpeg', 0.9);
-      out.push({ blob: blob, name: (file.name || 'PDF') + ' · Seite ' + i });
+      out.push({ blob: blob, name: tr('{name} · Seite {n}', { name: file.name || 'PDF', n: i }) });
       if (onPage) onPage(i, n);
       try { page.cleanup(); } catch (e) { /* egal */ }
     }
@@ -289,10 +291,10 @@
     var out = [];
     (items || []).forEach(function (it) {
       if (!it || typeof it.str !== 'string' || !Array.isArray(it.transform)) return;
-      var tr = it.transform;
+      var tf = it.transform;
       out.push({
-        str: it.str, x: tr[4], y: viewHeight - tr[5], w: it.width || 0,
-        h: Math.hypot(tr[2], tr[3]) || it.height || 0, font: it.fontName || ''
+        str: it.str, x: tf[4], y: viewHeight - tf[5], w: it.width || 0,
+        h: Math.hypot(tf[2], tf[3]) || it.height || 0, font: it.fontName || ''
       });
     });
     return out;
@@ -305,7 +307,7 @@
       var buf = await files[f].arrayBuffer();
       var pdf = await lib.getDocument({ data: buf }).promise;
       var n = Math.min(pdf.numPages, LOCAL_MAX_PAGES);
-      if (pdf.numPages > n) { try { pdf.destroy(); } catch (e) { /* egal */ } return { ok: false, tour: null, noText: false, problems: ['Das PDF hat mehr als ' + LOCAL_MAX_PAGES + ' Seiten.'] }; }
+      if (pdf.numPages > n) { try { pdf.destroy(); } catch (e) { /* egal */ } return { ok: false, tour: null, noText: false, problems: [tr('Das PDF hat mehr als {n} Seiten.', { n: LOCAL_MAX_PAGES })] }; }
       for (var i = 1; i <= n; i++) {
         var page = await pdf.getPage(i);
         var vp = page.getViewport({ scale: 1 });
@@ -319,17 +321,17 @@
       }
       try { pdf.destroy(); } catch (e) { /* egal */ }
     }
-    if (textCount < MIN_TEXT_ITEMS) return { ok: false, tour: null, noText: true, problems: ['Im PDF steht kein Text (gescannt oder Foto).'] };
-    if (rotated) return { ok: false, tour: null, noText: false, problems: ['Das PDF ist gedreht gespeichert.'] };
+    if (textCount < MIN_TEXT_ITEMS) return { ok: false, tour: null, noText: true, problems: [tr('Im PDF steht kein Text (gescannt oder Foto).')] };
+    if (rotated) return { ok: false, tour: null, noText: false, problems: [tr('Das PDF ist gedreht gespeichert.')] };
     var res = App.pdfparse.parse(pages);
     return { ok: res.ok, tour: res.tour, problems: res.problems, noText: false };
   }
 
   // Fehlertext, wenn die lokale Lesung scheitert und Claude fehlt
   function localErrorText(res) {
-    if (res && res.noText) return 'Im PDF steht kein Text, es ist vermutlich ein Scan. Gib die Stopps von Hand ein oder öffne die Seite in Claude und lies Fotos der Seiten ein.';
+    if (res && res.noText) return tr('Im PDF steht kein Text, es ist vermutlich ein Scan. Gib die Stopps von Hand ein oder öffne die Seite in Claude und lies Fotos der Seiten ein.');
     var list = ((res && res.problems) || []).slice(0, 3).join(' ');
-    return 'Die App konnte das PDF nicht sicher lesen. ' + (list ? list + ' ' : '') + 'Gib die Stopps von Hand ein oder öffne die Seite in Claude.';
+    return tr('Die App konnte das PDF nicht sicher lesen. {list}Gib die Stopps von Hand ein oder öffne die Seite in Claude.', { list: list ? list + ' ' : '' });
   }
 
   // ---------- Reihenfolge-Vorschlag ----------

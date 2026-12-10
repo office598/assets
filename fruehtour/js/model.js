@@ -3,6 +3,7 @@
 (function () {
   'use strict';
   var App = (globalThis.App = globalThis.App || {});
+  function trMark(k) { return k; } // nur kennzeichnen; die Ansichten übersetzen mit tr(wert)
 
   // ---------- Kleinkram ----------
   var uidCounter = 0;
@@ -103,10 +104,10 @@
   }
   // ---------- Vermerke (rechts neben dem Namen auf der Liste) ----------
   var MARKS = {
-    PRO: { label: 'Probe', note: 'Preisliste beilegen', tone: 'info' },
-    NEU: { label: 'Neukunde', note: 'Morgengold Isoliertasche beifügen', tone: 'info' },
-    RKL: { label: 'Reklamation', note: 'bitte hier besonders aufpassen', hint: 'Letztes Mal ging etwas schief – besonders sorgfältig packen und zustellen.', tone: 'warn' },
-    TRG: { label: 'Trinkgeld', tone: 'muted' }
+    PRO: { label: trMark('Probe'), note: trMark('Preisliste beilegen'), tone: 'info' },
+    NEU: { label: trMark('Neukunde'), note: trMark('Morgengold Isoliertasche beifügen'), tone: 'info' },
+    RKL: { label: trMark('Reklamation'), note: trMark('bitte hier besonders aufpassen'), hint: trMark('Letztes Mal ging etwas schief – besonders sorgfältig packen und zustellen.'), tone: 'warn' },
+    TRG: { label: trMark('Trinkgeld'), tone: 'muted' }
   };
   var MARK_ORDER = ['PRO', 'NEU', 'RKL', 'TRG'];
   // Liste von Codes (und das alte isNew) -> eindeutig, groß, bekannte zuerst in fester Reihenfolge, unbekannte (A-Z, max. 4) danach
@@ -142,12 +143,12 @@
   function notPackedText(stop) {
     return notPacked(stop).map(function (i) { return i.qty + ' × ' + i.name; }).join(', ');
   }
-  var PACK_NOUN = { PRO: ['Preisliste', 'Preislisten'], NEU: ['Isoliertasche', 'Isoliertaschen'] };
+  var PACK_NOUN = { PRO: [trMark('Preisliste'), trMark('Preislisten')], NEU: [trMark('Isoliertasche'), trMark('Isoliertaschen')] };
   // Für die Übersicht: was der Fahrer zusätzlich mitnehmen muss, z. B. ['5 Preislisten', '2 Isoliertaschen']
   function packSummary(tour) {
     var n = {};
     ((tour && tour.stops) || []).forEach(function (st) { ((st && st.marks) || []).forEach(function (c) { if (PACK_NOUN[c]) n[c] = (n[c] || 0) + 1; }); });
-    return MARK_ORDER.filter(function (c) { return n[c]; }).map(function (c) { return n[c] + ' ' + PACK_NOUN[c][n[c] === 1 ? 0 : 1]; });
+    return MARK_ORDER.filter(function (c) { return n[c]; }).map(function (c) { return App.i18n.plural(n[c], PACK_NOUN[c][0], PACK_NOUN[c][1]); });
   }
   // ---------- Meldung am Stopp (PLAN 10.1) ----------
   function cleanText(v, n) { return String(v == null ? '' : v).replace(/\r/g, '').trim().slice(0, n || 1000); }

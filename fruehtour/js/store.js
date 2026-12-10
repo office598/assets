@@ -5,6 +5,8 @@
   var App = (globalThis.App = globalThis.App || {});
   var M = App.model, P = App.platform, X = App.extract, MAPS = App.maps;
   var I18N = App.i18n;
+  function tr(k, v) { return App.i18n.t(k, v); }
+  function trMark(k) { return k; }
 
   var LS_KEY = 'fruehtour-v1';
   var SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'admin', 'produkte', 'fahrtenbuch'];
@@ -590,9 +592,9 @@
         var name = f.name || '';
         var isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(name);
         var isImg = /^image\//.test(f.type || '') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(name);
-        if (state.import.pages.length >= MAX_PAGES) { skipped += 1; problem = 'Mehr als ' + MAX_PAGES + ' Seiten gehen nicht auf einmal.'; continue; }
+        if (state.import.pages.length >= MAX_PAGES) { skipped += 1; problem = tr('Mehr als {n} Seiten gehen nicht auf einmal.', { n: MAX_PAGES }); continue; }
         if (isPdf) {
-          setImport({ progress: 'PDF wird geöffnet …' });
+          setImport({ progress: tr('PDF wird geöffnet …') });
           try {
             var r = await X.renderPdf(f);
             mem.pdfFiles.push(f);
@@ -600,12 +602,12 @@
               if (state.import.pages.length >= MAX_PAGES) { skipped += 1; return; }
               addPage('pdf-page', pg.name, pg.blob); added += 1;
             });
-            if (r.total > r.pages.length) problem = 'Mehr als ' + MAX_PAGES + ' Seiten gehen nicht auf einmal.';
-          } catch (e) { skipped += 1; problem = 'Das PDF konnte nicht geöffnet werden.'; }
+            if (r.total > r.pages.length) problem = tr('Mehr als {n} Seiten gehen nicht auf einmal.', { n: MAX_PAGES });
+          } catch (e) { skipped += 1; problem = tr('Das PDF konnte nicht geöffnet werden.'); }
           setImport({ progress: '' });
         } else if (isImg) {
-          addPage('image', name || 'Foto', f); added += 1;
-        } else { skipped += 1; problem = problem || 'Nur Fotos, Bilder und PDF gehen.'; }
+          addPage('image', name || tr('Foto'), f); added += 1;
+        } else { skipped += 1; problem = problem || tr('Nur Fotos, Bilder und PDF gehen.'); }
       }
       if (problem) setImport({ error: problem });
       return { added: added, skipped: skipped };
@@ -638,10 +640,10 @@
       if (!pages.length) return;
       if (!reset && localPdfReady()) {
         var lt = (mem.token += 1);
-        setImport({ running: true, error: '', progress: 'PDF wird gelesen …' });
+        setImport({ running: true, error: '', progress: tr('PDF wird gelesen …') });
         var local;
         try { local = await X.readPdfLocal(mem.pdfFiles.slice()); }
-        catch (e) { local = { ok: false, tour: null, noText: false, problems: ['Das PDF konnte nicht gelesen werden.'] }; }
+        catch (e) { local = { ok: false, tour: null, noText: false, problems: [tr('Das PDF konnte nicht gelesen werden.')] }; }
         if (lt !== mem.token) return;
         if (local.ok && local.tour) {
           commit(['import'], function (s) {
@@ -661,13 +663,13 @@
       var token = (mem.token += 1);
       var ctl = new AbortController(); mem.ctl = ctl;
       var split = state.caps.maxImages >= 2;
-      setImport({ running: true, error: '', progress: 'Seite 1 von ' + pages.length });
+      setImport({ running: true, error: '', progress: tr('Seite {n} von {total}', { n: 1, total: pages.length }) });
       var before = 0;
       for (var i = 0; i < pages.length; i++) {
         var pg = pages[i];
         if (mem.results[pg.id]) { before += mem.results[pg.id].stopps.length; setPage(pg.id, { status: 'fertig', found: mem.results[pg.id].stopps.length, error: '' }); continue; }
         if (token !== mem.token) return;
-        var label = 'Seite ' + (i + 1) + ' von ' + pages.length;
+        var label = tr('Seite {n} von {total}', { n: i + 1, total: pages.length });
         setPage(pg.id, { status: 'liest', found: 0, error: '' });
         setImport({ progress: label });
         try {
@@ -680,7 +682,7 @@
             onCount: function (c) {
               if (token !== mem.token) return;
               setPage(pg.id, { found: c });
-              setImport({ progress: label + ' · ' + (before + c) + ' Stopps erkannt' });
+              setImport({ progress: tr('{label} · {n} Stopps erkannt', { label: label, n: before + c }) });
             }
           });
           if (token !== mem.token) return;
@@ -693,8 +695,8 @@
             setImport({ running: false, progress: '' });
             return;
           }
-          var text = e && e.code === 'gone' ? 'Das Foto ist nicht mehr im Speicher. Füge die Seite neu hinzu.'
-            : e && e.code === 'unreadable' ? 'Das Bild konnte nicht geöffnet werden. Nimm die Seite neu auf oder wähle ein anderes Bild.'
+          var text = e && e.code === 'gone' ? tr('Das Foto ist nicht mehr im Speicher. Füge die Seite neu hinzu.')
+            : e && e.code === 'unreadable' ? tr('Das Bild konnte nicht geöffnet werden. Nimm die Seite neu auf oder wähle ein anderes Bild.')
               : X.errorText(e);
           setPage(pg.id, { status: 'fehler', error: text });
           setImport({ running: false, error: text, progress: '' });
@@ -705,7 +707,7 @@
       mem.ctl = null;
       var merged = X.mergePages(pages.map(function (p) { return mem.results[p.id]; }));
       if (!merged.stops.length) {
-        setImport({ running: false, progress: '', error: 'Auf den Seiten habe ich keine Stopps erkannt. Nimm die Liste näher und gerade auf, oder gib die Stopps von Hand ein.' });
+        setImport({ running: false, progress: '', error: tr('Auf den Seiten habe ich keine Stopps erkannt. Nimm die Liste näher und gerade auf, oder gib die Stopps von Hand ein.') });
         return;
       }
       var tour = X.toTour(merged, { tier: tier, readBy: 'claude' });
@@ -719,7 +721,7 @@
       tier = tier === 'complex' ? 'complex' : 'default';
       var missing = state.import.pages.length === 0 || state.import.pages.some(function (p) { return !mem.blobs[p.id]; });
       if (missing) {
-        setImport({ error: 'Die Fotos sind nicht mehr auf dem Gerät. Füge die Seiten nochmal hinzu, dann kann Claude genauer lesen.' });
+        setImport({ error: tr('Die Fotos sind nicht mehr auf dem Gerät. Füge die Seiten nochmal hinzu, dann kann Claude genauer lesen.') });
         go('einlesen');
         return Promise.resolve();
       }
@@ -731,7 +733,7 @@
       commit(['import'], function (s) { resetImport(s); s.tour = M.sampleTour(); s.screen = 'pruefen'; });
     }
     function newEmptyTour() {
-      commit(['import'], function (s) { resetImport(s); s.tour = M.newTour({ title: 'Eigene Tour' }); s.screen = 'pruefen'; });
+      commit(['import'], function (s) { resetImport(s); s.tour = M.newTour({ title: tr('Eigene Tour') }); s.screen = 'pruefen'; });
     }
 
     // ---------- Prüfen ----------

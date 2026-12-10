@@ -7,6 +7,8 @@
 (function () {
   'use strict';
   var App = (globalThis.App = globalThis.App || {});
+  function tr(k, v) { return App.i18n.t(k, v); }
+  function trMark(k) { return k; }
 
   var TOL = 1.6;            // Toleranz für "gleiche Zeile" / Mittelpunkt
   var MIN_PITCH = 9.5;      // Zeilenabstand innerhalb eines Namens (normal 12)
@@ -111,14 +113,14 @@
       if (n.anchor == null) { lost += 1; return; }
       var c = colFor(n.anchor, 2.5); c.qtys.push(n);
     });
-    if (lost) problems.push(label + ': ' + lost + ' Mengenangabe(n) ohne Artikelname.');
+    if (lost) problems.push(tr('{label}: {n} Mengenangabe(n) ohne Artikelname.', { label: label, n: lost }));
     var strays = 0;
     texts.forEach(function (t) {
       var c = colFor(t.x, 2.5);
       if (!c) { strays += 1; return; }
       c.lines.push(t);
     });
-    if (strays) problems.push(label + ': ' + strays + ' Textstück(e) außerhalb der Artikelspalten.');
+    if (strays) problems.push(tr('{label}: {n} Textstück(e) außerhalb der Artikelspalten.', { label: label, n: strays }));
     cols.forEach(function (c, ci) {
       var lines = toLines(c.lines);
       var qtys = c.qtys.slice().sort(byY);
@@ -141,9 +143,9 @@
             i += n; took = true;
           }
         }
-        if (!took) { problems.push(label + ': Menge ' + q.str + ' passt zu keinem Artikelnamen.'); }
+        if (!took) { problems.push(tr('{label}: Menge {qty} passt zu keinem Artikelnamen.', { label: label, qty: q.str })); }
       });
-      if (i < lines.length) problems.push(label + ': ' + (lines.length - i) + ' Zeile(n) ohne Menge.');
+      if (i < lines.length) problems.push(tr('{label}: {n} Zeile(n) ohne Menge.', { label: label, n: lines.length - i }));
     });
     // Reihenfolge: Zeile für Zeile, in der Zeile von links nach rechts
     items.sort(function (a, b) { return a.y0 - b.y0 || a.col - b.col; });
@@ -164,11 +166,11 @@
     }).filter(function (t) { return t.str; });
     var kom = tokens.filter(function (t) { return /^Kommissionierzone\s*:/i.test(t.str); }).sort(byY)[0];
     var head = { tour: '', datum: '', partner: '', depot: '', km: 0, ok: false };
-    if (!kom) { problems.push('Seite ' + pageNo + ': Kopf mit "Kommissionierzone" nicht gefunden.'); return { head: head, body: [] }; }
+    if (!kom) { problems.push(tr('Seite {n}: Kopf mit "Kommissionierzone" nicht gefunden.', { n: pageNo })); return { head: head, body: [] }; }
     var headTokens = tokens.filter(function (t) { return t.y <= kom.y + TOL; });
     var body = tokens.filter(function (t) { return t.y > kom.y + TOL; });
     var text = toLines(headTokens).map(function (l) { return l.text; }).join('\n');
-    if (!/AUSFAHRLISTE/i.test(text)) { problems.push('Seite ' + pageNo + ': Das ist keine Ausfahrliste.'); return { head: head, body: [] }; }
+    if (!/AUSFAHRLISTE/i.test(text)) { problems.push(tr('Seite {n}: Das ist keine Ausfahrliste.', { n: pageNo })); return { head: head, body: [] }; }
     head.ok = true;
     var d = text.match(/(\d{1,2}\.\d{1,2}\.\d{2,4})/);
     if (d) head.datum = d[1];
@@ -261,7 +263,7 @@
     }
     return {
       no: no, address: address, note: note, name: joinLines(nameParts), plz: plz, city: joinLines(cityParts),
-      marks: marks, bodyTokens: bodyTokens, problems: problems, label: 'Stopp ' + no,
+      marks: marks, bodyTokens: bodyTokens, problems: problems, label: tr('Stopp {n}', { n: no }),
       parts: { addr: addrLines, notes: notes, right: rightLines, marks: markTokens }
     };
   }
@@ -269,7 +271,7 @@
   function parse(pages) {
     var problems = [];
     pages = Array.isArray(pages) ? pages : [];
-    if (!pages.length) return { ok: false, tour: null, problems: ['Das PDF hat keine Seiten.'] };
+    if (!pages.length) return { ok: false, tour: null, problems: [tr('Das PDF hat keine Seiten.')] };
     var head = null, summaryTokens = [], stops = [], rightXs = [], segs = [];
     var summaryOpen = true;
     pages.forEach(function (pg, pi) {
@@ -282,7 +284,7 @@
       if (pre.length) {
         if (summaryOpen) summaryTokens = summaryTokens.concat(pre);
         else if (segs.length) segs[segs.length - 1].extra.push(pre);
-        else problems.push('Seite ' + (pi + 1) + ': Text vor dem ersten Stopp.');
+        else problems.push(tr('Seite {n}: Text vor dem ersten Stopp.', { n: pi + 1 }));
       }
       rows.forEach(function (row, ri) {
         summaryOpen = false;
@@ -296,21 +298,21 @@
         segs.push({ row: row, toks: toks, extra: [], page: pi + 1 });
       });
     });
-    if (!head) return { ok: false, tour: null, problems: problems.length ? problems : ['Das ist keine Ausfahrliste.'] };
+    if (!head) return { ok: false, tour: null, problems: problems.length ? problems : [tr('Das ist keine Ausfahrliste.')] };
     var rightX = median(rightXs);
     // Summenliste
     var sums = [];
-    var sg = parseGrid(summaryTokens, 'Summenliste');
+    var sg = parseGrid(summaryTokens, tr('Summenliste'));
     problems = problems.concat(sg.problems);
     sg.items.forEach(function (it) { sums.push({ name: it.name, qty: it.qty }); });
-    if (!sums.length) problems.push('Die Summenliste auf Seite 1 wurde nicht gefunden.');
+    if (!sums.length) problems.push(tr('Die Summenliste auf Seite 1 wurde nicht gefunden.'));
     // Stopps
     segs.forEach(function (sg2) {
       var st = readStop(sg2.row, sg2.toks, rightX);
       var regions = [st.bodyTokens].concat(sg2.extra);
       var items = [];
       regions.forEach(function (reg, ri) {
-        var g = parseGrid(reg.map(function (t) { return t; }), st.label + (ri ? ' (Fortsetzung)' : ''));
+        var g = parseGrid(reg.map(function (t) { return t; }), ri ? tr('{label} (Fortsetzung)', { label: st.label }) : st.label);
         problems = problems.concat(g.problems);
         items = items.concat(g.items.map(function (it) { return { name: it.name, qty: it.qty }; }));
       });
@@ -320,23 +322,23 @@
       });
     });
     var M = App.model, X = App.extract;
-    if (!stops.length) problems.push('Keine Stopps gefunden.');
+    if (!stops.length) problems.push(tr('Keine Stopps gefunden.'));
     // Plausibilität: Nummern 1..N, Pflichtfelder
     var seen = {}, max = 0;
     stops.forEach(function (s) {
-      if (seen[s.nr]) problems.push('Stopp ' + s.nr + ' kommt doppelt vor.');
+      if (seen[s.nr]) problems.push(tr('Stopp {n} kommt doppelt vor.', { n: s.nr }));
       seen[s.nr] = true; if (s.nr > max) max = s.nr;
     });
     var missing = [];
     for (var n = 1; n <= max; n++) if (!seen[n]) missing.push(n);
-    if (missing.length) problems.push('Stopp-Nummern fehlen: ' + missing.slice(0, 12).join(', ') + (missing.length > 12 ? ' …' : '') + '.');
+    if (missing.length) problems.push(tr('Stopp-Nummern fehlen: {list}.', { list: missing.slice(0, 12).join(', ') + (missing.length > 12 ? ' …' : '') }));
     stops.forEach(function (s) {
       var lack = [];
-      if (!s.adresse) lack.push('Adresse');
-      if (!s.name) lack.push('Name');
-      if (!s.plz) lack.push('Postleitzahl');
-      if (lack.length) problems.push('Stopp ' + s.nr + ': ' + lack.join(', ') + ' fehlt.');
-      if (!s.artikel.length) problems.push('Stopp ' + s.nr + ': keine Artikel gefunden.');
+      if (!s.adresse) lack.push(tr('Adresse'));
+      if (!s.name) lack.push(tr('Name'));
+      if (!s.plz) lack.push(tr('Postleitzahl'));
+      if (lack.length) problems.push(tr('Stopp {n}: {list} fehlt.', { n: s.nr, list: lack.join(', ') }));
+      if (!s.artikel.length) problems.push(tr('Stopp {n}: keine Artikel gefunden.', { n: s.nr }));
     });
     // Summenvergleich je Artikel
     var key = M.productKey, want = {}, have = {}, label = {};
@@ -344,10 +346,10 @@
     stops.forEach(function (s) { s.artikel.forEach(function (a) { var k = key(a.artikel); have[k] = (have[k] || 0) + a.menge; label[k] = label[k] || a.artikel; }); });
     var bad = [];
     Object.keys(label).forEach(function (k) {
-      if ((want[k] || 0) !== (have[k] || 0)) bad.push(label[k] + ' (Summenliste ' + (want[k] || 0) + ', bei den Stopps ' + (have[k] || 0) + ')');
+      if ((want[k] || 0) !== (have[k] || 0)) bad.push(tr('{name} (Summenliste {want}, bei den Stopps {have})', { name: label[k], want: want[k] || 0, have: have[k] || 0 }));
     });
     if (sums.length && bad.length) {
-      problems.push('Die Summen stimmen nicht mit der Summenliste überein: ' + bad.slice(0, 6).join('; ') + (bad.length > 6 ? ' …' : '') + '.');
+      problems.push(tr('Die Summen stimmen nicht mit der Summenliste überein: {list}.', { list: bad.slice(0, 6).join('; ') + (bad.length > 6 ? ' …' : '') }));
     }
     var raw = {
       seite: 1, tour: head.tour, datum: head.datum, partner: head.partner, depot: head.depot, km: head.km,

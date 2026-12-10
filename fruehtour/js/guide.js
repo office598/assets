@@ -3,6 +3,7 @@
   const { html, useState, useEffect, useLayoutEffect, useRef, Component } = App.lib;
   const U = App.ui; const V = App.views; const D = App.demo;
   const { Icon, Progress } = U;
+  const tr = (k, v) => App.i18n.t(k, v); const trMark = App.i18n.mark;
   const A = new Proxy({}, { get: (_, k) => (...a) => App.actions[k](...a) });
 
   // =====================================================================
@@ -46,86 +47,86 @@
   const at = (stage, screen, extra) => () => setStage(stage, Object.assign({ screen }, extra || {}));
 
   const STEPS = [
-    { ch: 'Start', title: 'Willkommen bei Frühtour', target: '',
-      text: 'Frühtour begleitet die Zustelltour von der Liste bis nach Hause. Diese Führung zeigt dir alle Funktionen an einer erfundenen Beispiel-Tour. An deinen eigenen Daten ändert sie nichts.',
+    { ch: trMark('Start'), title: trMark('Willkommen bei Frühtour'), target: '',
+      text: trMark('Frühtour begleitet die Zustelltour von der Liste bis nach Hause. Diese Führung zeigt dir alle Funktionen an einer erfundenen Beispiel-Tour. An deinen eigenen Daten ändert sie nichts.'),
       enter: at('none', 'start') },
-    { ch: 'Start', title: 'Am Anfang steht die Liste', target: 'start-read',
-      text: 'Jede Tour beginnt hier: die Ausfahrliste fotografieren oder als Screenshot oder PDF laden.',
+    { ch: trMark('Start'), title: trMark('Am Anfang steht die Liste'), target: 'start-read',
+      text: trMark('Jede Tour beginnt hier: die Ausfahrliste fotografieren oder als Screenshot oder PDF laden.'),
       enter: at('none', 'start') },
-    { ch: 'Einlesen', title: 'Foto, Screenshot oder PDF', target: 'einlesen-add',
-      text: 'Mehrere Seiten gehen auf einmal. Claude liest daraus Tour, Stopps, Adressen, Ablagehinweise und Artikel. Die Bilder gehen nur zum Auslesen an Claude; die fertige Tour liegt danach allein auf dem Handy.',
+    { ch: trMark('Einlesen'), title: trMark('Foto, Screenshot oder PDF'), target: 'einlesen-add',
+      text: trMark('Mehrere Seiten gehen auf einmal. Claude liest daraus Tour, Stopps, Adressen, Ablagehinweise und Artikel. Die Bilder gehen nur zum Auslesen an Claude; die fertige Tour liegt danach allein auf dem Handy.'),
       enter: at('none', 'einlesen') },
-    { ch: 'Prüfen', title: 'Die App zählt nach', target: 'pruefen-check',
-      text: 'Stimmt die gelesene Stückzahl mit der Summenliste am Zettel überein? Dann steht oben „Stückzahl stimmt“. Abweichungen und fehlende Stoppnummern fallen sofort auf.',
+    { ch: trMark('Prüfen'), title: trMark('Die App zählt nach'), target: 'pruefen-check',
+      text: trMark('Stimmt die gelesene Stückzahl mit der Summenliste am Zettel überein? Dann steht oben „Stückzahl stimmt“. Abweichungen und fehlende Stoppnummern fallen sofort auf.'),
       enter: at('pruefen', 'pruefen') },
-    { ch: 'Prüfen', title: 'Jeder Stopp lässt sich ändern', target: 'stops-first',
-      text: 'Antippen öffnet den Stopp zum Bearbeiten: Adresse, Name, Hinweis und Artikel. Stopps lassen sich auch von Hand ergänzen.',
+    { ch: trMark('Prüfen'), title: trMark('Jeder Stopp lässt sich ändern'), target: 'stops-first',
+      text: trMark('Antippen öffnet den Stopp zum Bearbeiten: Adresse, Name, Hinweis und Artikel. Stopps lassen sich auch von Hand ergänzen.'),
       enter: at('pruefen', 'pruefen') },
-    { ch: 'Prüfen', title: 'Reihenfolge', target: 'pruefen-suggest',
-      text: 'Gefahren wird wie auf der Liste. Wer mag, lässt sich eine Reihenfolge nach Orten vorschlagen – mit Start bei der Bäckerei und Ende nahe der eigenen Heimadresse. Das ist noch ein Versuch (Beta).',
+    { ch: trMark('Prüfen'), title: trMark('Reihenfolge'), target: 'pruefen-suggest',
+      text: trMark('Gefahren wird wie auf der Liste. Wer mag, lässt sich eine Reihenfolge nach Orten vorschlagen – mit Start bei der Bäckerei und Ende nahe der eigenen Heimadresse. Das ist noch ein Versuch (Beta).'),
       enter: at('pruefen', 'pruefen') },
-    { ch: 'Packen', title: 'Übersicht', target: 'load-first',
-      text: 'Alle Artikel der Tour auf einen Blick, mit Stückzahl. Praktisch für alle, die zuerst alles zusammensuchen.',
+    { ch: trMark('Packen'), title: trMark('Übersicht'), target: 'load-first',
+      text: trMark('Alle Artikel der Tour auf einen Blick, mit Stückzahl. Praktisch für alle, die zuerst alles zusammensuchen.'),
       enter: at('packen', 'packen', { tab: 'lade' }) },
-    { ch: 'Packen', title: 'Produktbilder', target: 'thumb-semmel',
-      text: 'Neue Fahrer kennen die Namen oft noch nicht. Ein Tipp auf das Bild zeigt, wie das Produkt aussieht.',
+    { ch: trMark('Packen'), title: trMark('Produktbilder'), target: 'thumb-semmel',
+      text: trMark('Neue Fahrer kennen die Namen oft noch nicht. Ein Tipp auf das Bild zeigt, wie das Produkt aussieht.'),
       enter: at('packen', 'packen', { tab: 'lade' }) },
-    { ch: 'Packen', title: 'Foto und Beschreibung', target: 'product-sheet',
-      text: 'Fotos und Beschreibungen legt der Admin einmal zentral an. Danach sieht sie jeder Fahrer automatisch.',
+    { ch: trMark('Packen'), title: trMark('Foto und Beschreibung'), target: 'product-sheet',
+      text: trMark('Fotos und Beschreibungen legt der Admin einmal zentral an. Danach sieht sie jeder Fahrer automatisch.'),
       enter: () => { setStage('packen', { screen: 'packen', tab: 'lade' }); V.openProduct('semmel', 'Semmel', false); } },
-    { ch: 'Packen', title: 'Ein Sackerl je Stopp', target: 'sack-first',
-      text: 'Für jeden Kunden steht da, was ins Sackerl gehört. Abhaken, und das Sackerl ist fertig. Mehr als ein Sackerl? Darunter die Anzahl antippen – sie steht dann beim Stopp.',
+    { ch: trMark('Packen'), title: trMark('Ein Sackerl je Stopp'), target: 'sack-first',
+      text: trMark('Für jeden Kunden steht da, was ins Sackerl gehört. Abhaken, und das Sackerl ist fertig. Mehr als ein Sackerl? Darunter die Anzahl antippen – sie steht dann beim Stopp.'),
       enter: at('packen', 'packen', { tab: 'sack' }) },
-    { ch: 'Packen', title: 'Tour starten', target: 'start-tour',
-      text: 'Ein Tipp, und Google Maps führt zum ersten Stopp. Wer lieber Apple Karten oder Waze nimmt, stellt das in den Einstellungen um.',
+    { ch: trMark('Packen'), title: trMark('Tour starten'), target: 'start-tour',
+      text: trMark('Ein Tipp, und Google Maps führt zum ersten Stopp. Wer lieber Apple Karten oder Waze nimmt, stellt das in den Einstellungen um.'),
       enter: at('packen', 'packen', { tab: 'sack' }) },
-    { ch: 'Fahren', title: 'Immer der nächste Stopp', target: 'stopcard',
-      text: 'Groß und auch nachts gut lesbar: Stoppnummer, Adresse, Name und der Ablagehinweis des Kunden. Was im Sackerl ist, lässt sich bei Bedarf aufklappen.',
+    { ch: trMark('Fahren'), title: trMark('Immer der nächste Stopp'), target: 'stopcard',
+      text: trMark('Groß und auch nachts gut lesbar: Stoppnummer, Adresse, Name und der Ablagehinweis des Kunden. Was im Sackerl ist, lässt sich bei Bedarf aufklappen.'),
       enter: at('fahren', 'fahren') },
-    { ch: 'Fahren', title: 'Hilfe für schwierige Adressen', target: 'help',
-      text: 'Keine Hausnummer, kein Name an der Klingel, Adresse zu neu für Google? Beschreibung, Code und Fotos aus der Kundenkartei stehen direkt beim Stopp. Neue Hinweise melden die Fahrer mit einem Tipp, der Admin übernimmt sie in die Kartei.',
+    { ch: trMark('Fahren'), title: trMark('Hilfe für schwierige Adressen'), target: 'help',
+      text: trMark('Keine Hausnummer, kein Name an der Klingel, Adresse zu neu für Google? Beschreibung, Code und Fotos aus der Kundenkartei stehen direkt beim Stopp. Neue Hinweise melden die Fahrer mit einem Tipp, der Admin übernimmt sie in die Kartei.'),
       enter: at('fahren', 'fahren') },
-    { ch: 'Fahren', title: 'Zugestellt & weiter', target: 'main',
-      text: 'Ein Tipp verbucht den Stopp und öffnet die Navigation zum nächsten. So geht es nahtlos weiter, auch bei 40 Stopps und mehr.',
+    { ch: trMark('Fahren'), title: trMark('Zugestellt & weiter'), target: 'main',
+      text: trMark('Ein Tipp verbucht den Stopp und öffnet die Navigation zum nächsten. So geht es nahtlos weiter, auch bei 40 Stopps und mehr.'),
       enter: at('fahren', 'fahren') },
-    { ch: 'Fahren', title: 'Oder in 10er-Etappen', target: 'mode',
-      text: 'Google Maps nimmt höchstens 10 Stopps auf einmal. Die App teilt die Tour deshalb in Etappen und übergibt die nächste, sobald eine geschafft ist.',
+    { ch: trMark('Fahren'), title: trMark('Oder in 10er-Etappen'), target: 'mode',
+      text: trMark('Google Maps nimmt höchstens 10 Stopps auf einmal. Die App teilt die Tour deshalb in Etappen und übergibt die nächste, sobald eine geschafft ist.'),
       enter: at('etappen', 'fahren') },
-    { ch: 'Fahren', title: 'Melden und Navigation', target: 'pair',
-      text: 'Niemand da, Adresse nicht gefunden oder ein Hinweis für die Kollegen: „Melden“ schickt das in zwei Tipps an den Admin – auch wenn trotzdem zugestellt wurde. Der grüne Knopf startet die Navigation zum Stopp noch einmal.',
+    { ch: trMark('Fahren'), title: trMark('Melden und Navigation'), target: 'pair',
+      text: trMark('Niemand da, Adresse nicht gefunden oder ein Hinweis für die Kollegen: „Melden“ schickt das in zwei Tipps an den Admin – auch wenn trotzdem zugestellt wurde. Der grüne Knopf startet die Navigation zum Stopp noch einmal.'),
       enter: at('fahren', 'fahren') },
-    { ch: 'Fahren', title: 'Die Zeit im Blick', target: 'drive-head',
-      text: 'Oben stehen Fortschritt und das voraussichtliche Ende – im Vergleich zum Lieferschluss.',
+    { ch: trMark('Fahren'), title: trMark('Die Zeit im Blick'), target: 'drive-head',
+      text: trMark('Oben stehen Fortschritt und das voraussichtliche Ende – im Vergleich zum Lieferschluss.'),
       enter: at('fahren', 'fahren') },
-    { ch: 'Fertig', title: 'Tour fertig', target: 'fertig-tiles',
-      text: 'Erledigte und nicht zugestellte Stopps, Dauer und Kilometer. Dazu der Verdienst netto mit der Rechnung: Stück mal Vergütung, mindestens der Mindestbetrag.',
+    { ch: trMark('Fertig'), title: trMark('Tour fertig'), target: 'fertig-tiles',
+      text: trMark('Erledigte und nicht zugestellte Stopps, Dauer und Kilometer. Dazu der Verdienst netto mit der Rechnung: Stück mal Vergütung, mindestens der Mindestbetrag.'),
       enter: at('fertig', 'fertig') },
-    { ch: 'Fertig', title: 'Meldungen weitergeben', target: 'fertig-reports',
-      text: 'Alle Meldungen der Tour auf einen Blick. Sie landen beim Admin und gehen zusätzlich mit einem Tipp als fertige Nachricht per WhatsApp hinaus.',
+    { ch: trMark('Fertig'), title: trMark('Meldungen weitergeben'), target: 'fertig-reports',
+      text: trMark('Alle Meldungen der Tour auf einen Blick. Sie landen beim Admin und gehen zusätzlich mit einem Tipp als fertige Nachricht per WhatsApp hinaus.'),
       enter: at('fertig', 'fertig') },
-    { ch: 'Fahrtenbuch', title: 'Fahrtenbuch', target: 'month-sums',
-      text: 'Jede abgeschlossene Tour zählt mit: Touren, Stück, Kilometer, Stunden und Verdienst je Monat. Kundendaten werden dafür nicht aufgehoben.',
+    { ch: trMark('Fahrtenbuch'), title: trMark('Fahrtenbuch'), target: 'month-sums',
+      text: trMark('Jede abgeschlossene Tour zählt mit: Touren, Stück, Kilometer, Stunden und Verdienst je Monat. Kundendaten werden dafür nicht aufgehoben.'),
       enter: at('fertig', 'fahrtenbuch') },
-    { ch: 'Admin', title: 'Der Admin-Bereich', target: 'admin-entry',
-      text: 'Diesen Knopf sehen nur Admins, und nur auf der Startseite. Nach der Anmeldung liegt dahinter alles, was zentral für alle Fahrer gepflegt wird.',
+    { ch: trMark('Admin'), title: trMark('Der Admin-Bereich'), target: 'admin-entry',
+      text: trMark('Diesen Knopf sehen nur Admins, und nur auf der Startseite. Nach der Anmeldung liegt dahinter alles, was zentral für alle Fahrer gepflegt wird.'),
       enter: at('fertig', 'start', { admin: true }) },
-    { ch: 'Admin', title: 'Heute', target: 'heute-board',
-      text: 'Welche Tour ist da, wer packt, wer ist bei welchem Stopp – und welche fehlt noch. Nach der eingestellten Uhrzeit sind fehlende Touren rot markiert.',
+    { ch: trMark('Admin'), title: trMark('Heute'), target: 'heute-board',
+      text: trMark('Welche Tour ist da, wer packt, wer ist bei welchem Stopp – und welche fehlt noch. Nach der eingestellten Uhrzeit sind fehlende Touren rot markiert.'),
       enter: at('fertig', 'admin', { admin: true, adminTab: 'heute' }) },
-    { ch: 'Admin', title: 'Meldungen', target: 'report-first',
-      text: 'Jede Meldung erscheint hier mit Stopp, Adresse, Grund und Fahrer. Hinweise wandern mit einem Tipp in die Kundenkartei.',
+    { ch: trMark('Admin'), title: trMark('Meldungen'), target: 'report-first',
+      text: trMark('Jede Meldung erscheint hier mit Stopp, Adresse, Grund und Fahrer. Hinweise wandern mit einem Tipp in die Kundenkartei.'),
       enter: at('fertig', 'admin', { admin: true, adminTab: 'meldungen' }) },
-    { ch: 'Admin', title: 'Kundenkartei', target: 'kartei-list',
-      text: 'Hinweise, Codes und Fotos zu jeder Adresse, zentral gepflegt. Sie hängen sich automatisch an jede neue Liste, in der die Adresse vorkommt.',
+    { ch: trMark('Admin'), title: trMark('Kundenkartei'), target: 'kartei-list',
+      text: trMark('Hinweise, Codes und Fotos zu jeder Adresse, zentral gepflegt. Sie hängen sich automatisch an jede neue Liste, in der die Adresse vorkommt.'),
       enter: at('fertig', 'admin', { admin: true, adminTab: 'kartei' }) },
-    { ch: 'Admin', title: 'Produkte', target: 'prod-count',
-      text: 'Der Katalog mit Fotos und Beschreibungen. Oben steht, bei wie vielen Produkten noch ein Foto fehlt.',
+    { ch: trMark('Admin'), title: trMark('Produkte'), target: 'prod-count',
+      text: trMark('Der Katalog mit Fotos und Beschreibungen. Oben steht, bei wie vielen Produkten noch ein Foto fehlt.'),
       enter: at('fertig', 'admin', { admin: true, adminTab: 'produkte' }) },
-    { ch: 'Admin', title: 'Zentrale Vorgaben', target: 'zentral-form',
-      text: 'Startadresse der Bäckerei, Vergütung je Stück und Mindestbetrag gelten für alle Fahrer, die nichts Eigenes eingestellt haben.',
+    { ch: trMark('Admin'), title: trMark('Zentrale Vorgaben'), target: 'zentral-form',
+      text: trMark('Startadresse der Bäckerei, Vergütung je Stück und Mindestbetrag gelten für alle Fahrer, die nichts Eigenes eingestellt haben.'),
       enter: at('fertig', 'admin', { admin: true, adminTab: 'zentral' }) },
-    { ch: 'Ende', title: 'Das war die Führung', target: '',
-      text: 'Zum Ausprobieren: am Start „Beispiel-Tour laden“ und einfach durchklicken. Die Führung findest du jederzeit im Menü.',
+    { ch: trMark('Ende'), title: trMark('Das war die Führung'), target: '',
+      text: trMark('Zum Ausprobieren: am Start „Beispiel-Tour laden“ und einfach durchklicken. Die Führung findest du jederzeit im Menü.'),
       enter: at('none', 'start') }
   ];
   const N = STEPS.length;
@@ -327,14 +328,14 @@
       <div class=${'guide-bubble side-' + pos.side} ref=${bubbleRef} role="dialog" aria-modal="true" aria-labelledby="guide-title" aria-describedby="guide-text"
         style=${{ left: pos.x + 'px', top: pos.y + 'px', width: pos.w + 'px' }}>
         ${pos.side === 'below' || pos.side === 'above' ? html`<span class="guide-arrow" style=${{ left: pos.arrowX + 'px' }}></span>` : null}
-        <div class="g-head"><span class="g-meta">${step.ch} · Schritt ${i + 1} von ${N}</span>
-          <button type="button" class="ib g-close" id="guide-close" aria-label="Führung beenden" title="Führung beenden" onClick=${end}><${Icon} n="x" size=${24} /></button></div>
-        <${Progress} value=${(i + 1) / N * 100} label="Fortschritt der Führung" />
-        <h2 class="g-title" id="guide-title">${step.title}</h2>
-        <p class="g-text" id="guide-text">${step.text}</p>
+        <div class="g-head"><span class="g-meta">${tr('{ch} · Schritt {i} von {n}', { ch: tr(step.ch), i: i + 1, n: N })}</span>
+          <button type="button" class="ib g-close" id="guide-close" aria-label=${tr('Führung beenden')} title=${tr('Führung beenden')} onClick=${end}><${Icon} n="x" size=${24} /></button></div>
+        <${Progress} value=${(i + 1) / N * 100} label=${tr('Fortschritt der Führung')} />
+        <h2 class="g-title" id="guide-title">${tr(step.title)}</h2>
+        <p class="g-text" id="guide-text">${tr(step.text)}</p>
         <div class="g-foot">
-          ${i > 0 ? html`<button type="button" class="btn" key="prev" id="guide-prev" onClick=${() => goStep(i - 1)}>Zurück</button>` : html`<span key="gap"></span>`}
-          <button type="button" class="btn primary" key="next" id="guide-next" ref=${nextRef} onClick=${() => (last ? end() : goStep(i + 1))}>${last ? 'Fertig' : 'Weiter'}</button>
+          ${i > 0 ? html`<button type="button" class="btn" key="prev" id="guide-prev" onClick=${() => goStep(i - 1)}>${tr('Zurück')}</button>` : html`<span key="gap"></span>`}
+          <button type="button" class="btn primary" key="next" id="guide-next" ref=${nextRef} onClick=${() => (last ? end() : goStep(i + 1))}>${last ? tr('Fertig') : tr('Weiter')}</button>
         </div>
       </div></div>`;
   }
@@ -344,13 +345,13 @@
   // Bildnachweis (Einstellungen)
   // =====================================================================
   function CreditsSheet({ close }) {
-    return html`<${U.Sheet} title="Bildnachweis" onClose=${close}>
-      <p class="muted" style="margin:0 0 12px">Die Beispielfotos der Führung stammen von Wikimedia Commons, zugeschnitten und verkleinert.</p>
+    return html`<${U.Sheet} title=${tr('Bildnachweis')} onClose=${close}>
+      <p class="muted" style="margin:0 0 12px">${tr('Die Beispielfotos der Führung stammen von Wikimedia Commons, zugeschnitten und verkleinert.')}</p>
       <ul class="credits">${D.CREDITS.map(c => html`<li key=${c.file}>
         <div class="num" style="font-size:19px">${c.name}</div>
         <div>${c.title}</div>
-        <div class="muted" style="font-size:16px">Urheber: ${c.author} · Lizenz: ${c.license}${c.standIn ? ' · Ersatzbild, zeigt ähnliches Gebäck' : ''}</div>
-        <a class="credit-link" href=${c.source} target="_blank" rel="noopener">Quelle auf Wikimedia Commons</a></li>`)}</ul></${U.Sheet}>`;
+        <div class="muted" style="font-size:16px">${tr('Urheber: {author} · Lizenz: {license}', { author: c.author, license: c.license })}${c.standIn ? tr(' · Ersatzbild, zeigt ähnliches Gebäck') : ''}</div>
+        <a class="credit-link" href=${c.source} target="_blank" rel="noopener">${tr('Quelle auf Wikimedia Commons')}</a></li>`)}</ul></${U.Sheet}>`;
   }
   V.CreditsSheet = CreditsSheet;
 

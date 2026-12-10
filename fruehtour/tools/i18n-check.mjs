@@ -2,6 +2,7 @@
 // 1. Jeder Text, der im Code mit tr('…'), trMark('…') oder plural(n, '…', '…') steht, braucht eine Übersetzung.
 // 2. In den Ansichten darf kein sichtbarer Text mehr ohne tr() stehen (Textknoten, aria-label, placeholder, …).
 // 3. Platzhalter wie {n} müssen in Schlüssel und Übersetzung dieselben sein.
+// 4. tr() darf nicht schon beim Laden der Datei laufen (dann stünde die Sprache noch nicht fest).
 // --template hu  gibt eine Vorlage für eine neue Sprache aus (alle Schlüssel, Englisch als Hilfe).
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -79,6 +80,8 @@ function scan(file) {
     if (ts.isCallExpression(n)) {
       const name = calleeName(n.expression);
       if (name === 'tr' || name === 'trMark') {
+        // tr() darf erst beim Zeichnen laufen: außerhalb der Dateihülle muss noch eine Funktion darum liegen
+        if (name === 'tr') { let depth = 0; for (let p = n.parent; p; p = p.parent) if (ts.isFunctionLike(p)) depth++; if (depth < 2) errors.push(`${at(n)} tr() läuft schon beim Laden der Datei – hier trMark() nehmen`); }
         const k = lit(n.arguments[0]);
         if (k != null) { note(k, at(n)); inTr.add(n.arguments[0]); }
         else if (name === 'trMark') errors.push(`${at(n)} trMark() braucht einen festen Text`);
