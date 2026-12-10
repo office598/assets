@@ -191,10 +191,13 @@
   }
   function toTour(m, opts) {
     opts = opts || {};
-    return M.newTour({
+    var tour = M.newTour({
       title: m.head.tour, date: m.head.datum || M.todayISO(), depot: m.head.depot, km: m.head.km, partner: m.head.partner,
       totals: m.totals, stops: m.stops, readTier: opts.tier || 'default', readBy: opts.readBy || 'claude'
     });
+    // unterschiedlich gelesene Schreibweisen desselben Artikels angleichen, sonst meldet die Kontrolle Scheinfehler
+    M.alignItemNames(tour);
+    return tour;
   }
 
   // Fortschritt aus dem Strom: Anzahl bereits erkannter Stopps

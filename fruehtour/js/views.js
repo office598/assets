@@ -234,7 +234,10 @@
       </div>
 
       ${chk.hasTotals ? (rowsBad.length === 0 ? null
-        : html`<${Note} tone="warn" icon="alert" guide="pruefen-check"><b>Summen weichen ab</b> (${sumRead} von ${sumList} Stück)<ul style="margin:6px 0 0;padding-left:20px">${rowsBad.map(r => html`<li key=${r.name}>${r.name}: Liste ${r.list}, gelesen ${r.read}</li>`)}</ul></${Note}>`)
+        : html`<${Note} tone="warn" icon="alert" guide="pruefen-check"><b>Stückzahl weicht ab</b>
+            <div id="check-intro" style="margin-top:2px">Die Summenliste oben auf dem Blatt und die Stopps passen bei ${rowsBad.length === 1 ? 'einem Artikel' : rowsBad.length + ' Artikeln'} nicht zusammen:</div>
+            <ul id="check-rows" style="margin:6px 0;padding-left:20px">${rowsBad.map(r => html`<li key=${r.key}><b>${r.name}:</b> Summenliste ${r.list}, bei den Stopps ${r.read}</li>`)}</ul>
+            <div id="check-total">${sumRead === sumList ? `Insgesamt stimmt es (${sumList} Stück). Vermutlich wurde ein Artikelname verschieden gelesen.` : `Insgesamt: Summenliste ${sumList} Stück, bei den Stopps ${sumRead}.`} Schau bei ${rowsBad.length === 1 ? 'diesem Artikel' : 'diesen Artikeln'} auf dem Blatt nach.</div></${Note}>`)
         : html`<${Note} icon="info" guide="pruefen-check">Keine Summenliste gelesen. Die Kontrolle entfällt.</${Note}>`}
       ${gaps.length ? html`<${Note} tone="warn" icon="alert"><b>Fehlende Nummern:</b> ${gaps.join(', ')}</${Note}>` : null}
       ${(rowsBad.length || gaps.length) && read && !tour.sample && (s.import.pages || []).length ? html`<button type="button" class="btn block" onClick=${() => A.reread('complex')}><${Icon} n="search" />Genauer lesen</button>` : null}

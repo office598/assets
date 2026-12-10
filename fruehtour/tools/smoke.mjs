@@ -140,6 +140,21 @@ function stepper(page, errs) {
   await click('Prüfen: Stopp öffnen', '.list .item >> nth=0');
   await step('Sheet', async () => { await page.waitForSelector('[role=dialog] #edit-address', { timeout: 3000 }); });
   await click('Sheet schließen', '[role=dialog] button[aria-label="Schließen"]');
+  await step('Prüfen: Abweichung verständlich erklärt', async () => {
+    const before = await page.evaluate(() => JSON.stringify(App.store.getState().tour.totals));
+    const exp = await page.evaluate(() => { const t = JSON.parse(JSON.stringify(App.store.getState().tour)); const a = t.totals[0], b = t.totals[1]; a.qty += 2; b.qty -= 2; App.store.setState({ tour: t }); return { a: a.name, aq: a.qty, b: b.name }; });
+    await page.waitForSelector('#check-rows li', { timeout: 3000 });
+    const box = await text('[data-guide=pruefen-check]');
+    if (!/Stückzahl weicht ab/.test(box) || !/bei 2 Artikeln nicht zusammen/.test(box)) throw new Error('Kopf: ' + box);
+    if (!box.includes(exp.a + ': Summenliste ' + exp.aq + ', bei den Stopps ' + (exp.aq - 2))) throw new Error('Zeile: ' + box);
+    if (!/Insgesamt stimmt es \(\d+ Stück\)\. Vermutlich wurde ein Artikelname verschieden gelesen\./.test(box)) throw new Error('Summe gleich: ' + box);
+    if (/gelesen \d/.test(box)) throw new Error('alter Wortlaut');
+    await page.evaluate(() => { const t = JSON.parse(JSON.stringify(App.store.getState().tour)); t.totals[0].qty -= 1; App.store.setState({ tour: t }); }); await page.waitForTimeout(150);
+    const box2 = await text('[data-guide=pruefen-check]');
+    if (!/Insgesamt: Summenliste \d+ Stück, bei den Stopps \d+\./.test(box2)) throw new Error('Summe verschieden: ' + box2);
+    await page.evaluate((b) => { const t = JSON.parse(JSON.stringify(App.store.getState().tour)); t.totals = JSON.parse(b); App.store.setState({ tour: t }); }, before); await page.waitForTimeout(150);
+    if (await page.locator('#check-rows').count()) throw new Error('nicht zurückgestellt');
+  });
   await click('Weiter zum Packen', 'button:has-text("Weiter zum Packen")'); await expect('packen');
   await step('Packen öffnet auf Sackerl', async () => {
     const pr = await page.locator('.page [aria-label=Ansicht] button[aria-pressed=true]').first().innerText();

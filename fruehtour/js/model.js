@@ -280,6 +280,55 @@
     });
     return { hasTotals: hasTotals, ok: ok, rows: rows, listTotal: listTotal, readTotal: readTotal };
   }
+  // Abstand zweier Schlüssel in Einzelschritten (ein Zeichen ersetzen, einfügen oder streichen)
+  function editDist(a, b) {
+    var prev = [], cur, i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      cur = [i];
+      for (j = 1; j <= b.length; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  // Lesefehler in Artikelnamen angleichen (kommt beim Lesen mit Claude vor): Steht ein Artikel eines Stopps nicht in
+  // der Summenliste, gibt es dort aber genau einen fast gleich geschriebenen, dem noch so viele Stück fehlen, bekommt
+  // er dessen Schreibweise. Zahlen im Namen (500g, 250) müssen gleich sein. Liefert die Anzahl der Angleichungen.
+  function alignItemNames(tour) {
+    var totals = (tour && tour.totals) || [], stops = (tour && tour.stops) || [];
+    if (!totals.length) return 0;
+    var want = {}, label = {}, have = {}, n = 0;
+    totals.forEach(function (t) {
+      var k = productKey(t.name);
+      if (!k) return;
+      want[k] = (want[k] || 0) + toInt(t.qty, 0);
+      if (!label[k]) label[k] = t.name;
+    });
+    var keys = Object.keys(want);
+    var digits = function (k) { return k.replace(/[^0-9]+/g, ''); };
+    stops.forEach(function (s) {
+      (s.items || []).forEach(function (it) { var k = productKey(it.name); if (want[k] != null) have[k] = (have[k] || 0) + toInt(it.qty, 0); });
+    });
+    stops.forEach(function (s) {
+      (s.items || []).forEach(function (it) {
+        var k = productKey(it.name), q = toInt(it.qty, 0);
+        if (!k || want[k] != null || k.length < 6) return;
+        var hit = null, many = false;
+        keys.forEach(function (t) {
+          if (t.length < 6 || Math.abs(t.length - k.length) > 2 || digits(t) !== digits(k)) return;
+          if (want[t] - (have[t] || 0) < q) return;
+          if (editDist(k, t) > (Math.min(k.length, t.length) >= 10 ? 2 : 1)) return;
+          if (hit) many = true;
+          hit = t;
+        });
+        if (!hit || many) return;
+        it.name = label[hit]; have[hit] = (have[hit] || 0) + q; n += 1;
+      });
+    });
+    return n;
+  }
   // fehlende Stoppnummern von 1 bis zur höchsten
   function gaps(tour) {
     var have = {}, max = 0;
@@ -389,7 +438,7 @@
     defaultSettings: defaultSettings, defaultCaps: defaultCaps, defaultState: defaultState,
     normReport: normReport, sameReport: sameReport, reportText: reportText, cleanText: cleanText, newStop: newStop, normBags: normBags, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packNotes: packNotes, notPacked: notPacked, notPackedText: notPackedText, packSummary: packSummary,
     pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress,
-    totalsCheck: totalsCheck, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps,
+    totalsCheck: totalsCheck, alignItemNames: alignItemNames, editDist: editDist, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps,
     normTourList: normTourList, normStatus: normStatus, normAlarm: normAlarm, DEFAULT_ALARM: DEFAULT_ALARM
   };
 })();

@@ -1495,6 +1495,35 @@ await t('Leerzeichen-Textstücke und leere Textstücke stören nicht', () => {
   eq(r.problems, []);
   eq(r.tour.stops.length, 35);
 });
+await t('Name mit Zahl in eigener Zeile ("Wurzelbrot" / "250") ist weder Menge noch Stoppnummer', () => {
+  // Raster: Menge mittig neben zwei Namenszeilen, die zweite Zeile ist nur eine Zahl
+  const tk = (str, x, y) => ({ str, x, y, w: str.length * 5.56, h: 10 });
+  const g = PP.parseGrid([
+    tk('5', 261, 208), tk('Käselaugen-', 269, 202), tk('Stangerl', 269, 214),
+    tk('1', 459, 208), tk('Wurzelbrot', 467.7, 202), tk('250', 467.7, 214),
+    tk('3', 261, 232), tk('Semmel', 269, 232), tk('12', 453.4, 232), tk('Kornspitz', 467.7, 232)
+  ], 'Test');
+  eq(g.problems, []);
+  eq(g.items.map((i) => i.qty + ' ' + i.name), ['5 Käselaugen-Stangerl', '1 Wurzelbrot 250', '3 Semmel', '12 Kornspitz']);
+  // ganze Liste: ein einzeiliger Artikel bekommt überall die Folgezeile "250"
+  const pages = clonePages(fx('liste-a.json'));
+  const all = pages.flatMap((pg) => pg.items);
+  const lone = (i) => !all.some((o) => o !== i && Math.abs(o.x - i.x) <= 1 && Math.abs(o.y - i.y) > 1 && Math.abs(o.y - i.y) <= 14.5 && !/^\d+$/.test(o.str));
+  const base = PP.parse(fx('liste-a.json')).tour;
+  const cand = base.totals.map((x) => x.name).find((nm) => { const hit = all.filter((i) => i.str === nm); return hit.length >= 2 && hit.length <= 4 && hit.every(lone); });
+  ok(cand, 'einzeiliger Artikel in der Beispielliste');
+  let added = 0;
+  pages.forEach((pg) => pg.items.filter((i) => i.str === cand).forEach((i) => { i.y -= 6; pg.items.push({ str: '250', x: i.x, y: i.y + 12, w: 16.7, h: i.h, font: i.font }); added++; }));
+  const r = PP.parse(pages);
+  eq(r.problems, []);
+  ok(r.ok);
+  eq([r.tour.stops.length, M.tourPieces(r.tour)], [35, 211]);
+  eq(r.tour.stops.map((x) => x.no), base.stops.map((x) => x.no));
+  const want = base.totals.find((x) => x.name === cand).qty;
+  eq(r.tour.totals.find((x) => x.name === cand + ' 250').qty, want);
+  eq(sumsOf(r.tour)[M.productKey(cand + ' 250')], want);
+  ok(added >= 2 && M.totalsCheck(r.tour).ok, 'Summenvergleich');
+});
 await t('Marker NEU neben dem Namen: isNew', () => {
   const pages = clonePages(fx('liste-a.json'));
   const num = bodyOf(pages[1]).find((i) => i.str === '8' && i.x < 70);
@@ -1882,6 +1911,40 @@ await t('packReverse: Einstellung am Gerät, bleibt über Touren, alte Stände o
   o.settings.packReverse = 'ja'; mem.set('fruehtour-v1', JSON.stringify(o));
   eq(fresh().getState().settings.packReverse, true, 'wird zu wahr/falsch');
   st.actions.setSettings({ packReverse: 0 }); eq(st.getState().settings.packReverse, false);
+});
+await t('alignItemNames: fast gleich gelesene Artikelnamen bekommen die Schreibweise der Summenliste', () => {
+  const mk = (totals, stops) => M.newTour({ title: 'T', totals, stops: stops.map((items, i) => ({ no: i + 1, address: 'Weg ' + (i + 1), plz: '5000', city: 'Ort', name: 'N', items })) });
+  const names = (tr) => tr.stops.map((s) => s.items.map((i) => i.qty + ' ' + i.name).join(', '));
+  // ein Buchstabe anders, der Summenliste fehlen genau diese Stück
+  let tr = mk([{ name: 'Sonnenblumer Weckerl', qty: 3 }, { name: 'Semmel', qty: 2 }], [[{ name: 'Sonnenblumer Weckerl', qty: 1 }], [{ name: 'Sonnenblumen Weckerl', qty: 1 }, { name: 'Semmel', qty: 2 }], [{ name: 'Sonnenblumen-Weckerl', qty: 1 }]]);
+  ok(!M.totalsCheck(tr).ok, 'vorher Scheinfehler');
+  eq(M.alignItemNames(tr), 2);
+  eq(names(tr), ['1 Sonnenblumer Weckerl', '1 Sonnenblumer Weckerl, 2 Semmel', '1 Sonnenblumer Weckerl']);
+  ok(M.totalsCheck(tr).ok, 'danach stimmt die Kontrolle');
+  eq(M.alignItemNames(tr), 0, 'zweiter Lauf ändert nichts');
+  // echte Abweichung bleibt sichtbar: der Summenliste fehlt nichts mehr
+  tr = mk([{ name: 'Mohn-Weckerl', qty: 1 }], [[{ name: 'Mohn-Weckerl', qty: 1 }], [{ name: 'Mohn-Weckerln', qty: 1 }]]);
+  eq(M.alignItemNames(tr), 0);
+  eq(names(tr)[1], '1 Mohn-Weckerln');
+  // andere Zahl im Namen ist ein anderer Artikel
+  tr = mk([{ name: 'Dinkel-VK 500g', qty: 2 }], [[{ name: 'Dinkel-VK 600g', qty: 2 }]]);
+  eq(M.alignItemNames(tr), 0);
+  // zwei mögliche Ziele: nichts raten
+  tr = mk([{ name: 'Kornweckerl A', qty: 1 }, { name: 'Kornweckerl B', qty: 1 }], [[{ name: 'Kornweckerl C', qty: 1 }]]);
+  eq(M.alignItemNames(tr), 0);
+  // zu verschieden, zu kurz, ohne Summenliste
+  tr = mk([{ name: 'Salz-Stangerl', qty: 1 }, { name: 'Breze', qty: 1 }], [[{ name: 'Pizza-Stangerl', qty: 1 }, { name: 'Brezn', qty: 1 }]]);
+  eq(M.alignItemNames(tr), 0);
+  eq(M.alignItemNames(mk([], [[{ name: 'Semmel', qty: 1 }]])), 0);
+  eq([M.editDist('abc', 'abc'), M.editDist('abc', 'abd'), M.editDist('abc', 'ab'), M.editDist('', 'abc'), M.editDist('sonnenblumer', 'sonnenblumen')], [0, 1, 1, 3, 1]);
+});
+await t('toTour gleicht Schreibweisen an (Lesung mit Claude)', () => {
+  const X = App.extract;
+  const m = X.mergePages([X.mapAnswer({ seite: 1, tour: 'T', datum: '10.12.26', summen: [{ menge: 3, artikel: 'Sonnenblumer Weckerl' }],
+    stopps: [{ nr: 1, adresse: 'Weg 1', name: 'A', plz: '5000', ort: 'Ort', artikel: [{ menge: 1, artikel: 'Sonnenblumer Weckerl' }] }, { nr: 2, adresse: 'Weg 2', name: 'B', plz: '5000', ort: 'Ort', artikel: [{ menge: 2, artikel: 'Sonnenblumen Weckerl' }] }] })]);
+  const tr = X.toTour(m, { readBy: 'claude' });
+  ok(M.totalsCheck(tr).ok, JSON.stringify(M.totalsCheck(tr).rows));
+  eq(tr.stops[1].items[0].name, 'Sonnenblumer Weckerl');
 });
 
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');

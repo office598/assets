@@ -17,10 +17,28 @@
   var CHAIN_PITCH = 13.5;   // Hinweiszeilen in dichter Folge (normal 12)
   var STOP_BAND = 14;       // so weit darf der Name einer Menge von ihr entfernt stehen (3 Zeilen)
   var STOP_TOP = 13;        // Adresszeilen dürfen so weit über der Stoppnummer stehen
+  var WORD_X = 1;           // so genau steht die Folgezeile eines Namens unter der ersten
   var BODY_GAP = 7.5;       // Artikelzeilen beginnen etwa 15 unter dem Kopf; bis hierher gehört noch zum Kopf
 
   function norm(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
-  function isNum(t) { return /^\d{1,4}$/.test(t.str); }
+  function isDigits(t) { return /^\d{1,4}$/.test(t.str); }
+  // Zahl = Menge oder Stoppnummer. Eine Zahl, die als eigene Zeile zu einem umbrochenen Namen gehört, zählt als Text.
+  function isNum(t) { return isDigits(t) && !t.word; }
+  // Umbrochene Namen wie "Wurzelbrot" / "250": Die Zahl steht bündig unter der Textzeile davor, im normalen
+  // Zeilenabstand. Mengen stehen rechtsbündig links vom Namen, Stoppnummern in einer eigenen Spalte ganz links;
+  // unter einem Textstück mit demselben linken Rand steht keine von beiden.
+  function markWords(tokens) {
+    var sorted = tokens.filter(isDigits).sort(byY);
+    sorted.forEach(function (n) {
+      if (n.word) return;
+      for (var i = 0; i < tokens.length; i++) {
+        var t = tokens[i], d = n.y - t.y;
+        if (t === n || (isDigits(t) && !t.word)) continue;
+        if (Math.abs(t.x - n.x) <= WORD_X && d >= MIN_PITCH && d <= MAX_PITCH) { n.word = true; return; }
+      }
+    });
+    return tokens;
+  }
   function right(t) { return t.x + (t.w || 0); }
   function byY(a, b) { return a.y - b.y || a.x - b.x; }
   function byX(a, b) { return a.x - b.x || a.y - b.y; }
@@ -59,6 +77,7 @@
   // tokens: nicht leere Textstücke -> { items:[{ name, qty, y0, y1, col }], problems }
   function parseGrid(tokens, label) {
     var problems = [], items = [];
+    markWords(tokens);
     var nums = tokens.filter(isNum), texts = tokens.filter(function (t) { return !isNum(t); });
     if (!tokens.length) return { items: items, problems: problems };
     // Spalten: Namensanfang rechts neben jeder Mengenzahl (Mengen stehen rechtsbündig vor dem Namen)
@@ -173,6 +192,7 @@
     // Stoppnummer: reine Zahl ohne Namen unmittelbar rechts daneben. Eine Menge hat immer ihren Artikelnamen
     // gleich rechts (Abstand eines Leerzeichens), vor der Nummer steht erst weiter rechts die Adresse.
     var rows = [];
+    markWords(body);
     body.forEach(function (n) {
       if (!isNum(n)) return;
       var e = right(n), named = false;
@@ -324,7 +344,7 @@
     stops.forEach(function (s) { s.artikel.forEach(function (a) { var k = key(a.artikel); have[k] = (have[k] || 0) + a.menge; label[k] = label[k] || a.artikel; }); });
     var bad = [];
     Object.keys(label).forEach(function (k) {
-      if ((want[k] || 0) !== (have[k] || 0)) bad.push(label[k] + ' (Liste ' + (want[k] || 0) + ', gelesen ' + (have[k] || 0) + ')');
+      if ((want[k] || 0) !== (have[k] || 0)) bad.push(label[k] + ' (Summenliste ' + (want[k] || 0) + ', bei den Stopps ' + (have[k] || 0) + ')');
     });
     if (sums.length && bad.length) {
       problems.push('Die Summen stimmen nicht mit der Summenliste überein: ' + bad.slice(0, 6).join('; ') + (bad.length > 6 ? ' …' : '') + '.');
@@ -346,6 +366,6 @@
   App.pdfparse = {
     parse: parse, parseGrid: parseGrid, joinLines: joinLines,
     // Bausteine, für Tests und das Erzeugen der Beispieldaten
-    parts: { readHead: readHead, findStopRows: findStopRows, readStop: readStop, median: median }
+    parts: { readHead: readHead, findStopRows: findStopRows, readStop: readStop, median: median, markWords: markWords }
   };
 })();

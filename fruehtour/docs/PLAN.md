@@ -435,3 +435,9 @@ Nach der ersten Tour als unnötig gestrichen: der Knopf „Vorlesen“ am Fahren
 ### 10.13 Bildschirm bleibt beim Packen an
 
 - Die Bildschirmsperre (`App.platform.wakeLock`) wird jetzt auch auf dem Bildschirm „Packen“ angefordert, nicht nur beim Fahren; auf allen anderen Bildschirmen wird sie freigegeben. Lehnt der Browser ab, bleibt alles wie bisher.
+
+### 10.14 Summenkontrolle: Zahl im Artikelnamen, Wortlaut, Schreibweisen
+
+- **PDF lesen:** Bricht ein Artikelname so um, dass eine Zeile nur aus einer Zahl besteht („Wurzelbrot“ / „250“), hielt der Leser die Zahl für eine Stoppnummer bzw. Menge; die Liste fiel dann auf das Lesen mit Claude zurück. `markWords` in `pdfparse.js` erkennt solche Zahlen jetzt als Text: Sie stehen bündig (±1) im normalen Zeilenabstand unter einem Textstück. Mengen stehen rechtsbündig links vom Namen, Stoppnummern in ihrer eigenen Spalte.
+- **Wortlaut der Abweichung (Prüfen):** „Stückzahl weicht ab“, darunter ein Satz, was verglichen wird, je Artikel „Summenliste 3, bei den Stopps 1“ (`#check-rows`) und eine Zeile zur Gesamtzahl (`#check-total`): stimmt sie, steht dort, dass vermutlich ein Name verschieden gelesen wurde.
+- **Schreibweisen angleichen:** `M.alignItemNames(tour)` läuft in `X.toTour`. Steht ein Artikel eines Stopps nicht in der Summenliste, gibt es dort aber genau einen fast gleich geschriebenen (ein Zeichen Unterschied, ab 10 Zeichen zwei; gleiche Ziffern), dem noch so viele Stück fehlen, bekommt er dessen Schreibweise. Echte Abweichungen bleiben sichtbar.
