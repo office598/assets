@@ -91,7 +91,8 @@
     return {
       name: '', start: { label: '', address: '' }, home: { address: '' }, navApp: 'google',
       speak: false, theme: 'auto', deadline: { weekday: '06:30', weekend: '08:30' }, setupDone: false,
-      pay: { perPiece: null, minPerTour: null }, guideSeen: false, packReverse: false
+      pay: { perPiece: null, minPerTour: null }, guideSeen: false, packReverse: false,
+      lang: '' // '' = Sprache des Geräts, sonst 'de', 'en', …
     };
   }
   function defaultCaps() {

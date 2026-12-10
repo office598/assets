@@ -91,7 +91,7 @@
   function mount() {
     const el = document.getElementById('app');
     if (!el) return;
-    try { document.documentElement.lang = 'de'; } catch (e) { /* egal */ }
+    App.i18n.set(App.i18n.resolve(App.store.getState().settings.lang));
     applyTheme(App.store.getState().settings.theme);
     render(html`<${Root} />`, el);
 

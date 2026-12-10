@@ -39,7 +39,7 @@
     shield: '<path d="M12 3.5l7 2.8v5.2c0 4.3-3 7.6-7 9-4-1.4-7-4.7-7-9V6.3z"/><path d="M9 12l2.2 2.2L15.5 10"/>',
     msg: '<path d="M4 5.5h16v11H11l-4.5 3.5v-3.5H4z"/><path d="M8 10h8M8 13h5"/>',
     box: '<path d="M3.5 7.5L12 3.5l8.5 4v9L12 20.5l-8.5-4z"/><path d="M3.5 7.5L12 11.5l8.5-4M12 11.5v9"/>',
-    play: '<path d="M8 5.5v13l11-6.5z"/>'
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/>'
   };
   function Icon({ n, size = 24, cls = '' }) {
     return html`<svg class=${cls} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" dangerouslySetInnerHTML=${{ __html: P[n] || '' }}></svg>`;
@@ -195,7 +195,7 @@
     const two = Math.round(n * 100) / 100;
     return (two === n ? n.toFixed(2) : String(n)).replace('.', ',');
   }
-  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function plural(n, one, many) { return App.i18n.plural(n, one, many); }
 
   App.ui = { Icon, Chip, Note, Progress, Field, Seg, NumInput, CheckRow, Sheet, showSheet, closeSheets, confirm, SheetHost, toast, ToastHost, Boundary, fmtDate, fmtDateShort, fmtTime, fmtDur, fmtMonth, fmtHM, numIn, moneyIn, plural };
 })(typeof window !== 'undefined' ? window : globalThis);

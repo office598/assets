@@ -15,6 +15,7 @@ const flag = n => args.includes('--' + n);
 const port = Number(opt('port', 4200));
 const mock = flag('mock');
 const evalJs = opt('eval', '');
+const LOCALE = opt('locale', 'de-AT'); // die App nimmt die Sprache des Geräts; der Rauchtest prüft deutsche Texte
 const sizes = flag('quick') ? [[390, 844]] : [[390, 844], [360, 740], [1280, 800]];
 const SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'produkte', 'fahrtenbuch', 'admin:heute', 'admin:meldungen', 'admin:kartei', 'admin:produkte', 'admin:zentral'];
 const ignore = t => /fonts\.g|fonts\.gstatic|ERR_NAME|ERR_INTERNET|ERR_CONNECTION|ERR_PROXY|ERR_TUNNEL|ERR_FAILED|Failed to load resource/.test(t);
@@ -44,7 +45,7 @@ const browser = await chromium.launch();
 let failures = 0;
 
 async function open(w, h, errs, dark, cfg) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, colorScheme: dark ? 'dark' : 'light' });
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, colorScheme: dark ? 'dark' : 'light', locale: LOCALE });
   if (mock) {
     await ctx.addInitScript(c => { globalThis.__mockClaudeConfig = c; }, cfg || {});
     await ctx.addInitScript({ path: path.join(HERE, 'mock-claude.js') });

@@ -21,7 +21,7 @@ const theme = flag('dark') ? 'dark' : flag('light') ? 'light' : '';
 let srv = null;
 try { srv = await listen(port); } catch { /* läuft schon */ }
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: theme === 'dark' ? 'dark' : 'light' });
+const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: theme === 'dark' ? 'dark' : 'light', locale: 'de-AT' });
 const page = await ctx.newPage();
 if (flag('mock')) {
   const cfg = {};

@@ -4,6 +4,7 @@
   'use strict';
   var App = (globalThis.App = globalThis.App || {});
   var M = App.model, P = App.platform, X = App.extract, MAPS = App.maps;
+  var I18N = App.i18n;
 
   var LS_KEY = 'fruehtour-v1';
   var SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'admin', 'produkte', 'fahrtenbuch'];
@@ -392,6 +393,7 @@
         pay: { perPiece: M.parseMoney(st.pay && st.pay.perPiece), minPerTour: M.parseMoney(st.pay && st.pay.minPerTour) }
       });
       if (['google', 'apple', 'waze'].indexOf(s.settings.navApp) < 0) s.settings.navApp = 'google';
+      s.settings.lang = normLang(s.settings.lang);
       if (o.tour && Array.isArray(o.tour.stops)) {
         var t = o.tour;
         t.history = Array.isArray(t.history) ? t.history : [];
@@ -438,6 +440,7 @@
     }
 
     var state = restore();
+    applyLang();
     if (opts.platform !== false) {
       try { P.helps.init(); } catch (e) { /* egal */ }
     }
@@ -513,6 +516,9 @@
     function revoke(u) { try { if (u && typeof URL !== 'undefined' && u.indexOf('blob:') === 0) URL.revokeObjectURL(u); } catch (e) { /* egal */ } }
 
     // ---------- Einstellungen / Navigation ----------
+    // Sprache: '' = wie das Gerät. Die Texte holt sich jede Ansicht beim Zeichnen über App.i18n.t
+    function normLang(v) { return I18N && I18N.known(v) ? v : ''; }
+    function applyLang() { if (I18N) I18N.set(I18N.resolve(state.settings.lang)); }
     function setSettings(patch) {
       patch = patch || {};
       commit(['settings'], function (s) {
@@ -530,7 +536,9 @@
         if (['google', 'apple', 'waze'].indexOf(cur.navApp) < 0) cur.navApp = 'google';
         if (['auto', 'light', 'dark'].indexOf(cur.theme) < 0) cur.theme = 'auto';
         cur.packReverse = !!cur.packReverse;
+        cur.lang = normLang(cur.lang);
       });
+      applyLang();
     }
     function go(screen) {
       if (SCREENS.indexOf(screen) < 0) return;

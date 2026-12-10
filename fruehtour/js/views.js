@@ -4,6 +4,8 @@
   const U = App.ui;
   const { Icon, Chip, Note, Progress, Field, Seg, CheckRow, Sheet } = U;
   const V = App.views = App.views || {};
+  const tr = (k, v) => App.i18n.t(k, v); // Text in der gewählten Sprache; der deutsche Text ist der Schlüssel
+  const trMark = App.i18n.mark;          // nur kennzeichnen (feste Listen am Dateianfang), übersetzt wird beim Zeichnen mit tr(wert)
 
   const A = new Proxy({}, { get: (_, k) => (...a) => App.actions[k](...a) }); // späte Bindung an App.actions
   const SEL = new Proxy({}, { get: (_, k) => (...a) => App.sel[k](...a) });
@@ -28,7 +30,13 @@
     }, []);
     return html`<div class=${'bar ' + cls} ref=${ref}><div class="wrap">${children}</div></div>`;
   }
-  V.Bar = Bar; V.NavLink = NavLink;
+  // Sprache umschalten. Die Namen stehen immer in der eigenen Sprache, damit sie jeder findet.
+  function LangSwitch({ id }) {
+    const I = App.i18n;
+    return html`<div class="langrow" id=${id}><${Icon} n="globe" size=${22} />
+      <${Seg} cls="grow" label="Sprache · Language" value=${I.get()} onChange=${v => A.setSettings({ lang: v })} options=${I.langs.map(l => ({ value: l.code, label: l.name }))} /></div>`;
+  }
+  V.Bar = Bar; V.NavLink = NavLink; V.LangSwitch = LangSwitch;
 
   // ===================================================================== Admin-Anmeldung (vorläufig)
   function AdminLoginSheet({ close }) {
@@ -106,6 +114,7 @@
 
       ${lastTour ? html`<button type="button" class="linkrow" id="last-tour" onClick=${() => A.go('fahrtenbuch')}><span class="grow">Letzte Tour: ${[U.fmtDateShort(lastTour.date), lastTour.title].filter(Boolean).join(' · ')} · ${num(lastTour.done)} von ${num(lastTour.stops)} erledigt${num(lastTour.problems) ? ', ' + num(lastTour.problems) + ' nicht zugestellt' : ''}</span><${Icon} n="chevR" size=${22} /></button>` : null}
       ${s.caps && s.caps.isAdmin ? html`<button type="button" class="btn small quiet block" id="start-admin" data-guide="admin-entry" onClick=${openAdmin}><${Icon} n="shield" size=${22} />Admin-Bereich${openReports > 0 ? html`<span class="badge" aria-label=${openReports + ' offene Meldungen'}>${openReports}</span>` : null}</button>` : null}
+      <${LangSwitch} id="start-lang" />
     </div>`;
   }
 
@@ -475,6 +484,8 @@
         <div class="field"><span class="lbl" id="lbl-nav" style="font-size:15px;font-weight:600;color:var(--muted)">Navigations-App</span>
         <${Seg} label="Navigations-App" value=${st.navApp} onChange=${v => A.setSettings({ navApp: v })} options=${[{ value: 'google', label: 'Google Maps' }, { value: 'apple', label: 'Apple Karten' }, { value: 'waze', label: 'Waze' }]} /></div>
         ${st.navApp !== 'google' ? html`<p class="hint">10er-Etappen gibt es nur mit Google Maps.</p>` : null}</section>
+      <section class="stack-s"><h3 class="h3">${tr('Sprache')}</h3>
+        <${LangSwitch} id="set-lang" /></section>
       <section class="stack-s"><h3 class="h3">Darstellung</h3>
         <${Seg} label="Darstellung" value=${st.theme} onChange=${v => A.setSettings({ theme: v })} options=${[{ value: 'auto', label: 'Automatisch' }, { value: 'light', label: 'Hell' }, { value: 'dark', label: 'Dunkel' }]} />
         <p class="hint">Automatisch ist dunkel von 19 bis 7 Uhr.</p></section>

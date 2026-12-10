@@ -16,7 +16,10 @@ globalThis.localStorage = {
   removeItem: (k) => { mem.delete(k); }
 };
 
-for (const f of ['model', 'maps', 'platform', 'pdfparse', 'extract', 'store']) await import(path.join(root, 'js', f + '.js'));
+// Die Tests prüfen deutsche Texte: Gerätesprache festlegen, bevor die Logik lädt
+Object.defineProperty(globalThis, 'navigator', { value: { languages: ['de-AT'], language: 'de-AT' }, configurable: true, writable: true });
+
+for (const f of ['i18n', 'model', 'maps', 'platform', 'pdfparse', 'extract', 'store']) await import(path.join(root, 'js', f + '.js'));
 const App = globalThis.App;
 const { model: M, maps: MAPS, extract: X, platform: P, sel: S } = App;
 const mock = require(path.join(here, 'mock-claude.js'));
@@ -1969,6 +1972,53 @@ await t('backToPacking: vom Fahren zurück; unberührte Tour gilt wieder als nic
   e.actions.backToPacking();
   eq([ge().tour.etappeNav, ge().tour.etappeStart, ge().tour.mode], [null, null, 'etappen']);
   const n = fresh(); n.setState({ tour: null }); n.actions.backToPacking(); eq(n.getState().tour, null, 'ohne Tour: nichts');
+});
+
+console.log('Sprachen');
+await t('tr: Deutsch ist der Schlüssel, Platzhalter, Zusatz nach ##', () => {
+  const I = App.i18n;
+  eq(I.get(), 'de');
+  eq(I.t('Zugestellt'), 'Zugestellt');
+  eq(I.t('Stopp {n} von {m}', { n: 3, m: 14 }), 'Stopp 3 von 14');
+  eq(I.t('Stopp {n}', {}), 'Stopp {n}', 'fehlender Wert bleibt sichtbar');
+  eq(I.t('Start##Bildschirm'), 'Start');
+  eq(I.t(''), ''); eq(I.t(null), '');
+  eq(I.plural(1, 'Stopp', 'Stopps'), '1 Stopp'); eq(I.plural(3, 'Stopp', 'Stopps'), '3 Stopps');
+  eq(I.mark('Probe'), 'Probe');
+});
+await t('tr: andere Sprache, Rückfall auf Deutsch, Prüfsprache', () => {
+  const I = App.i18n;
+  I.add('en', { 'Prüftext {n}': 'Check text {n}', 'Start##Bildschirm': 'Home', 'Prüfstopp': 'test stop', 'Prüfstopps': 'test stops' });
+  try {
+    eq(I.set('en'), 'en');
+    eq(I.t('Prüftext {n}', { n: 2 }), 'Check text 2');
+    eq(I.t('Start##Bildschirm'), 'Home');
+    eq(I.t('Gibt es nicht##x'), 'Gibt es nicht', 'ohne Eintrag bleibt es deutsch, ohne Zusatz');
+    eq(I.plural(1, 'Prüfstopp', 'Prüfstopps'), '1 test stop'); eq(I.plural(2, 'Prüfstopp', 'Prüfstopps'), '2 test stops');
+    eq(I.set('xx'), 'xx');
+    eq(I.t('Prüftext {n}', { n: 2 }), '⟦Prüftext 2⟧');
+    eq(I.set('zz'), 'de', 'unbekannte Sprache: Deutsch');
+    eq(I.force('xx'), 'xx'); eq(I.set('en'), 'xx', 'festgelegt bleibt festgelegt'); I.force('');
+  } finally { I.force(''); I.set('de'); }
+});
+await t('Sprache: Gerät, Einstellung, gespeichert', () => {
+  const I = App.i18n;
+  const nav = globalThis.navigator;
+  try {
+    globalThis.navigator = { languages: ['hu-HU', 'en-GB', 'de-AT'] }; eq(I.detect(), 'en', 'erste Sprache, die es gibt');
+    globalThis.navigator = { languages: ['hu-HU'] }; eq(I.detect(), 'de', 'sonst Deutsch');
+    globalThis.navigator = { language: 'en-US' }; eq(I.detect(), 'en');
+    eq(I.resolve('de'), 'de', 'Einstellung geht vor'); eq(I.resolve(''), 'en'); eq(I.resolve('zz'), 'en');
+  } finally { globalThis.navigator = nav; }
+  eq(M.defaultSettings().lang, '');
+  const st = fresh();
+  try {
+    st.actions.setSettings({ lang: 'en' }); eq(st.getState().settings.lang, 'en'); eq(I.get(), 'en');
+    st.actions.setSettings({ lang: 'zz' }); eq(st.getState().settings.lang, '', 'unbekannt: wie das Gerät'); eq(I.get(), 'de');
+    st.actions.setSettings({ lang: 'en' });
+    const again = fresh(); eq(again.getState().settings.lang, 'en', 'bleibt gespeichert'); eq(I.get(), 'en');
+    again.actions.setSettings({ lang: 'de' }); eq(I.get(), 'de');
+  } finally { st.actions.setSettings({ lang: '' }); I.set('de'); }
 });
 
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');
