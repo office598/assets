@@ -276,6 +276,30 @@
   V.Empty = Empty;
 
   // ===================================================================== Packen
+  // Nach dem letzten Haken eines Sackerls zum nächsten offenen springen. Liegt es direkt darunter, bleibt die Zeile
+  // „Sackerl 1–4“ des fertigen Stopps oben stehen, damit man die Anzahl noch antippen kann.
+  const packDone = st => (st.items || []).length > 0 && st.items.every(it => it.packed);
+  function packJump(stopId) {
+    setTimeout(() => {
+      try {
+        const cards = Array.from(document.querySelectorAll('section[data-pack-stop]'));
+        const i = cards.findIndex(c => c.getAttribute('data-pack-stop') === stopId);
+        if (i < 0) return;
+        let j = i + 1;
+        while (j < cards.length && cards[j].getAttribute('data-done') === '1') j++;
+        if (j >= cards.length) return;
+        const target = j === i + 1 ? (cards[i].querySelector('.bagsrow') || cards[j]) : cards[j];
+        const bar = document.querySelector('.topbar');
+        const top = bar ? bar.getBoundingClientRect().bottom : 0;
+        const y = window.scrollY + target.getBoundingClientRect().top - top - 10;
+        const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: Math.max(0, y), behavior: calm ? 'auto' : 'smooth' });
+      } catch (e) { /* egal */ }
+    }, 250);
+  }
+  const NOTE_ICON = { PRO: 'file', NEU: 'bag', RKL: 'alert' };
+  const NOTE_RANK = ['RKL', 'NEU', 'PRO'];
+
   function Packen({ s }) {
     const tour = s.tour; const [ownTab, setTab] = useState('sack');
     // In der Führung bestimmt sie den Reiter
@@ -289,6 +313,14 @@
     // Wer von hinten packt, hat Stopp 1 oben in der Kiste. Gilt nur für die Anzeige, bleibt am Gerät gemerkt.
     const rev = !!s.settings.packReverse;
     const stops = rev ? tour.stops.slice().reverse() : tour.stops;
+    // Aktion ausführen; wird der Stopp dadurch fertig, weiterspringen (nicht in der Führung)
+    const act = (st, fn) => {
+      const was = packDone(st);
+      fn();
+      const cur = ((getState().tour || {}).stops || []).filter(x => x.id === st.id)[0];
+      if (!was && cur && packDone(cur) && !s.demo) packJump(st.id);
+    };
+    const started = tour.stops.some(st => st.status !== 'open');
     return html`<div class="wrap page has-bar stack">
       <${Seg} label="Ansicht" value=${tab} onChange=${setTab} options=${[{ value: 'sack', label: 'Sackerl' }, { value: 'lade', label: 'Übersicht' }]} />
       ${extra.length ? html`<div class="packtask" id="load-extra" role="note"><b>Mitnehmen:</b> ${extra.join(' · ')}</div>` : null}
@@ -298,17 +330,19 @@
           ${rev && stops.length > 1 ? html`<div class="muted" id="pack-order-hint" style="font-size:16px">Letzter Stopp zuerst. So liegt Stopp ${tour.stops[0].no} oben in der Kiste.</div>` : null}</div>`}
       ${tab === 'lade' ? html`<div class="stack-s">${load.map((l, i) => html`<${V.ArticleRow} key=${l.key} s=${s} guide=${i < 3 ? 'load-first' : undefined} qty=${l.qty} name=${l.name} />`)}
           ${!load.length ? html`<p class="muted">Keine Artikel in dieser Tour.</p>` : null}</div>`
-        : html`<div class="stack">${stops.map((st, si) => { const all = (st.items || []).every(it => it.packed) && (st.items || []).length > 0;
-          return html`<section class="panel stack-s" key=${st.id} data-guide=${si === 0 ? 'sack-first' : undefined} aria-label=${'Sackerl Stopp ' + st.no}>
+        : html`<div class="stack">${stops.map((st, si) => { const all = packDone(st);
+          const notes = App.model.packNotes(st);
+          const top = NOTE_RANK.filter(c => notes.some(n => n.code === c))[0];
+          return html`<section class=${'panel stack-s' + (top ? ' marked m-' + top : '')} key=${st.id} data-pack-stop=${st.id} data-done=${all ? '1' : '0'} data-guide=${si === 0 ? 'sack-first' : undefined} aria-label=${'Sackerl Stopp ' + st.no}>
             <div class="row"><span class=${'sign' + (all ? ' done' : '')}>${st.no}</span><div class="grow"><div class="num" style="font-size:22px;line-height:1.1">${st.address}</div><div class="muted" style="font-size:16px">${[st.city, st.name].filter(Boolean).join(' · ')}</div>
               </div></div>
-            ${App.model.packNotes(st).map(n => html`<div class=${'packnote' + (n.tone === 'warn' ? ' warn' : '')} key=${n.code} role="note"><b>${n.label}</b> – ${n.text}</div>`)}
-            ${(st.items || []).map((it, i) => html`<${V.ArticleRow} key=${i} s=${s} checked=${!!it.packed} qty=${it.qty} name=${it.name} onToggle=${() => A.togglePacked(st.id, i)} />`)}
-            <div class="bagsrow"><span class="lbl">Sackerl</span>
+            ${notes.map(n => html`<div class=${'packnote m-' + n.code} key=${n.code} role="note"><${Icon} n=${NOTE_ICON[n.code] || 'info'} size=${26} /><span><b>${n.label}</b> – ${n.text}</span></div>`)}
+            ${(st.items || []).map((it, i) => html`<${V.ArticleRow} key=${i} s=${s} checked=${!!it.packed} qty=${it.qty} name=${it.name} onToggle=${() => act(st, () => A.togglePacked(st.id, i))} />`)}
+            <button type="button" class="btn block small" data-role="pack-all" disabled=${all} onClick=${() => act(st, () => A.packAll(st.id, true))}><${Icon} n="check" />Alles gepackt</button>
+            <div class="bagsrow"><span class="lbl">Sackerl<small>Stopp ${st.no}</small></span>
               <div class="seg" role="group" data-role="bags" aria-label=${'Anzahl Sackerl Stopp ' + st.no}>${[1, 2, 3, 4].map(n => html`<button type="button" key=${n} data-bags=${n} aria-pressed=${(st.bags || 1) === n ? 'true' : 'false'} onClick=${() => A.setBags(st.id, n)}>${n}</button>`)}</div></div>
-            <button type="button" class="btn block small" disabled=${all} onClick=${() => A.packAll(st.id, true)}><${Icon} n="check" />${all ? 'Alles gepackt' : 'Alles gepackt'}</button>
           </section>`; })}</div>`}
-      <${Bar}><${StartLink} s=${s} cls="btn primary block" id="start-tour" guide="start-tour">Tour starten<${Icon} n="chevR" size=${28} /></${StartLink}></${Bar}>
+      <${Bar}><${StartLink} s=${s} cls="btn primary block" id="start-tour" guide="start-tour">${started ? 'Weiterfahren' : 'Tour starten'}<${Icon} n="chevR" size=${28} /></${StartLink}></${Bar}>
     </div>`;
   }
 

@@ -841,6 +841,17 @@
       if (PHASES.indexOf(phase) < 0) return;
       tourCommit(function (t, s) { enterPhase(t, s, phase); });
     }
+    // Vom Fahren zurück zum Packen (z. B. versehentlich gestartet). Ist noch kein Stopp erledigt oder gemeldet,
+    // gilt die Tour wieder als nicht gestartet: Dauer und Navigation beginnen erst mit dem nächsten „Tour starten“.
+    function backToPacking() {
+      tourCommit(function (t, s) {
+        t.phase = 'packen'; s.screen = 'packen';
+        var touched = t.stops.some(function (x) { return !isOpen(x) || !!x.report; });
+        if (touched) return;
+        t.startedAt = null; t.etappeStart = null; t.etappeNav = null;
+        t.stops.forEach(function (x) { x.navAt = null; });
+      });
+    }
     // erster Stopp der Etappe, in der gerade gefahren wird
     function etappeFirstId(t) {
       if (!t.stops.length) return null;
@@ -1567,7 +1578,7 @@
       updateStop: updateStop, addStop: addStop, removeStop: removeStop, moveStop: moveStop,
       setItem: setItem, addItem: addItem, removeItem: removeItem,
       suggestOrder: suggestOrder, applySuggestion: applySuggestion, dismissSuggestion: dismissSuggestion, resetOrder: resetOrder,
-      setPhase: setPhase, togglePacked: togglePacked, setBags: setBags, packAll: packAll, toggleLoad: toggleLoad,
+      setPhase: setPhase, backToPacking: backToPacking, togglePacked: togglePacked, setBags: setBags, packAll: packAll, toggleLoad: toggleLoad,
       markDone: markDone, markProblem: markProblem, reportStop: reportStop, withdrawReport: withdrawReport, markDelivered: markDelivered, adoptReport: adoptReport, reopen: reopen, undo: undo, setMode: setMode,
       startEtappe: startEtappe, finishTour: finishTour, discardTour: discardTour,
       markNav: markNav, startDriving: startDriving, markDoneNav: markDoneNav, markEtappeNav: markEtappeNav,

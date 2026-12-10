@@ -16,7 +16,7 @@
   App.resolveTheme = resolveTheme;
 
   const TITLES = { start: 'Frühtour', einlesen: 'Liste einlesen', pruefen: 'Prüfen', packen: 'Packen', fahren: 'Fahren', fertig: 'Fertig', hilfen: 'Kundenkartei', einstellungen: 'Einstellungen', admin: 'Admin-Bereich', produkte: 'Produkte', fahrtenbuch: 'Fahrtenbuch' };
-  const BACK = { einlesen: 'start', pruefen: 'start', packen: 'pruefen', fahren: 'start', fertig: 'fahren' };
+  const BACK = { einlesen: 'start', pruefen: 'start', packen: 'pruefen', fahren: 'packen', fertig: 'fahren' };
   const SIDE = ['hilfen', 'einstellungen', 'admin', 'produkte', 'fahrtenbuch'];
   let lastMain = 'start'; // wohin „Zurück“ aus den Nebenbildschirmen führt
 
@@ -34,12 +34,14 @@
     const side = SIDE.indexOf(screen) >= 0;
     const back = side ? lastMain : BACK[screen];
     const goBack = () => {
+      // Vom Fahren geht es zurück zum Packen, der Stand der Stopps bleibt
+      if (screen === 'fahren') { App.actions.backToPacking(); return; }
       if (screen === 'packen') App.actions.setPhase('pruefen');
       App.actions.go(back || 'start');
     };
     const title = screen === 'pruefen' && tour ? 'Prüfen' : TITLES[screen] || 'Frühtour';
     return html`<header class="topbar"><div class="wrap">
-      ${back ? html`<button type="button" class="ib" aria-label="Zurück" id="back" onClick=${goBack}><${Icon} n="chevL" size=${28} /></button>` : null}
+      ${back ? html`<button type="button" class="ib" aria-label=${screen === 'fahren' ? 'Zurück zum Packen' : 'Zurück'} id="back" onClick=${goBack}><${Icon} n="chevL" size=${28} /></button>` : null}
       <h1>${title}</h1>
       <button type="button" class="ib" aria-label="Menü" id="menu" onClick=${() => U.showSheet(Menu, {})}><${Icon} n="menu" size=${28} /></button>
     </div></header>`;

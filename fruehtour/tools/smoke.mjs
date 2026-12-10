@@ -178,6 +178,46 @@ function stepper(page, errs) {
     await page.locator('#pack-order').click(); await page.waitForTimeout(200);
     if ((await nos()).join(',') !== a.join(',')) throw new Error('nicht zurückgestellt');
   });
+  await step('Packen: Vermerke fallen auf', async () => {
+    const r = await page.evaluate(() => {
+      const card = document.querySelector('section.marked'); if (!card) return null;
+      const note = card.querySelector('.packnote');
+      const bw = e => parseFloat(getComputedStyle(e).borderTopWidth);
+      return { card: bw(card), note: bw(note), icon: !!note.querySelector('svg'), same: getComputedStyle(card).borderTopColor, plain: bw(document.querySelector('section[data-pack-stop]:not(.marked)')) };
+    });
+    if (!r) throw new Error('keine markierte Karte');
+    if (r.card !== 3 || r.note !== 3 || !r.icon || r.plain !== 1) throw new Error(JSON.stringify(r));
+    const rkl = await page.locator('section.marked.m-RKL .packnote.m-RKL').count();
+    if (!rkl) throw new Error('Reklamation ohne eigene Farbe');
+  });
+  await step('Packen: nach dem letzten Haken zum nächsten Sackerl', async () => {
+    // ein ganz unberührtes Sackerl suchen, dessen Nachbar darunter auch noch offen ist
+    const pick = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('section[data-pack-stop]')], st = App.store.getState().tour.stops;
+      for (let i = 0; i + 1 < cards.length; i++) {
+        const s = st.find(x => x.id === cards[i].dataset.packStop);
+        if (s.items.length >= 2 && s.items.every(it => !it.packed) && cards[i + 1].dataset.done === '0') return { id: s.id, n: s.items.length };
+      }
+      return null;
+    });
+    if (!pick) throw new Error('kein passendes Sackerl');
+    const gap = () => page.evaluate((id) => { const c = document.querySelector('section[data-pack-stop="' + id + '"]'); return Math.round(c.querySelector('.bagsrow').getBoundingClientRect().top - document.querySelector('.topbar').getBoundingClientRect().bottom); }, pick.id);
+    const card = page.locator('section[data-pack-stop="' + pick.id + '"]');
+    const reset = async () => { await page.evaluate((id) => { App.actions.packAll(id, false); window.scrollTo(0, 0); }, pick.id); await page.waitForTimeout(200); };
+    // Weg 1: Knopf „Alles gepackt“
+    await card.scrollIntoViewIfNeeded(); await card.locator('[data-role=pack-all]').click(); await page.waitForTimeout(1300);
+    let g = await gap(); if (g < 0 || g > 30) throw new Error('nach „Alles gepackt“: Sackerl-Zeile ' + g + ' px unter der Kopfzeile');
+    if (!/Stopp \d+/.test(await card.locator('.bagsrow .lbl').innerText())) throw new Error('Stoppnummer an der Sackerl-Zeile fehlt');
+    await reset();
+    // Weg 2: letzter einzelner Haken; ein Haken mittendrin springt nicht
+    await card.scrollIntoViewIfNeeded(); const y0 = await page.evaluate(() => window.scrollY);
+    await card.locator('.check').first().click(); await page.waitForTimeout(900);
+    if (Math.abs(await page.evaluate(() => window.scrollY) - y0) > 2) throw new Error('springt schon nach dem ersten Haken');
+    for (let i = 1; i < pick.n; i++) await card.locator('.check').nth(i).click();
+    await page.waitForTimeout(1300);
+    g = await gap(); if (g < 0 || g > 30) throw new Error('nach dem letzten Haken: Sackerl-Zeile ' + g + ' px unter der Kopfzeile');
+    await reset();
+  });
   await step('Packen hält den Bildschirm wach', async () => {
     const r = await page.evaluate(async () => {
       const w = App.platform.wakeLock, o = { request: w.request, release: w.release }, n = { req: 0, rel: 0 };
@@ -257,6 +297,19 @@ function stepper(page, errs) {
     const a = page.locator('[data-role=done]').first(); await a.waitFor({ timeout: 3000 });
     if (!/Zugestellt & weiter/.test(await a.innerText())) throw new Error('Text ' + await a.innerText());
     if (await page.locator('[data-role=nav]').count()) throw new Error('„Navigation starten“ trotz Start-Link');
+  });
+  await step('Vom Fahren zurück zum Packen und wieder los', async () => {
+    const before = await page.evaluate(() => JSON.stringify(App.store.getState().tour));
+    if (await page.locator('#back').getAttribute('aria-label') !== 'Zurück zum Packen') throw new Error('Beschriftung des Zurück-Pfeils');
+    await page.locator('#back').click(); await page.waitForTimeout(300);
+    const a = await page.evaluate(() => { const s = App.store.getState(); return { screen: s.screen, phase: s.tour.phase, startedAt: s.tour.startedAt, nav: s.tour.stops.filter(x => x.navAt).length }; });
+    if (a.screen !== 'packen' || a.phase !== 'packen' || a.startedAt !== null || a.nav) throw new Error(JSON.stringify(a));
+    if (!/Tour starten/.test(await text('#start-tour'))) throw new Error('Knopf: ' + await text('#start-tour'));
+    // läuft die Tour schon, heißt der Knopf „Weiterfahren“
+    await page.evaluate(() => { const t = JSON.parse(JSON.stringify(App.store.getState().tour)); t.stops[0].status = 'done'; App.store.setState({ tour: t }); }); await page.waitForTimeout(150);
+    if (!/Weiterfahren/.test(await text('#start-tour'))) throw new Error('Knopf bei laufender Tour: ' + await text('#start-tour'));
+    await page.evaluate((b) => { App.store.setState({ tour: JSON.parse(b), screen: 'fahren' }); }, before); await page.waitForTimeout(300);
+    if ((await st()).screen !== 'fahren') throw new Error('nicht zurück auf Fahren');
   });
   // „Gleich losfahren“-Zustand: ohne navAt ist der Hauptknopf „Navigation starten“ für den ersten Stopp
   await step('Navigation starten ohne navAt', async () => {

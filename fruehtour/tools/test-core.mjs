@@ -1946,6 +1946,30 @@ await t('toTour gleicht Schreibweisen an (Lesung mit Claude)', () => {
   ok(M.totalsCheck(tr).ok, JSON.stringify(M.totalsCheck(tr).rows));
   eq(tr.stops[1].items[0].name, 'Sonnenblumer Weckerl');
 });
+await t('backToPacking: vom Fahren zurück; unberührte Tour gilt wieder als nicht gestartet', () => {
+  const st = storeWith(tourWith(3)), id = idsOf(st), g = () => st.getState();
+  st.actions.setPhase('packen'); st.actions.togglePacked(id[0], 0); st.actions.setBags(id[1], 2);
+  st.actions.startDriving(1000);
+  eq([g().screen, g().tour.phase, !!g().tour.startedAt, g().tour.stops[0].navAt], ['fahren', 'fahren', true, 1000]);
+  st.actions.backToPacking();
+  eq([g().screen, g().tour.phase, g().tour.startedAt, g().tour.stops.map((x) => x.navAt)], ['packen', 'packen', null, [null, null, null]]);
+  eq([g().tour.stops[0].items[0].packed, g().tour.stops[1].bags], [true, 2], 'Packstand bleibt');
+  st.flush(); eq([fresh().getState().screen, fresh().getState().tour.phase], ['packen', 'packen'], 'gespeichert');
+  // nach dem ersten erledigten Stopp bleibt alles, es geht nur zurück zur Ansicht
+  st.actions.startDriving(2000); const t0 = g().tour.startedAt;
+  st.actions.markDone(id[0]);
+  st.actions.backToPacking();
+  eq([g().screen, g().tour.phase, g().tour.startedAt, g().tour.stops[0].status], ['packen', 'packen', t0, 'done']);
+  st.actions.startDriving(3000);
+  eq([g().screen, g().tour.phase, g().tour.startedAt, App.sel.currentStop(g().tour).id], ['fahren', 'fahren', t0, id[1]]);
+  // Etappen: Anfang der Etappe wird bei unberührter Tour neu bestimmt
+  const e = storeWith(tourWith(12)), ge = () => e.getState();
+  e.actions.setMode('etappen'); e.actions.startDriving(1000);
+  ok(ge().tour.etappeNav != null && ge().tour.etappeStart != null, 'Etappe läuft');
+  e.actions.backToPacking();
+  eq([ge().tour.etappeNav, ge().tour.etappeStart, ge().tour.mode], [null, null, 'etappen']);
+  const n = fresh(); n.setState({ tour: null }); n.actions.backToPacking(); eq(n.getState().tour, null, 'ohne Tour: nichts');
+});
 
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');
 if (fail) { console.log('Fehlgeschlagen: ' + failures.join('; ')); process.exit(1); }
