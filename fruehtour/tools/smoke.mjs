@@ -1169,6 +1169,22 @@ if (mock) {
     console.log(`${errs.length ? 'FEHLER' : 'ok    '} Fahrer: ausgeschriebene Tour (Pop-up, Ansehen, Übernehmen, Tour geladen)` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
     await ctx.close();
   }
+  // --- Admin ohne Fahrerkonto: kein Pop-up, nur die Zeile ---
+  {
+    const errs = [];
+    const { ctx, page } = await open(390, 844, errs, true, { level: 'owner', userId: 'u_chef', seed: T({ ['uebergabe/' + TODAY + '_tourost']: HV, ['listen/' + TODAY + '_tourost']: LIST }) });
+    const { step, text } = stepper(page, errs);
+    await step('Admin ohne Fahrerkonto: Zeile ja, Pop-up nein', async () => {
+      await page.waitForSelector('[data-offer]', { timeout: 8000 });
+      if (!/Tour Ost ist offen/.test(await text('[data-offer]'))) throw new Error('Zeile fehlt');
+      await page.waitForTimeout(800);
+      if (await page.locator('[role=dialog]').count()) throw new Error('Pop-up beim Admin ohne Fahrerkonto');
+      await page.locator('[data-offer] [data-act=offer-view]').click(); await page.waitForSelector('#drv-offer', { timeout: 3000 });
+    });
+    failures += errs.length;
+    console.log(`${errs.length ? 'FEHLER' : 'ok    '} Admin ohne Fahrerkonto: offene Tour nur als Zeile` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+    await ctx.close();
+  }
   // --- Übernommen, aber eigene Tour läuft: Karte „Laden“ ---
   {
     const errs = [];

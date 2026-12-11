@@ -148,8 +148,10 @@
     return bits.join(' · ');
   }
   // Kennzeichen in der Kopfzeile der Tour: liegt die Liste zentral bereit?
+  // „Liste fehlt“ nur, solange der Fahrer noch nicht da ist: wer schon packt oder fährt, hat seine eigene Liste
   function ListChip({ r }) {
-    return r.hasList ? html`<${Chip} tone="ok" icon="file">Liste liegt bereit</${Chip}>` : html`<${Chip} tone="warn">Liste fehlt</${Chip}>`;
+    if (r.hasList) return html`<${Chip} tone="ok" icon="file">Liste liegt bereit</${Chip}>`;
+    return r.status ? null : html`<${Chip} tone="warn">Liste fehlt</${Chip}>`;
   }
   function TourAdmin({ r, board, s }) {
     const [busy, setBusy] = useState(false);

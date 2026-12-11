@@ -156,10 +156,13 @@
     const free = s.team ? s.team.list.filter(f => f.active && !f.uid) : [];
     const [busy, setBusy] = useState('');
     const key = offers.map(o => o.id).join('|');
+    // Das Fenster springt nur bei Fahrern auf; ein Admin ohne Fahrerkonto sieht nur die Zeile
+    const pop = !!me.fahrer || !(s.caps && s.caps.isAdmin);
     useEffect(() => {
+      if (!pop) return;
       const o = offers.filter(x => !shownOffers.has(x.id))[0];
       if (o) { shownOffers.add(o.id); U.showSheet(OfferSheet, { id: o.id }); }
-    }, [key]);
+    }, [key, pop]);
     const claim = async f => {
       if (busy) return; setBusy(f.id);
       try { const ok = await A.claimDriver(f.id); U.toast(ok ? tr('Angefragt. Der Admin muss es bestätigen.') : tr('Das hat nicht geklappt.'), ok ? {} : { bad: true }); } finally { setBusy(''); }
