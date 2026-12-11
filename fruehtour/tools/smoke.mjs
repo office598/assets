@@ -855,8 +855,44 @@ if (mock) {
   await step('Board vor dem Einlesen', async () => {
     await page.waitForSelector('#board .trow', { timeout: 3000 });
     const b = await board();
-    if (!/3\. Wallersee Nord/.test(b) || !/Tour Seeblick/.test(b) || !/noch nicht da/.test(b)) throw new Error(b);
+    if (!/3\. Wallersee Nord/.test(b) || !/Tour Seeblick/.test(b) || !/noch nicht eingecheckt/.test(b)) throw new Error(b);
     if (!/Hier erscheinen nur Touren von Fahrern/.test(await text('main'))) throw new Error('Hinweiszeile fehlt');
+  });
+  // Heute: Tour bearbeiten (Bearbeiten-Knopf, Blatt, Speichern, Entfernen), Stammfahrer bleibt erhalten
+  const exactBtn = n => page.getByRole('button', { name: n, exact: true });
+  const touren = () => page.evaluate(() => __mockClaude.db._docs.get('config/touren'));
+  await step('Heute: Tour bearbeiten, Wochentag, Stammfahrer bleibt', async () => {
+    await page.evaluate(() => App.actions.saveTourList({ list: [{ name: '3. Wallersee Nord', days: [0, 1, 2, 3, 4, 5, 6], driver: { 1: 'f_x', 2: 'f_x' } }, { name: 'Tour Seeblick', days: [1, 2, 3, 4, 5], driver: { 1: 'f_x' } }] }));
+    await page.waitForTimeout(400);
+    const r = rowOf('Tour Seeblick');
+    await r.locator('[data-act="tour-edit"]').click(); await page.waitForSelector('#te-save', { timeout: 3000 });
+    if (!/Der Name muss so heißen/.test(await text('.sheet'))) throw new Error('Hinweis fehlt');
+    const sw = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
+    if (sw) throw new Error('Blatt: horizontales Scrollen');
+    await page.locator('.sheet [data-day="6"]').click();
+    await page.fill('#te-name', 'Tour Seeblick 2'); await page.waitForTimeout(100);
+    if (!/gilt die Tour als neue Tour/.test(await text('.sheet'))) throw new Error('Umbenennen-Hinweis fehlt');
+    await page.fill('#te-name', 'Tour Seeblick'); await page.waitForTimeout(100);
+    if (/gilt die Tour als neue Tour/.test(await text('.sheet'))) throw new Error('Umbenennen-Hinweis bleibt');
+    await page.fill('#te-name', '3. Wallersee Nord'); await page.locator('#te-save').click(); await page.waitForTimeout(200);
+    if (!/gibt es schon/.test(await text('.sheet'))) throw new Error('Namenskonflikt nicht gemeldet');
+    await page.fill('#te-name', 'Tour Seeblick'); await page.locator('#te-save').click(); await page.waitForTimeout(500);
+    const d = await touren();
+    const e = d.list.find(t => t.key === 'tourseeblick');
+    if (!e || e.days.join() !== '1,2,3,4,5,6' || !e.driver || e.driver[1] !== 'f_x') throw new Error('config/touren: ' + JSON.stringify(d));
+    if (d.list.find(t => t.key === '3wallerseenord').driver[2] !== 'f_x') throw new Error('Stammfahrer der anderen Tour weg');
+    if (await page.locator('#te-save').count()) throw new Error('Blatt noch offen');
+  });
+  await step('Heute: Tour aus der Liste entfernen', async () => {
+    await rowOf('Tour Seeblick').locator('[data-act="tour-edit"]').click(); await page.waitForSelector('#te-remove', { timeout: 3000 });
+    await page.locator('#te-remove').click(); await page.waitForTimeout(200);
+    await exactBtn('Entfernen').click(); await page.waitForTimeout(500);
+    const d = await touren();
+    if (d.list.length !== 1 || d.list[0].key !== '3wallerseenord') throw new Error('config/touren: ' + JSON.stringify(d));
+    // Zustand für die folgenden Schritte wiederherstellen (ohne Stammfahrer)
+    await page.evaluate(() => App.actions.saveTourList({ list: [{ name: '3. Wallersee Nord', days: [0, 1, 2, 3, 4, 5, 6], driver: {} }, { name: 'Tour Seeblick', days: [1, 2, 3, 4, 5], driver: {} }] }));
+    await page.waitForTimeout(400);
+    if ((await touren()).list.length !== 2) throw new Error('Liste nicht wiederhergestellt');
   });
   // das fiktive PDF laden: Tourname im Kopf = Name in der Liste
   await page.evaluate(() => { App.actions.go('einlesen'); }); await page.waitForTimeout(250);
@@ -873,9 +909,20 @@ if (mock) {
   await page.evaluate(() => { App.actions.adminLogin('Test', 'Test'); App.actions.go('admin'); App.actions.setAdminTab('heute'); }); await page.waitForTimeout(500);
   await step('Board: da', async () => {
     const r = rowOf('3. Wallersee Nord');
-    if (!/\bda\b/.test(await r.locator('.chip').last().innerText())) throw new Error('Chip: ' + await r.innerText());
-    if (!/da seit \d\d:\d\d/.test(await r.innerText())) throw new Error('Zeile: ' + await r.innerText());
-    if (!/1 von 2 Touren da/.test(await board())) throw new Error('Zähler: ' + await board());
+    if (!/eingecheckt/.test(await r.locator('.chip').last().innerText())) throw new Error('Chip: ' + await r.innerText());
+    if (!/eingecheckt seit \d\d:\d\d/.test(await r.innerText())) throw new Error('Zeile: ' + await r.innerText());
+    if (!/1 von 2 Touren eingecheckt/.test(await board())) throw new Error('Zähler: ' + await board());
+  });
+  await step('Heute: Tagesstand löschen', async () => {
+    const r = rowOf('3. Wallersee Nord');
+    await r.locator('[data-act="tour-edit"]').click(); await page.waitForSelector('#te-status-del', { timeout: 3000 });
+    if (!/Tagesstand am \d\d\.\d\d\./.test(await text('.sheet'))) throw new Error('Abschnitt fehlt');
+    await page.locator('#te-status-del').click(); await page.waitForTimeout(200);
+    await exactBtn('Löschen').click(); await page.waitForTimeout(700);
+    const left = await page.evaluate(() => [...__mockClaude.db._docs.keys()].filter(k => /^status\//.test(k)));
+    if (left.length) throw new Error('Tagesstand noch da: ' + left);
+    if (await page.locator('#te-status-del').count()) throw new Error('Blatt noch offen');
+    if (!/noch nicht eingecheckt/.test(await r.innerText())) throw new Error('Zeile: ' + await r.innerText());
   });
   // fahren und einen Stopp abhaken
   await page.evaluate(() => { const A = App.actions; A.setPhase('packen'); A.startDriving(); }); await page.waitForTimeout(400);

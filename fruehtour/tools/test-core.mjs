@@ -1795,6 +1795,23 @@ await t('Tagesübersicht: ein Listener auf den Tag, erst beim Öffnen, neu nur b
   eq(g.getState().tourList, null, 'nach der Führung wieder der echte Stand');
   eq(g.getState().dayDate, TODAY);
 });
+await t('removeStatus: Admin löscht den Tagesstand, sonst nichts; Vorführmodus und platform.status.remove', async () => {
+  const id = TODAY + '_tournord', id2 = TODAY + '_toursued';
+  const seed = { ['status/' + id]: stat('Tour Nord', 'da', { date: TODAY }), ['status/' + id2]: stat('Tour Süd', 'packt', { date: TODAY }) };
+  const st = await mockStore({ level: 'owner', seed }), a = st.actions;
+  st.actions.adminLogin('Test', 'Test'); a.go('admin'); await wait(150);
+  eq(await a.removeStatus(TODAY, 'tournord'), true); await wait(60);
+  eq([mdb().has('status/' + id), mdb().has('status/' + id2)], [false, true]);
+  eq(st.getState().dayStatus.some((x) => x.tourKey === 'tournord'), false, 'Zeile verschwindet über den Listener');
+  eq(await a.removeStatus(TODAY, ''), false);
+  const dr = await mockStore({ level: 'interact', seed }); eq(await dr.actions.removeStatus(TODAY, 'tournord'), false);
+  ok(mdb().has('status/' + id), 'Nicht-Admin löscht nichts');
+  eq(await P.status.remove(TODAY + '_gibtsnicht').then((r) => r.ok), true, 'Löschen eines fehlenden Dokuments ist kein Fehler');
+  eq((await P.status.remove(id2)).ok, true); eq(mdb().has('status/' + id2), false);
+  const g = await mockStore({ level: 'owner', seed }); g.actions.guideStart();
+  eq(await g.actions.removeStatus(TODAY, 'tournord'), false); ok(mdb().has('status/' + id), 'Führung löscht nichts');
+  g.actions.guideEnd();
+});
 await t('Tagesübersicht: alte Stände (über 14 Tage) werden beim Öffnen weggeräumt, höchstens 30', async () => {
   const old = M.todayISO(new Date(Date.now() - 20 * 86400000)), edge = M.todayISO(new Date(Date.now() - 13 * 86400000));
   const seed = { ['status/' + edge + '_tourrand']: stat('Tour Rand', 'fertig', { date: edge }), ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'da', { date: TODAY }) };

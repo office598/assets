@@ -709,3 +709,9 @@ Fahrer tragen ihre Vergütung nicht mehr selbst ein. Sie kommt ausschließlich v
 
 - **Fertig-Bildschirm:** Ohne bekannten Satz ist die Verdienst-Kachel nur ein Hinweis („Die Vergütung legt der Admin fest.“), kein Sprung mehr in die Einstellungen.
 - **Genauigkeit:** Der Stücksatz bleibt bis auf vier Nachkommastellen genau (0,375 wird nicht gerundet), der Mindestbetrag wird auf Cent gerundet.
+
+### 11.15 Touren in Heute bearbeiten, Bezeichnungen
+
+- Jede Tourkarte in Admin → Heute hat (nur Admin mit Schreibrecht) den leisen Knopf „Bearbeiten“ (`data-act="tour-edit"`). Er öffnet `V.TourEditSheet` (`js/views-admin2.js`, Props `{ date, tourKey }`, liest immer frisch aus dem Zustand): Name `#te-name` (Umbenennen ändert den Schlüssel, die Tour gilt dann als neue Tour; leere und doppelte Namen werden abgelehnt), Wochentage, „Speichern“ `#te-save` und „Aus der Liste entfernen“ `#te-remove` (beide über `saveTourList`; der Stammfahrer `driver` der Tour wird ausdrücklich mitgegeben). Ist die Tour nicht in der Liste, steht dort „In die Liste aufnehmen“ (`addTourToList`).
+- Gibt es für Tag und Tour einen Tagesstand, zeigt das Blatt ihn mit „Tagesstand löschen“ `#te-status-del`. Dahinter steht `App.actions.removeStatus(date, tourKey)` → `Promise<boolean>` (nur Admin mit Schreibrecht, nicht in der Führung) und `platform.status.remove(id)` → `{ ok, reason }`; die Zeile verschwindet über den Tages-Listener. Hat der Fahrer die Tour noch auf dem Handy, schreibt dessen nächster Schritt den Stand wieder.
+- Neue Bezeichnungen (nur Anzeige, die Phase `'da'` im Datenmodell bleibt): „eingecheckt“ statt „da“, „beim Packen“ statt „packt“, „noch nicht eingecheckt“, „Alle N Touren eingecheckt“.
