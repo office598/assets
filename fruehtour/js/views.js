@@ -204,6 +204,8 @@
     const read = canRead(s);
     const prog = tour ? SEL.progress(tour) : null;
     const startUrl = SEL.eff(s).start.address ? SEL.navUrlTo(s, 'start') : '';
+    // Hat der Admin die Bäckerei zentral hinterlegt, fragt die Einrichtung nur noch nach der Heimadresse
+    const centralStart = !!(s.central && s.central.start && s.central.start.address);
     const saveSetup = () => {
       A.setSettings({ start: { label: settings.start.label || tr('Bäckerei'), address: a1.trim() }, home: { address: a2.trim() }, setupDone: true });
     };
@@ -249,7 +251,7 @@
       ${!settings.setupDone ? html`<section class="panel stack-s" aria-labelledby="setup-h">
         <h2 class="h3" id="setup-h">${tr('Deine Adressen')}</h2>
         <p class="muted" style="margin:0">${tr('Damit du mit einem Tipp zur Bäckerei und nach Hause kommst. Kannst du auch später in den Einstellungen eintragen.')}</p>
-        <${Field} id="setup-start" label=${tr('Startadresse (Bäckerei)')}><input class="input" id="setup-start" autocomplete="street-address" placeholder=${tr('z. B. Musterweg 3, 5300 Hallwang')} value=${a1} onInput=${e => setA1(e.target.value)} /></${Field}>
+        ${centralStart ? null : html`<${Field} id="setup-start" label=${tr('Startadresse (Bäckerei)')}><input class="input" id="setup-start" autocomplete="street-address" placeholder=${tr('z. B. Musterweg 3, 5300 Hallwang')} value=${a1} onInput=${e => setA1(e.target.value)} /></${Field}>`}
         <${Field} id="setup-home" label=${tr('Heimadresse')}><input class="input" id="setup-home" autocomplete="off" placeholder=${tr('Straße, PLZ Ort')} value=${a2} onInput=${e => setA2(e.target.value)} /></${Field}>
         <div class="row"><button type="button" class="btn grow" onClick=${() => A.setSettings({ setupDone: true })}>${tr('Überspringen')}</button>
         <button type="button" class="btn grow" onClick=${saveSetup}>${tr('Speichern')}</button></div></section>` : null}

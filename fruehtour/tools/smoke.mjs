@@ -1169,6 +1169,23 @@ if (mock) {
     console.log(`${errs.length ? 'FEHLER' : 'ok    '} Fahrer: ausgeschriebene Tour (Pop-up, Ansehen, Übernehmen, Tour geladen)` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
     await ctx.close();
   }
+  // --- Einrichtung: Bäckerei zentral hinterlegt -> nur Heimadresse ---
+  {
+    const errs = [];
+    const { ctx, page } = await open(390, 844, errs, true, { level: 'interact', userId: 'u_neu', seed: { 'config/app': Object.assign({}, A1_CENTRAL, { start: { label: 'Backstube Test', address: 'Bäckereiweg 1, 5300 Hallwang' } }) } });
+    const { step } = stepper(page, errs);
+    await step('Einrichtung ohne Bäckerei-Feld, Navigation zur zentralen Adresse', async () => {
+      await page.evaluate(() => App.actions.setSettings({ setupDone: false, guideSeen: true })); await page.waitForTimeout(400);
+      await page.waitForSelector('#setup-home', { timeout: 5000 });
+      if (await page.locator('#setup-start').count()) throw new Error('Feld „Startadresse (Bäckerei)“ trotz zentraler Adresse');
+      await page.fill('#setup-home', 'Heimweg 2, 5300 Hallwang'); await page.locator('section[aria-labelledby=setup-h] button:has-text("Speichern")').click(); await page.waitForTimeout(300);
+      const st = await page.evaluate(() => { const s = App.store.getState(); return { own: s.settings.start.address, eff: App.sel.eff(s).start.address, home: s.settings.home.address, done: s.settings.setupDone }; });
+      if (st.own || st.eff !== 'Bäckereiweg 1, 5300 Hallwang' || st.home !== 'Heimweg 2, 5300 Hallwang' || !st.done) throw new Error(JSON.stringify(st));
+    });
+    failures += errs.length;
+    console.log(`${errs.length ? 'FEHLER' : 'ok    '} Einrichtung: Bäckerei zentral, nur Heimadresse` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+    await ctx.close();
+  }
   // --- Admin ohne Fahrerkonto: kein Pop-up, nur die Zeile ---
   {
     const errs = [];
