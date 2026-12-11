@@ -473,73 +473,170 @@ Nach der ersten Tour als unnötig gestrichen: der Knopf „Vorlesen“ am Fahren
 - Alte gespeicherte Touren: die drei Felder fallen beim Laden weg, die Tour fährt beim ersten offenen Stopp einzeln weiter.
 - Abschnitte weiter oben, die Etappen beschreiben, gelten damit nicht mehr.
 
-## 11. Admin-Bereich für den Franchise-Partner (Plan, Entwurf)
+## 11. Admin-Bereich für den Franchise-Partner
 
-Aus Fahrersicht ist die App fertig genug für weitere Tests. Jetzt soll der Admin-Bereich für den Franchise-Partner so nützlich werden, dass er die App für alle seine Touren einsetzt. Vier Fragen muss er beantworten: Wer fährt welche Tour? Was läuft gerade? Was passiert, wenn jemand ausfällt? Was bekommt jeder Fahrer am Monatsende? Was sich automatisieren lässt, läuft automatisch. Der Admin-Bereich bleibt deutsch (10.17).
+Aus Fahrersicht ist die App fertig genug für weitere Tests. Jetzt soll der Admin-Bereich für den Franchise-Partner so nützlich werden, dass er die App für alle seine Touren einsetzt. Vier Fragen muss er beantworten: Wer fährt welche Tour? Was läuft gerade? Was passiert, wenn jemand ausfällt? Was bekommt jeder Fahrer am Monatsende? Was sich automatisieren lässt, läuft automatisch. Der Admin-Bereich bleibt deutsch (10.17); was Fahrer sehen, läuft über `tr()` und bekommt englische Einträge.
 
-**Bestand:** Der Reiter „Heute“ (10.6) zeigt schon je Tour Stand und Fortschritt („unterwegs · Stopp 25 von 54“) und markiert fehlende Touren nach der Alarmzeit rot. Grenzen: Er sieht nur Fahrer, die zentral speichern dürfen (8.1), und er meldet sich nur, wenn jemand die App offen hat.
+**Bestand:** Der Reiter „Heute“ (10.6) zeigt je Tour Stand und Fortschritt und markiert fehlende Touren nach der Alarmzeit rot. Grenzen der Plattform (siehe `db.d.ts`): Schreiben dürfen Besitzer, Bearbeiter (`admin`) und Mitwirkende aus der Organisation (`interact`); Besucher von außen lesen nur (`view`). Alles in Abschnitt 11 muss ohne `db` und für Leser ohne Schreibrecht sauber laufen (dann fehlt die Funktion still oder mit einem Hinweis, nichts bricht).
 
-### 11.1 Fahrer und Einteilung (Grundlage für alles Weitere)
+**Entscheidungen des Partners (Stand Dezember):**
+- Die Ausfahrliste lädt heute jeder Fahrer mit eigenem Login als PDF von der Seite des Franchise-Gebers, dazu die Etiketten der Sackerl. Neu: Der Admin legt die Listen zentral ab, damit Springer und Notdienst sie im Ernstfall sofort haben (11.3).
+- Wer im Notdienst übernimmt, bekommt die normale Stückvergütung und dazu einen einstellbaren Zuschlag. Wer den Notdienst verursacht (nicht erschienen), bekommt für die Tour nichts und eine einstellbare Pauschale abgezogen.
+- Reklamationen erfasst der Admin von Hand, wenn sie beim Franchise-Geber eingehen. Abgezogen wird der Verkaufspreis des Artikels. Manche Reklamationen betreffen die Bäckerei (Qualität): Deshalb hat jede Reklamation einen Verursacher, und nur „Fahrer“ wird abgezogen, erst nach Klärung.
+- Der Partner rechnet heute mit einer langen E-Mail je Fahrer ab. Die App erzeugt genau diesen Text automatisch, dazu eine Tabelle.
+- Was im Artefakt nicht geht (Push-Nachricht bei geschlossener App, Alarm vom Server, Anmeldung ohne Claude-Konto, mehrere Betriebe), kommt mit der eigenen Website. Es bleibt im Plan und gehört in die Präsentation (11.10).
 
-- Fahrerliste `config/fahrer`: `{ list:[ { id, name, phone, role:'stamm'|'springer', active, uid:null } ] }`, gepflegt vom Admin. `uid` ist `user.id()` des Kontos: Der Fahrer wählt beim ersten Öffnen „Ich bin …“, der Admin bestätigt die Verknüpfung (oder setzt sie selbst).
-- Die Tourenliste (10.6) bekommt je Wochentag einen Stammfahrer: `list[i].driver = { 0..6: fahrerId }`.
-- Ausnahmen je Tag `einteilung/<Datum>`: `{ [tourKey]: { driver, reason:'urlaub'|'krank'|'vertretung'|'notdienst'|'aufgeteilt', note, by, at } }`.
-- Selektor `plan(state, date)` → je Tour des Tages der Soll-Fahrer (Ausnahme vor Stammfahrer).
-- Neuer Admin-Reiter „Fahrer“: Liste mit Anlegen und Bearbeiten, Wochenraster Tour × Wochentag, Ausnahmen als Kalender.
+### 11.1 Runde „Admin 1“: Umfang
 
-### 11.2 Heute (Ausbau)
+Gebaut wird jetzt: Fahrer und Einteilung (11.2), zentrale Listen (11.3), Übergabe mit Ausschreiben, Vergeben, automatischem Ausschreiben zur Alarmzeit und Pop-up bei den Fahrern (11.4), Heute-Ausbau (11.5), Reklamationen und Abrechnung (11.6), die Fahrerseite dazu (11.7). **Nicht** in dieser Runde: Aufteilen einer Tour auf mehrere Fahrer mit Einfügen in deren Route (11.9) – das greift in den Fahren-Kern ein, der bis nach den Tests am Wochenende unverändert bleibt.
 
-- Je Tour der Soll-Fahrer mit Knöpfen „Anrufen“ (`tel:`) und „WhatsApp“. Fährt jemand anderer als geplant, steht das dabei.
-- Eingecheckt heißt: Liste eingelesen (`status.phase` ab `da`). Ist bis zur Alarmzeit nicht eingecheckt, wird die Tour rot und bekommt „Ausschreiben“ und „Vergeben an …“ (11.3).
+Grundregeln für alles Neue:
+- Keine echten Beträge, Namen, Adressen oder Telefonnummern in Code, Tests oder Beispieldaten (Beispielwerte frei wählen).
+- Je Dokument ein Schreibvorgang nach dem anderen (`writeChain`), geschrieben wird nur bei echter Änderung, nie aus dem Rendern, nie aus einem Snapshot-Rückruf heraus (Ausnahme: die in 11.4 beschriebenen Einmal-Schreibvorgänge, jeweils mit Sperre und Prüfung vorher).
+- Genau ein `onSnapshot` je Dokument bzw. Abfrage, nie aus dem Rendern. Abmelden, wenn es nicht mehr gebraucht wird.
+- Während der Führung (`mem.demo`) wird nichts gelesen oder geschrieben; die neuen Zustandsfelder kommen in `GUIDE_KEYS`.
+- Alles, was aus der Datenbank kommt, wird normalisiert (`M.norm…`), Texte gekürzt, nie als HTML verwendet.
 
-### 11.3 Tour abgeben, ausschreiben, übernehmen, aufteilen
+### 11.2 Fahrer und Einteilung
 
-- **Auslöser:** Der Fahrer gibt ab (Menü „Tour abgeben“, für heute oder einen späteren Tag, mit Grund) · der Admin nimmt sie ab · die Alarmzeit ist ohne Check-in verstrichen.
-- **Stand je Tag und Tour** `uebergabe/<Datum>_<tourKey>`: `{ state:'offen'|'ausgeschrieben'|'vergeben'|'aufgeteilt'|'erledigt', cause:'abgabe'|'admin'|'nicht_erschienen', from, to, parts:[ { fromNo, toNo, driver } ], history:[ { at, by, what } ] }`.
-- **Ausschreiben:** Jede Fahrer-App, die an dem Tag offen ist, zeigt ein Pop-up „Tour X ist offen – übernehmen?“. Wer zuerst annimmt, bekommt sie (lesen, prüfen, schreiben); der Admin sieht es sofort und kann es ändern.
-- **Vergeben:** Der Admin wählt einen Fahrer, Springer ohne eigene Tour an dem Tag stehen oben.
-- **Aufteilen:** Die Liste steht schon in Fahrreihenfolge, also wird sie in zusammenhängende Abschnitte geteilt. Jeden Abschnitt schlägt die App dem anwesenden Fahrer vor, dessen eigene Tour die meisten gleichen Postleitzahlen und Orte hat, und fügt ihn dort bei den Stopps derselben Postleitzahl ein (sonst am Ende). Echte Fahrzeiten statt Postleitzahl-Abgleich erst mit einem Kartendienst (eigener Server).
-- Dafür muss eine Tour zusätzliche Stopps aus einer fremden Tour tragen können (Stopp mit Herkunft `fromTour`); Packen und Fahren zeigen sie markiert.
-- Die übernommene Tour braucht ihre Liste. Wie sie zum Übernehmer kommt, ist offen (11.7).
-- Jede Übergabe wird mit Grund gespeichert, sie fließt in die Abrechnung (11.4).
+**Datenbank**
+| Pfad | Inhalt | lesen | schreiben |
+|---|---|---|---|
+| `team/fahrer` | `{ list:[ { id, name, role:'stamm'\|'springer', active, uid, fee } ], updatedAt, by }` | alle (`view`) | Admin |
+| `intern/kontakt` | `{ phones:{ [fahrerId]: '+43…' }, updatedAt, by }` | Admin | Admin |
+| `claims/<uid>` | `{ uid, fahrerId, name, at }` – „Ich bin …“ eines Fahrers | Admin; jeder seinen eigenen | Admin; jeder seinen eigenen |
+| `config/touren` | wie 10.6, je Tour zusätzlich `driver:{ '0'..'6': fahrerId }` (Stammfahrer je Wochentag, fehlt = keiner) und oben `autoOffer:true` | alle | Admin |
+| `einteilung/<Datum>` | `{ date, tours:{ [tourKey]: { driver, reason:'urlaub'\|'krank'\|'vertretung'\|'sonstiges', note, by, at } }, updatedAt }` – Ausnahmen je Tag | alle | Admin |
 
-### 11.4 Abrechnung
+- `id` = `M.uid('f')`; höchstens 60 Fahrer; `name` höchstens 60 Zeichen; `fee` (Softwaregebühr abziehen) Standard `true`; `uid` leer, bis verknüpft. Eine `uid` steht höchstens bei einem Fahrer.
+- **Verknüpfen:** Ein Fahrer mit Schreibrecht und `caps.userId`, der in `team/fahrer` noch nicht vorkommt, sieht am Start eine Karte „Wer bist du?“ mit den aktiven Namen. Antippen schreibt `claims/<uid>`. Der Admin sieht offene Anfragen im Reiter „Fahrer“ („Konto von ‚<Name aus den Einstellungen>‘ möchte ‚Max‘ sein“) und bestätigt (setzt `uid`, löscht die Anfrage) oder lehnt ab (löscht die Anfrage). Bis dahin zeigt die Karte „Wartet auf Bestätigung“. Ohne Fahrerliste oder ohne Schreibrecht gibt es die Karte nicht.
+- **Soll-Fahrer** eines Tages: Ausnahme aus `einteilung/<Datum>` vor Stammfahrer aus `config/touren`.
 
-- **Tourbeleg:** Jede fertige echte Tour legt ihren Fahrtenbuch-Eintrag (8.2, ohne Kundendaten) zusätzlich zentral ab, `belege/<uid>`: Datum, Tour, Fahrer, Stopps, zugestellt, Stück, Verdienst, übernommen von.
-- **Reklamationen** (Admin), `reklamationen/<JJJJ-MM>`: Datum, Tour, Stopp und Adresse, Artikel, Menge, Betrag (Menge × Abzugspreis aus dem Produktkatalog oder frei eingegeben), Notiz. Aus einer Meldung „nicht zugestellt“ lässt sich eine Reklamation mit einem Tipp vorbereiten.
-- **Unter „Zentral“ einstellbar:** monatliche Softwaregebühr je Fahrer, Notdienst-Pauschale, Abzugspreis je Produkt. Keine echten Beträge im Code oder in Tests.
-- **Monatsabrechnung je Fahrer:** Stückvergütung (Satz und Mindestbetrag je Tour) − Softwaregebühr − Reklamationen − Notdienst-Pauschalen (die nicht gefahrene Tour bringt nichts) ± Korrekturen mit Notiz = Auszahlung.
-- **Neuer Admin-Reiter „Abrechnung“:** Monat wählen, alle Fahrer mit Summe, Einzelheiten je Fahrer, „Monat abschließen“ (Zahlen eingefroren), Export als PDF je Fahrer und als Tabelle (CSV). Jeder Fahrer sieht nur seine eigene Abrechnung (Regel `abrechnung/{self}`).
-- Ob daraus eine Gutschrift mit allen Pflichtangaben wird, klärt der Steuerberater des Partners. Die App liefert Zahlen und Export.
+**Zustand:** `team` (`null` oder normalisiert), `phones` (`{}`; nur Admin), `claims` (`[]`; nur Admin), `myClaim` (`null` oder `{ fahrerId, at }`), `einteilung` (`{ [Datum]: { date, tours } }`, geladene Tage).
 
-### 11.5 Mehrere Betriebe (Voraussetzung für weitere Partner)
+**Selektoren:** `me(state)` → `{ fahrer: Fahrer|null, pending: bool, canClaim: bool }` (über `caps.userId`) · `plan(state, date)` → `{ [tourKey]: { fahrerId, name, source:'stamm'|'einteilung', reason, note } }` für die Touren, die an dem Wochentag fahren · `fahrerName(state, id)`.
 
-- Jeder Franchise-Betrieb hat eigene Fahrer, Touren, Kartei und Produkte.
-- Die App zählt die zugestellten Stopps je Betrieb und Monat.
-- Sinnvoll erst mit der eigenen Website.
+**Aktionen (Admin, sonst `false`):** `saveTeam({ list, phones })` → `Promise<boolean>` (ein Schreibvorgang je Dokument; `phones` getrennt nach `intern/kontakt`) · `confirmClaim(uid, fahrerId)` · `rejectClaim(uid)` · `saveTourList` nimmt zusätzlich `driver` je Tour und `autoOffer` · `setException(date, tourKey, { driver, reason, note } | null)`.
+**Aktion (Fahrer):** `claimDriver(fahrerId)` → `Promise<boolean>`.
 
-### 11.6 Was im Artefakt geht und was die eigene Website braucht
+### 11.3 Zentrale Listen
+
+| Pfad | Inhalt | lesen | schreiben |
+|---|---|---|---|
+| `listen/<Datum>_<tourKey>` | `{ date, tourKey, title, stops, pieces, problems:[…], tour:{ title, date, depot, km, partner, totals, stops:[ { no, address, plz, city, name, note, marks, items:[{ name, qty }] } ] }, by, at }` | Mitwirkende (`interact`) | Admin |
+
+- Admin → Heute → „Listen hochladen“: ein oder mehrere PDFs auf einmal. Jedes PDF wird lokal gelesen (`X.readPdfLocal([datei])`, ohne Claude). Damit eine Liste mit kleinen Fehlern (z. B. Summenabweichung) trotzdem abgelegt werden kann, bekommt `App.pdfparse.parse(pages, opts)` die Option `{ lenient:true }`: Es gibt die Tour auch bei Problemen zurück, solange Stopps gefunden wurden (`ok` bleibt `false`, `problems` voll). Der Fahrer-Ablauf ruft weiter ohne Option auf und ändert sich nicht.
+- Datum aus dem Listenkopf (`TT.MM.JJJJ` → ISO), sonst heute; `tourKey` = `M.normKey(title)`. Gibt es die Liste schon, wird sie ersetzt. Ergebnis je Datei: `{ name, ok, date, tourKey, title, stops, pieces, problems, replaced, reason }` (`reason`: `no_tour` | `not_pdf` | `write` | `forbidden`).
+- Größe: Ein Listendokument muss unter 256 KiB bleiben; bei mehr als 200 KiB nicht ablegen (`reason:'too_big'`).
+- Aufräumen wie die Tagesstände: älter als 14 Tage löschen, erst nachdem die Abrechnung die Stückzahl übernommen hat (11.6).
+- Zustand `lists` (`{ [id]: Listendokument }`, geladene Tage). Aktionen (Admin): `uploadLists(files)` → `Promise<[Ergebnis]>` · `removeList(id)`.
+
+### 11.4 Übergabe: abgeben, ausschreiben, vergeben, übernehmen
+
+| Pfad | Inhalt | lesen | schreiben |
+|---|---|---|---|
+| `uebergabe/<Datum>_<tourKey>` | Übergabe (unten) | Mitwirkende | Mitwirkende |
+
+```js
+{ date, tourKey, title,
+  state: 'offen' | 'ausgeschrieben' | 'vergeben',
+  cause: 'abgabe' | 'admin' | 'nicht_erschienen', reason: 'krank'|'urlaub'|'verschlafen'|'sonstiges'|'', note,
+  from, fromName,                 // Soll-Fahrer (fahrerId, Name zum Zeitpunkt)
+  to, toName, toUid,              // Übernehmer (fahrerId oder leer, Name, Konto)
+  penalty, bonus,                 // Notdienst-Pauschale beim Verursacher / Zuschlag beim Übernehmer
+  auto,                           // automatisch zur Alarmzeit ausgeschrieben
+  createdAt, updatedAt, takenAt, log:[ { at, by, what } ] }   // log höchstens 20 Einträge
+```
+- **Abgeben (Fahrer):** Menü „Tour abgeben“ → Tour (vorgewählt: die eigene Tour des Tages laut Soll-Plan), Tag (heute, morgen oder Datum), Grund, Notiz → `state:'offen'`, `cause:'abgabe'`. Zurückziehen geht, solange `offen`. Vorgaben: `penalty:false`; `bonus` = Tag ist heute.
+- **Admin:** „Ausschreiben“ (`ausgeschrieben`; ohne Übergabe vorher `cause:'admin'`), „Vergeben an …“ (`vergeben`, `to`), „Zurücknehmen“ (Dokument löschen: der Soll-Fahrer fährt), Schalter „Notdienst-Pauschale“ und „Zuschlag“, Grund und Notiz.
+- **Automatisch zur Alarmzeit** (`config/touren.autoOffer`, Standard an): Jedes Gerät mit Schreibrecht, auf dem heute die App offen ist (Admin oder Fahrer), prüft beim Eintreffen der Tagesdaten und dann einmal pro Minute, solange die Seite sichtbar ist: Es ist heute und nach der Alarmzeit, die Tour fährt heute laut Liste, es gibt für sie keinen Tagesstand (`status`) und keine Übergabe → Übergabe anlegen mit `state:'ausgeschrieben'`, `cause:'nicht_erschienen'`, `auto:true`, `penalty:true`, `bonus:true`, `from` = Soll-Fahrer. Eine Übergabe `offen` von heute wird zur Alarmzeit ebenso `ausgeschrieben`. Erst prüfen, wenn Tagesstand und Übergaben dieses Tages vom Server geladen sind (nicht aus dem Zwischenspeicher).
+- **Nur einer legt an, nur einer übernimmt:** Anlegen und Annehmen laufen über `doc.acquire({ holder, ttlMs:10000 })` → `get()` → nur schreiben, wenn der erwartete Zustand noch gilt. `{ acquired:false }` heißt: jemand anderer ist gerade dran (beim Annehmen → `reason:'taken'`).
+- **Fahrer kommt doch:** Erscheint für eine Tour mit automatischer Übergabe (`auto`, `ausgeschrieben`, noch kein `to`) ein Tagesstand, löscht das Gerät, das ihn sieht (Admin oder der Fahrer selbst beim Einlesen), die Übergabe. Ist sie schon vergeben, sieht der Fahrer am Start „Deine Tour <Name> hat heute <Übernehmer> übernommen.“
+- **Pop-up beim Fahrer:** Gibt es heute eine Übergabe `ausgeschrieben`, die nicht die eigene Tour ist, und darf das Gerät schreiben, erscheint einmal ein Blatt „<Tour> ist offen – übernehmen?“ (Stopps und Stück, wenn die Liste zentral liegt; Grund ohne Namen des Verursachers). „Übernehmen“ → `acceptOffer(id)`; „Nein danke“ → `dismissOffer(id)` (nur dieses Gerät, bleibt bis zum nächsten Tag weg). Solange offen, steht am Start zusätzlich eine Zeile mit „Ansehen“.
+- **Nach dem Übernehmen:** Liegt die Liste zentral, lädt `loadTakeover(id)` sie als aktuelle Tour (Bildschirm Prüfen, `tour.takeover = { id, from, fromName }`, `statusDate` = heute). Läuft gerade eine eigene echte Tour, die nicht fertig ist: `{ ok:false, reason:'busy' }`, und am Start steht „Übernommene Tour <Name> laden“, sobald die eigene fertig ist. Ohne zentrale Liste: Hinweis „Hol dir die Liste wie gewohnt als PDF und lies sie ein.“
+- **Zustand:** `handovers` (`{ [id]: Übergabe }`, heute und der gewählte Tag), `offerDismissed` (`{ [id]: true }`, auf dem Gerät, ältere Tage fallen weg).
+- **Selektoren:** `openOffers(state)` → Übergaben `ausgeschrieben` von heute, nicht weggedrückt, nicht die eigene · `myTakeover(state)` → heutige Übergabe an mich (`to` = mein Fahrer oder `toUid` = meine Kennung) mit `{ handover, list: bool, loaded: bool }` · `myGiveAways(state)`.
+- **Aktionen:** Fahrer: `giveAwayTour({ date, tourKey, reason, note })` · `withdrawGiveAway(id)` · `acceptOffer(id)` → `Promise<{ ok, reason }>` (`taken` | `gone` | `refused` | `error`) · `dismissOffer(id)` · `loadTakeover(id)` → `Promise<{ ok, reason }>` (`busy` | `no_list` | `error`). Admin: `offerTour(date, tourKey)` · `assignTour(date, tourKey, fahrerId)` · `setHandover(id, patch)` (`penalty`, `bonus`, `reason`, `note`) · `cancelHandover(id)`.
+- **Tagesstand:** `status/<Datum>_<tourKey>` bekommt zusätzlich `uid` (Kennung des Geräts, das die Tour fährt) und `pieces` (`M.tourPieces`); `takeover` (`true`, wenn übernommen).
+- Grenze im Artefakt: Ausschreiben und Pop-up wirken nur auf Geräten, auf denen die App offen ist. Um 4:30 sind die anderen Fahrer in der Backstube und haben sie offen; der schlafende Fahrer und ein Springer zu Hause bekommen nichts. Push kommt mit der eigenen Website (11.8).
+
+### 11.5 Heute (Ausbau)
+
+- Oben „Listen hochladen“ (11.3) mit Ergebnisliste nach dem Hochladen.
+- Je Tour zusätzlich: Soll-Fahrer (mit Kennzeichen „Ausnahme: Urlaub“ usw.), Knöpfe „Anrufen“ (`tel:`) und „WhatsApp“ (`https://wa.me/<Ziffern>`), sobald eine Nummer hinterlegt ist. Fährt laut Tagesstand ein anderer Fahrer (über `uid`), steht „fährt: X (statt Y)“.
+- Kennzeichen „Liste liegt bereit“ bzw. „Liste fehlt“.
+- Übergabe-Zeile: „abgegeben (krank)“, „ausgeschrieben seit 04:30“, „übernommen von X um 04:41“, mit „Ausschreiben“, „Vergeben an …“ (Blatt mit Fahrern: Springer und Fahrer ohne eigene Tour an dem Tag zuerst), „Zurücknehmen“ und den Schaltern Pauschale/Zuschlag.
+- Fehlt eine Tour nach der Alarmzeit und ist noch nichts passiert: „Ausschreiben“ und „Vergeben an …“ direkt an der roten Zeile.
+
+### 11.6 Reklamationen und Abrechnung
+
+| Pfad | Inhalt | lesen | schreiben |
+|---|---|---|---|
+| `abrechnung/<JJJJ-MM>` | Monatsbuch (unten) | Admin | Admin |
+| `auszug/<uid>` | `{ months:{ [JJJJ-MM]: Auszug } }` – abgeschlossene Abrechnungen eines Fahrers | Admin; jeder seinen eigenen (`view`) | Admin |
+| `produkte/<key>` | zusätzlich `price` (Verkaufspreis je Stück, Admin) | alle | Admin |
+| `config/app` | zusätzlich `billing:{ feeMonth, penalty, bonus }` | alle | Admin |
+
+```js
+// Monatsbuch
+{ month:'2026-12', closed:false, closedAt:null, updatedAt, by,
+  days: { '<Datum>_<tourKey>': { date, tourKey, title, driver, driverName, pieces, stops, delivered, notDelivered,
+          source:'status'|'liste'|'hand', guess, edited,
+          takeover: null | { from, fromName, cause, penalty, bonus } } },
+  reklamationen: { [id]: { id, date, tourKey, title, driver, stop, article, qty, price, cause:'fahrer'|'baeckerei'|'sonstiges', state:'klaerung'|'abziehen'|'kein_abzug', note, at, by } },
+  korrekturen: { [id]: { id, driver, amount, note, at, by } } }    // amount: + Gutschrift, − Abzug
+```
+- **Tage einsammeln** (`refreshLedger()`): Tagesstände, Übergaben und Listen der letzten 14 Tage (je eine Abfrage `date >= Stichtag`) werden zu Zeilen: Fahrer aus `status.uid` (verknüpfter Fahrer), sonst Name aus `status.by` (ohne Groß/Klein), sonst Soll-Fahrer mit `guess:true`; bei Übergabe `vergeben` der Übernehmer. Stück aus dem Tagesstand, sonst aus der zentralen Liste. Zeilen mit `edited:true` bleibt unberührt. Je betroffenem Monat ein Schreibvorgang, nur bei Änderung. Läuft, wenn ein Admin „Heute“ oder „Abrechnung“ öffnet (höchstens einmal pro Stunde und Besuch), und immer vor dem Aufräumen: Tagesstände, Listen und Übergaben werden erst gelöscht, wenn ihr Monat erfolgreich eingesammelt ist.
+- **Fehlende Tage:** Für jeden Tag des Monats bis heute und jede Tour, die an dem Wochentag fährt, ohne Zeile → Hinweis „Tour Ost am 03.12.: keine Daten“ mit „Nachtragen“ (Fahrer, Stück).
+- **Rechnung** (`M.billing(ledger, ctx)`, rein, in Node getestet), je Fahrer:
+  - Touren: je Zeile mit `driver` = Fahrer: Stück × Satz, mindestens Mindestbetrag je Tour (Sätze aus `config/app.pay`).
+  - Zuschlag: je Zeile mit `takeover.bonus` und `driver` = Fahrer: + `billing.bonus`.
+  - Notdienst: je Zeile mit `takeover.penalty` und `takeover.from` = Fahrer: − `billing.penalty` (die Tour selbst zählt beim Übernehmer).
+  - Softwaregebühr: − `billing.feeMonth`, wenn `fee` und mindestens eine Tour im Monat.
+  - Reklamationen: − `qty × price` für `cause:'fahrer'` und `state:'abziehen'`, `driver` = Fahrer.
+  - Korrekturen: ± `amount`.
+  - Ergebnis `{ drivers:[ { fahrerId, name, tours, pieces, pay, bonus, penalties, fee, reklamationen, korrekturen, total, lines:[…] } ], sums, missing:[…], open:{ klaerung:n } }`; Beträge auf Cent gerundet; ohne Satz `known:false`.
+- **Reklamation erfassen:** Datum, Tour (der Fahrer kommt aus dem Monatsbuch bzw. Soll-Plan, änderbar), Kunde/Stopp (Auswahl aus der zentralen Liste, wenn es sie noch gibt, sonst Freitext), Artikel (Auswahl aus Produkten oder frei), Menge, Preis je Stück (vorbelegt aus `price`), Verursacher, Status, Notiz. Aus einer Meldung „nicht zugestellt“ (Admin → Meldungen) gibt es „Als Reklamation erfassen“ mit vorbelegten Feldern.
+- **Monat abschließen:** setzt `closed`, friert die Rechnung ein (`closedTotals`) und schreibt für jeden Fahrer mit `uid` seinen Auszug nach `auszug/<uid>`. „Wieder öffnen“ hebt das auf (Auszüge werden beim nächsten Abschluss ersetzt). Ein abgeschlossener Monat ändert sich beim Einsammeln nicht mehr.
+- **Ausgabe:** je Fahrer „Abrechnung als Text“ (`sel.statementText(state, ym, fahrerId)`: Monat, Touren mit Datum und Stück, Zuschläge, Abzüge mit Grund, Summe – der Text, den der Partner heute als E-Mail schreibt) mit „Kopieren“, „Per E-Mail“ (`mailto:` mit Betreff und Text) und „Per WhatsApp“; für alle „Tabelle herunterladen“ (`sel.billingCsv(state, ym)`, Strichpunkt getrennt, Dezimalkomma, UTF-8 mit BOM) über die Fähigkeit `downloads` (`P.downloads.save`), ohne sie „Tabelle kopieren“.
+- **Zustand:** `ledger` (`{ [JJJJ-MM]: Monatsbuch }`, nur Admin, geladene Monate), `billingMonth`, `statement` (eigene Auszüge des Fahrers oder `null`).
+- **Aktionen (Admin):** `refreshLedger()` → `Promise<{ months, rows }>` · `setBillingMonth(ym)` · `saveLedgerRow(ym, row)` (setzt `edited`) · `removeLedgerRow(ym, id)` · `saveReklamation(ym, r)` · `removeReklamation(ym, id)` · `saveCorrection(ym, k)` · `removeCorrection(ym, id)` · `closeMonth(ym)` · `reopenMonth(ym)` · `exportCsv(ym)` → `Promise<{ ok, reason }>` · `saveCentral` nimmt `billing` · `saveProduct` nimmt `price`.
+
+### 11.7 Fahrerseite
+
+- Start: Karte „Wer bist du?“ (11.2), Pop-up und Zeile für offene Touren (11.4), Karte „Übernommene Tour laden“, Hinweis „Deine Tour … hat heute … übernommen“.
+- Menü: „Tour abgeben“ (nur mit Schreibrecht und Tourenliste).
+- Fahrtenbuch: Abschnitt „Abrechnungen“ mit den abgeschlossenen Monaten aus `auszug/<uid>` (Summe, darunter die Zeilen).
+- Alle neuen Fahrertexte über `tr()`, englische Einträge in `js/lang/en.js`; `node tools/i18n-check.mjs` ohne Fehler.
+- Der Fahren-Bildschirm, das Packen und die Doppeltipp-Sperren bleiben unverändert.
+
+### 11.8 Was im Artefakt geht und was die eigene Website braucht
 
 | | Artefakt | eigene Website |
 |---|---|---|
-| Fahrer, Einteilung, Reklamationen, Abrechnung (Admin-Seite) | ja | ja |
-| Stand, Belege und Übernahmen der Fahrer | nur von Fahrern, die zentral speichern dürfen | von allen |
+| Fahrer, Einteilung, Listen, Reklamationen, Abrechnung (Admin-Seite) | ja | ja |
+| Stand, Übernahmen und „Tour abgeben“ der Fahrer | nur von Fahrern, die zentral speichern dürfen | von allen |
 | Ausschreibung | Pop-up bei offener App | dazu Push-Nachricht, auch bei geschlossener App |
-| Alarm zur Alarmzeit | nur, wenn jemand die App offen hat | Server prüft und benachrichtigt |
+| Alarm zur Alarmzeit | nur, wenn jemand die App offen hat | Server prüft und benachrichtigt (auch Anruf-/SMS-Kette denkbar) |
 | Anmeldung | Claude-Konto | E-Mail oder Telefon, ohne Claude |
-| Mehrere Betriebe | je Betrieb eine eigene Kopie | ein System, getrennte Betriebe |
+| Mehrere Betriebe | je Betrieb eine eigene Kopie | ein System, getrennte Betriebe, Zählung der Stopps je Betrieb |
 
-Logik und Oberfläche sprechen nur mit `platform.js`. Beim Umzug wird die Speicherschicht getauscht, der Rest bleibt. Neue Sammlungen brauchen beim Veröffentlichen neue Regeln.
+Logik und Oberfläche sprechen nur mit `platform.js`. Beim Umzug wird die Speicherschicht getauscht, der Rest bleibt.
 
-### 11.7 Reihenfolge und offene Fragen
+### 11.9 Später: Tour aufteilen
 
-1. 11.1 Fahrer und Einteilung, dazu 11.2.
-2. 11.4 Abrechnung.
-3. 11.3 Übergabe: Pop-up, Vergeben, Aufteilen nach Postleitzahl.
-4. Eigene Website: Push, Alarm vom Server, Anmeldung ohne Claude, 11.5.
+Die Liste steht in Fahrreihenfolge, also wird sie in zusammenhängende Abschnitte geteilt. Jeden Abschnitt schlägt die App dem anwesenden Fahrer vor, dessen eigene Tour die meisten gleichen Postleitzahlen und Orte hat, und fügt ihn dort bei den Stopps derselben Postleitzahl ein (sonst am Ende). Dafür braucht eine Tour Stopps aus einer fremden Tour (Herkunft `fromTour`, Anzeige mit der Stoppnummer der Herkunftstour, damit das Etikett passt); Packen und Fahren zeigen sie markiert. Übernommene Teile werden nur nach Stück bezahlt, der Mindestbetrag gilt je ganzer Tour. Echte Fahrzeiten statt Postleitzahl-Abgleich erst mit einem Kartendienst (eigener Server).
 
-Offen (vom Partner zu klären):
-- Wie kommt die Ausfahrliste zum Fahrer, und damit bei einer Übernahme zum Übernehmer?
-- Was bekommt, wer im Notdienst übernimmt: die normale Stückvergütung oder eine Pauschale?
-- Zu welchem Preis wird eine Reklamation abgezogen, und wer erfasst sie?
-- Wie rechnet der Partner heute ab, und in welcher Form braucht er das Ergebnis?
+### 11.10 Für die Präsentation merken
+
+Die Präsentation für Franchise-Partner zeigt, was die App kann, und ausdrücklich auch, was mit der eigenen Website dazukommt:
+- Fahrer: Liste als PDF oder Foto einlesen, Kontrolle gegen die Summenliste, Packen (auch von hinten), Stopp für Stopp mit Navigation, Melden mit Foto, Produktbilder, Zugangshilfen mit Fotos und Videos, Fahrtenbuch mit Verdienst, Englisch.
+- Partner: Live-Übersicht aller Touren, Meldungen, Kundenkartei, Produktkatalog, Fahrer und Einteilung, zentrale Listen, Notdienst mit Ausschreiben und Übernahme, Reklamationen, Monatsabrechnung auf Knopfdruck.
+- Mit der eigenen Website: Push-Alarm um 4:30 auch bei geschlossener App, automatische Benachrichtigung von Springern, Anmeldung ohne Claude-Konto, Tour aufteilen mit echten Fahrzeiten, mehrere Betriebe in einem System.
+
+### 11.11 Abnahme Runde „Admin 1“
+
+- `node tools/test-core.mjs`: alle alten Tests grün, dazu neue für `normTeam`, `plan` (Stamm, Ausnahme), `M.billing` (Satz/Mindestbetrag, Zuschlag, Pauschale beim Verursacher, Gebühr nur bei mindestens einer Tour, Reklamation nur „fahrer“ + „abziehen“, Korrektur, Rundung), Einsammeln (Fahrer aus `uid`, aus Name, geraten; Übergabe; `edited` bleibt), automatisches Ausschreiben (vor/nach Alarmzeit, mit/ohne Tagesstand, nur einmal bei zwei Geräten über die Sperre), Annehmen (zweiter bekommt `taken`), `loadTakeover` (lädt, `busy`), `uploadLists` mit lenient, Regeln (Fahrer liest `intern` nicht, schreibt `team` nicht, liest nur den eigenen Auszug).
+- `tools/mock-claude.js`: Regeln aus 11.2–11.6 (`{self}` mit `write:'admin'` für `auszug`), `acquire` mit Ablaufzeit, `downloads.save`.
+- `node tools/smoke.mjs --mock`: alte Schritte grün; neue Schritte: Fahrer anlegen und Stammfahrer setzen; Liste hochladen (Beispiel-PDF aus `tools/fixtures`); Tour ausschreiben → zweite Rolle sieht Pop-up → übernimmt → Tour geladen; Reklamation erfassen; Abrechnung zeigt Summe; Monat abschließen → Fahrer sieht Auszug.
+- `node tools/i18n-check.mjs`: 0 Fehler. `bash denylist-check.sh`: sauber.
