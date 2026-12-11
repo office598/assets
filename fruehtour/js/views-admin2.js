@@ -197,6 +197,67 @@
     </div>`;
   }
 
+  // ===================================================================== Heute: Tour bearbeiten
+  // Liest immer frisch aus dem Zustand: die Zeile kann sich ändern, während das Blatt offen ist.
+  function TourEditSheet({ close, date, tourKey }) {
+    const s = App.useStore();
+    const list = (s.tourList && s.tourList.list) || [];
+    const entry = list.find(t => t.key === tourKey) || null;
+    const status = (s.dayStatus || []).find(x => x.tourKey === tourKey && (!x.date || x.date === date)) || null;
+    const [name, setName] = useState(() => entry ? entry.name : '');
+    const [days, setDays] = useState(() => entry ? entry.days.slice() : []);
+    const [err, setErr] = useState('');
+    const [busy, setBusy] = useState(false);
+    const title = entry ? entry.name : (status && status.title) || tourKey;
+    const newKey = M().normKey(name.trim()).slice(0, 80);
+    const renamed = !!entry && name.trim() !== entry.name;
+    const guard = async fn => { if (busy) return; setBusy(true); try { await fn(); } finally { setBusy(false); } };
+    const toggle = d => { setDays(days.indexOf(d) >= 0 ? days.filter(x => x !== d) : days.concat([d])); setErr(''); };
+    const push = async (next, okText) => {
+      const ok = await A.saveTourList({ list: next });
+      U.toast(ok ? okText : 'Nur auf diesem Gerät gespeichert', ok ? {} : { bad: true });
+      if (ok) close();
+    };
+    const save = () => guard(async () => {
+      const nm = name.trim();
+      if (!nm || !newKey) { setErr('Bitte einen Namen eintragen.'); return; }
+      if (list.some(t => t.key !== entry.key && t.key === newKey)) { setErr('Eine Tour mit diesem Namen gibt es schon.'); return; }
+      const next = list.map(t => t.key === entry.key ? Object.assign({}, t, { name: nm, days: days.slice(), driver: t.driver || {} }) : t);
+      await push(next, 'Gespeichert');
+    });
+    const removeTour = () => guard(async () => {
+      if (!(await U.confirm({ title: 'Tour entfernen?', text: 'Die Tour verschwindet aus der Liste und aus der Einteilung. Tagesstände und Abrechnung bleiben.', ok: 'Entfernen', danger: true }))) return;
+      await push(list.filter(t => t.key !== entry.key), 'Entfernt');
+    });
+    const addToList = () => guard(async () => {
+      const ok = await A.addTourToList(title);
+      U.toast(ok ? 'In die Liste aufgenommen' : 'Nur auf diesem Gerät gespeichert', ok ? {} : { bad: true });
+    });
+    const delStatus = () => guard(async () => {
+      if (!(await U.confirm({ title: 'Tagesstand löschen?', text: 'Der Eintrag von ' + (status.by || 'ohne Namen') + ' für diesen Tag wird gelöscht. Hat der Fahrer die Tour noch auf dem Handy, erscheint sie beim nächsten Schritt wieder.', ok: 'Löschen', danger: true }))) return;
+      const ok = await A.removeStatus(date, tourKey);
+      U.toast(ok ? 'Tagesstand gelöscht' : 'Das hat nicht geklappt.', ok ? {} : { bad: true });
+      if (ok) close();
+    });
+    const PH = { da: 'eingecheckt', packt: 'beim Packen', unterwegs: 'unterwegs', fertig: 'fertig' };
+    const dm = date.slice(8, 10) + '.' + date.slice(5, 7) + '.';
+    return html`<${Sheet} title=${'Tour bearbeiten · ' + title} onClose=${close}
+      foot=${html`<button type="button" class="btn" onClick=${close}>Schließen</button>${entry ? html`<button type="button" class="btn primary" id="te-save" style=${{ minHeight: '56px', fontSize: '20px' }} disabled=${busy} onClick=${save}>Speichern</button>` : null}`}>
+      <div class="stack">
+        ${entry ? html`<section class="stack-s">
+          <${Field} id="te-name" label="Name" hint=${err ? html`<span role="alert" style="color:var(--bad);font-weight:600">${err}</span>` : 'Der Name muss so heißen wie die Tour im Kopf der Ausfahrliste.'}><input class="input" id="te-name" maxlength="60" autocomplete="off" value=${name} onInput=${e => { setName(e.target.value); setErr(''); }} /></${Field}>
+          ${renamed ? html`<p class="hint" id="te-rename-hint" style="margin:0">Nach dem Umbenennen gilt die Tour als neue Tour: Einteilung und Tagesstände unter dem alten Namen bleiben beim alten Namen.</p>` : null}
+          <div class="field"><span class="lbl">Wochentage</span>
+            <div class="days" role="group" aria-label="Fahrtage">${DAY_ORDER.map(d => html`<button type="button" key=${d} aria-pressed=${days.indexOf(d) >= 0 ? 'true' : 'false'} data-day=${d} onClick=${() => toggle(d)}>${WD[d]}</button>`)}</div></div>
+          <button type="button" class="btn small danger block" id="te-remove" disabled=${busy} onClick=${removeTour}><${Icon} n="trash" size=${22} />Aus der Liste entfernen</button>
+        </section>` : html`<section class="stack-s"><${Chip} tone="warn">nicht in der Liste</${Chip}>
+          <button type="button" class="btn small block" id="te-add" data-act="add-tour" disabled=${busy} onClick=${addToList}><${Icon} n="plus" size=${22} />In die Liste aufnehmen</button></section>`}
+        ${status ? html`<section class="stack-s"><h3 class="h3">Tagesstand am ${dm}</h3>
+          <div class="tdrv"><span class=${'tdn' + (status.by ? '' : ' muted')}>${status.by || 'ohne Namen'}</span><span class="muted">${PH[status.phase] || status.phase}</span></div>
+          <button type="button" class="btn small danger block" id="te-status-del" disabled=${busy} onClick=${delStatus}><${Icon} n="trash" size=${22} />Tagesstand löschen</button></section>` : null}
+      </div></${Sheet}>`;
+  }
+
   // ===================================================================== Fahrer
   function DriverSheet({ close, fahrerId }) {
     const s = App.useStore();
@@ -578,5 +639,5 @@
     </div>`;
   }
 
-  Object.assign(V, { ListChip, Switch, DriverSelect, ListUpload, TourAdmin, Fahrer, Abrechnung, ComplaintSheet, openComplaintFromReport, ExceptionSheet, AssignSheet, DriverSheet, StatementSheet, RowSheet });
+  Object.assign(V, { ListChip, Switch, DriverSelect, ListUpload, TourAdmin, Fahrer, Abrechnung, ComplaintSheet, openComplaintFromReport, ExceptionSheet, AssignSheet, TourEditSheet, DriverSheet, StatementSheet, RowSheet });
 })(typeof window !== 'undefined' ? window : globalThis);

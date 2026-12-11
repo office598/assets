@@ -803,6 +803,16 @@
       if (slot.running) { slot.pending = doc; return new Promise(function (res) { slot.waiters.push(res); }); }
       return stRun(id, slot, doc, []);
     },
+    // Admin: einen Tagesstand löschen (Dokument-ID <Datum>_<tourKey>) -> { ok, reason }
+    remove: async function (id) {
+      if (demo) return { ok: false, reason: 'demo' };
+      if (!ns.db) return { ok: false, reason: 'no_db' };
+      if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
+      if (!id) return { ok: false, reason: 'error' };
+      var path = 'status/' + id;
+      var r = await writeChain(path, function () { return ns.db.doc(path).delete(); });
+      return r.ok ? { ok: true } : { ok: false, reason: failReason(r) };
+    },
     // Admin: ein onSnapshot auf alle Stände eines Tages; gibt die Abmeldung zurück. fn({ list, state })
     watchDay: function (date, fn) {
       var dead = false, unsub = null;

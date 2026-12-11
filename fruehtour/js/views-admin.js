@@ -131,13 +131,13 @@
   function rowInfo(r, board) {
     const st = r.status;
     if (r.phase === 'fehlt') {
-      if (r.late) return { tone: 'bad', icon: 'alert', chip: 'fehlt', detail: 'noch nicht da · fällig seit ' + board.alarm };
+      if (r.late) return { tone: 'bad', icon: 'alert', chip: 'fehlt', detail: 'noch nicht eingecheckt · fällig seit ' + board.alarm };
       if (!board.isToday && board.date < M().todayISO()) return { tone: 'warn', chip: 'fehlt', detail: 'an diesem Tag nicht gemeldet' };
-      return { tone: '', chip: 'offen', detail: 'noch nicht da' };
+      return { tone: '', chip: 'offen', detail: 'noch nicht eingecheckt' };
     }
     const handled = st.done + st.notDelivered;
-    if (r.phase === 'da') return { tone: 'info', chip: 'da', detail: 'da seit ' + (hm(st.arrivedAt) || '–') };
-    if (r.phase === 'packt') return { tone: 'info', chip: 'packt', detail: 'packt seit ' + (hm(st.packAt) || '–') };
+    if (r.phase === 'da') return { tone: 'info', chip: 'eingecheckt', detail: 'eingecheckt seit ' + (hm(st.arrivedAt) || '–') };
+    if (r.phase === 'packt') return { tone: 'info', chip: 'beim Packen', detail: 'beim Packen seit ' + (hm(st.packAt) || '–') };
     if (r.phase === 'unterwegs') {
       return { tone: 'acc', chip: 'unterwegs', pct: st.total ? handled / st.total * 100 : 0,
         detail: st.curNo > 0 ? 'unterwegs · Stopp ' + st.curNo + ' von ' + st.total : 'unterwegs · alle ' + st.total + ' Stopps erledigt' };
@@ -148,6 +148,7 @@
   function TourRow({ r, board, s }) {
     const info = rowInfo(r, board);
     const st = r.status;
+    const canEditTour = !!(s && s.caps && s.caps.isAdmin) && SEL.mayWrite(s);
     const add = async () => {
       const ok = await A.addTourToList(r.name);
       U.toast(ok ? 'In die Liste aufgenommen' : 'Nur auf diesem Gerät gespeichert', ok ? {} : { bad: true });
@@ -160,6 +161,7 @@
       ${info.pct != null ? html`<${Progress} value=${info.pct} tone=${info.ok ? 'ok' : ''} label=${'Fortschritt ' + r.name} />` : null}
       ${V.TourAdmin ? html`<${V.TourAdmin} r=${r} board=${board} s=${s} />` : null}
       ${!r.listed ? html`<button type="button" class="btn small block" data-act="add-tour" onClick=${add}><${Icon} n="plus" size=${22} />In die Liste aufnehmen</button>` : null}
+      ${canEditTour && V.TourEditSheet ? html`<button type="button" class="btn small quiet" data-act="tour-edit" onClick=${() => U.showSheet(V.TourEditSheet, { date: board.date, tourKey: r.key })}><${Icon} n="edit" size=${22} />Bearbeiten</button>` : null}
     </section>`;
   }
   function Heute({ s }) {
@@ -178,7 +180,7 @@
     if (st === 'bereit' && board.expected > 0) {
       top = board.afterAlarm && board.missing > 0
         ? html`<${Note} tone="bad" icon="alert">${board.missing === 1 ? '1 Tour fehlt noch' : board.missing + ' Touren fehlen noch'}</${Note}>`
-        : html`<p class="tsum" role="status">${board.missing === 0 && board.expected > 1 ? 'Alle ' + board.expected + ' Touren da' : board.present + ' von ' + board.expected + (board.expected === 1 ? ' Tour da' : ' Touren da')}</p>`;
+        : html`<p class="tsum" role="status">${board.missing === 0 && board.expected > 1 ? 'Alle ' + board.expected + ' Touren eingecheckt' : board.present + ' von ' + board.expected + (board.expected === 1 ? ' Tour eingecheckt' : ' Touren eingecheckt')}</p>`;
     } else if (st === 'bereit' && !noList) top = html`<p class="tsum muted">An diesem Tag fährt keine Tour der Liste.</p>`;
     let body = null;
     if (st === 'aus') body = html`<${Note} icon="info">Der Tagesstand wird nur geladen, wenn die zentrale Datenbank erreichbar ist.</${Note}>`;
@@ -192,7 +194,7 @@
       </div>
       ${!board.isToday ? html`<button type="button" class="btn small quiet block" id="day-today" onClick=${() => A.setDay(M().todayISO(new Date(now)))}>Zu heute</button>` : null}
       ${V.ListUpload ? html`<${V.ListUpload} s=${s} />` : null}
-      ${noList ? html`<${Note} icon="info">Du hast noch keine Touren angelegt. Lege sie unter „Zentral“ an, dann siehst du hier, welche Tour da ist und welche fehlt.
+      ${noList ? html`<${Note} icon="info">Du hast noch keine Touren angelegt. Lege sie unter „Zentral“ an, dann siehst du hier, welche Tour eingecheckt ist und welche fehlt.
         <div style="margin-top:10px"><button type="button" class="btn small" id="heute-to-zentral" onClick=${() => A.setAdminTab('zentral')}>Zu „Zentral“</button></div></${Note}>` : null}
       ${body}
       ${st === 'bereit' ? html`<div class="stack-s" id="board" data-guide="heute-board">${top}${board.rows.map(r => html`<${TourRow} key=${r.key} r=${r} board=${board} s=${s} />`)}</div>` : null}

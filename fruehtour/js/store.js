@@ -1550,6 +1550,13 @@
       return cleanupOld();
     }
 
+    // Admin: den Tagesstand einer Tour löschen -> Promise<boolean>. Die Zeile verschwindet über den Tages-Listener.
+    async function removeStatus(date, tourKey) {
+      if (mem.demo || !state.caps.isAdmin || !mayWrite(state) || !date || !tourKey) return false;
+      var r = await P.status.remove(date + '_' + tourKey);
+      return !!(r && r.ok);
+    }
+
     // ---------- Tourenliste (nur Admin) ----------
     // patch: { list:[{ name, days, driver:{ '0'..'6': fahrerId } }], alarm:'HH:MM', autoOffer:bool } -> Promise<boolean> (true = in der Datenbank).
     // Ein Schreibvorgang je Aufruf. Fehlt bei einer Tour `driver`, bleibt der bisherige Stammfahrer.
@@ -2327,7 +2334,7 @@
       setKm: setKm, removeHistory: removeHistory, setAdminTab: setAdminTab, adminLogin: adminLogin, adminLock: adminLock,
       saveHelp: saveHelp, createHelp: createHelp, addHelpPhoto: addHelpPhoto, removeHelpPhoto: removeHelpPhoto, addHelpVideo: addHelpVideo, removeHelpVideo: removeHelpVideo, removeHelp: removeHelp,
       saveProduct: saveProduct, addProductPhoto: addProductPhoto, removeProductPhoto: removeProductPhoto, removeProduct: removeProduct,
-      saveCentral: saveCentral, saveTourList: saveTourList, addTourToList: addTourToList, setDay: setDay, cleanupStatus: cleanupStatus,
+      saveCentral: saveCentral, saveTourList: saveTourList, addTourToList: addTourToList, setDay: setDay, cleanupStatus: cleanupStatus, removeStatus: removeStatus,
       // Admin 1 (PLAN 11)
       saveTeam: saveTeam, confirmClaim: confirmClaim, rejectClaim: rejectClaim, claimDriver: claimDriver, setException: setException,
       uploadLists: uploadLists, removeList: removeList,

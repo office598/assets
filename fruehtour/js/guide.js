@@ -108,7 +108,7 @@
       text: trMark('Diesen Knopf sehen nur Admins, und nur auf der Startseite. Nach der Anmeldung liegt dahinter alles, was zentral für alle Fahrer gepflegt wird.'),
       enter: at('fertig', 'start', { admin: true }) },
     { ch: trMark('Admin'), title: trMark('Heute'), target: 'heute-board',
-      text: trMark('Welche Tour ist da, wer packt, wer ist bei welchem Stopp – und welche fehlt noch. Nach der eingestellten Uhrzeit sind fehlende Touren rot markiert.'),
+      text: trMark('Welche Tour eingecheckt ist, wer packt, wer ist bei welchem Stopp – und welche fehlt noch. Nach der eingestellten Uhrzeit sind fehlende Touren rot markiert.'),
       enter: at('fertig', 'admin', { admin: true, adminTab: 'heute' }) },
     { ch: trMark('Admin'), title: trMark('Meldungen'), target: 'report-first',
       text: trMark('Jede Meldung erscheint hier mit Stopp, Adresse, Grund und Fahrer. Hinweise wandern mit einem Tipp in die Kundenkartei.'),

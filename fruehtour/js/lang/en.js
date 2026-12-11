@@ -535,7 +535,7 @@
     'Der Admin-Bereich': 'The admin area',
     'Diesen Knopf sehen nur Admins, und nur auf der Startseite. Nach der Anmeldung liegt dahinter alles, was zentral für alle Fahrer gepflegt wird.': 'Only admins see this button, and only on the home screen. After login, it holds everything that is managed centrally for all drivers.',
     'Heute': 'Today',
-    'Welche Tour ist da, wer packt, wer ist bei welchem Stopp – und welche fehlt noch. Nach der eingestellten Uhrzeit sind fehlende Touren rot markiert.': 'Which tour has arrived, who is packing, who is at which stop – and which is still missing. After the set time, missing tours are marked red.',
+    'Welche Tour eingecheckt ist, wer packt, wer ist bei welchem Stopp – und welche fehlt noch. Nach der eingestellten Uhrzeit sind fehlende Touren rot markiert.': 'Which tour has checked in, who is packing, who is at which stop – and which is still missing. After the set time, missing tours are marked red.',
     'Meldungen': 'Reports',
     'Jede Meldung erscheint hier mit Stopp, Adresse, Grund und Fahrer. Hinweise wandern mit einem Tipp in die Kundenkartei.': 'Each report shows here with stop, address, reason and driver. Notes move into the customer notes with one tap.',
     'Hinweise, Codes und Fotos zu jeder Adresse, zentral gepflegt. Sie hängen sich automatisch an jede neue Liste, in der die Adresse vorkommt.': 'Notes, codes and photos for each address, managed centrally. They attach automatically to every new list that contains the address.',
