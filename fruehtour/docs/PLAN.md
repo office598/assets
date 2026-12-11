@@ -472,3 +472,74 @@ Nach der ersten Tour als unnötig gestrichen: der Knopf „Vorlesen“ am Fahren
 - Entfernt: Umschalter „Einzeln / 10er-Etappe“, Etappen-Leiste und Etappen-Knöpfe auf dem Fahren-Bildschirm; Schritt „Oder in 10er-Etappen“ der Führung (jetzt 26 Schritte); Hinweis in den Einstellungen; `etappe()`, `setMode`, `startEtappe`, `markEtappeNav` im Speicher; `etappeUrl` in `maps.js`; die Felder `mode`, `etappeStart`, `etappeNav` der Tour.
 - Alte gespeicherte Touren: die drei Felder fallen beim Laden weg, die Tour fährt beim ersten offenen Stopp einzeln weiter.
 - Abschnitte weiter oben, die Etappen beschreiben, gelten damit nicht mehr.
+
+## 11. Admin-Bereich für den Franchise-Partner (Plan, Entwurf)
+
+Aus Fahrersicht ist die App fertig genug für weitere Tests. Jetzt soll der Admin-Bereich für den Franchise-Partner so nützlich werden, dass er die App für alle seine Touren einsetzt. Vier Fragen muss er beantworten: Wer fährt welche Tour? Was läuft gerade? Was passiert, wenn jemand ausfällt? Was bekommt jeder Fahrer am Monatsende? Was sich automatisieren lässt, läuft automatisch. Der Admin-Bereich bleibt deutsch (10.17).
+
+**Bestand:** Der Reiter „Heute“ (10.6) zeigt schon je Tour Stand und Fortschritt („unterwegs · Stopp 25 von 54“) und markiert fehlende Touren nach der Alarmzeit rot. Grenzen: Er sieht nur Fahrer, die zentral speichern dürfen (8.1), und er meldet sich nur, wenn jemand die App offen hat.
+
+### 11.1 Fahrer und Einteilung (Grundlage für alles Weitere)
+
+- Fahrerliste `config/fahrer`: `{ list:[ { id, name, phone, role:'stamm'|'springer', active, uid:null } ] }`, gepflegt vom Admin. `uid` ist `user.id()` des Kontos: Der Fahrer wählt beim ersten Öffnen „Ich bin …“, der Admin bestätigt die Verknüpfung (oder setzt sie selbst).
+- Die Tourenliste (10.6) bekommt je Wochentag einen Stammfahrer: `list[i].driver = { 0..6: fahrerId }`.
+- Ausnahmen je Tag `einteilung/<Datum>`: `{ [tourKey]: { driver, reason:'urlaub'|'krank'|'vertretung'|'notdienst'|'aufgeteilt', note, by, at } }`.
+- Selektor `plan(state, date)` → je Tour des Tages der Soll-Fahrer (Ausnahme vor Stammfahrer).
+- Neuer Admin-Reiter „Fahrer“: Liste mit Anlegen und Bearbeiten, Wochenraster Tour × Wochentag, Ausnahmen als Kalender.
+
+### 11.2 Heute (Ausbau)
+
+- Je Tour der Soll-Fahrer mit Knöpfen „Anrufen“ (`tel:`) und „WhatsApp“. Fährt jemand anderer als geplant, steht das dabei.
+- Eingecheckt heißt: Liste eingelesen (`status.phase` ab `da`). Ist bis zur Alarmzeit nicht eingecheckt, wird die Tour rot und bekommt „Ausschreiben“ und „Vergeben an …“ (11.3).
+
+### 11.3 Tour abgeben, ausschreiben, übernehmen, aufteilen
+
+- **Auslöser:** Der Fahrer gibt ab (Menü „Tour abgeben“, für heute oder einen späteren Tag, mit Grund) · der Admin nimmt sie ab · die Alarmzeit ist ohne Check-in verstrichen.
+- **Stand je Tag und Tour** `uebergabe/<Datum>_<tourKey>`: `{ state:'offen'|'ausgeschrieben'|'vergeben'|'aufgeteilt'|'erledigt', cause:'abgabe'|'admin'|'nicht_erschienen', from, to, parts:[ { fromNo, toNo, driver } ], history:[ { at, by, what } ] }`.
+- **Ausschreiben:** Jede Fahrer-App, die an dem Tag offen ist, zeigt ein Pop-up „Tour X ist offen – übernehmen?“. Wer zuerst annimmt, bekommt sie (lesen, prüfen, schreiben); der Admin sieht es sofort und kann es ändern.
+- **Vergeben:** Der Admin wählt einen Fahrer, Springer ohne eigene Tour an dem Tag stehen oben.
+- **Aufteilen:** Die Liste steht schon in Fahrreihenfolge, also wird sie in zusammenhängende Abschnitte geteilt. Jeden Abschnitt schlägt die App dem anwesenden Fahrer vor, dessen eigene Tour die meisten gleichen Postleitzahlen und Orte hat, und fügt ihn dort bei den Stopps derselben Postleitzahl ein (sonst am Ende). Echte Fahrzeiten statt Postleitzahl-Abgleich erst mit einem Kartendienst (eigener Server).
+- Dafür muss eine Tour zusätzliche Stopps aus einer fremden Tour tragen können (Stopp mit Herkunft `fromTour`); Packen und Fahren zeigen sie markiert.
+- Die übernommene Tour braucht ihre Liste. Wie sie zum Übernehmer kommt, ist offen (11.7).
+- Jede Übergabe wird mit Grund gespeichert, sie fließt in die Abrechnung (11.4).
+
+### 11.4 Abrechnung
+
+- **Tourbeleg:** Jede fertige echte Tour legt ihren Fahrtenbuch-Eintrag (8.2, ohne Kundendaten) zusätzlich zentral ab, `belege/<uid>`: Datum, Tour, Fahrer, Stopps, zugestellt, Stück, Verdienst, übernommen von.
+- **Reklamationen** (Admin), `reklamationen/<JJJJ-MM>`: Datum, Tour, Stopp und Adresse, Artikel, Menge, Betrag (Menge × Abzugspreis aus dem Produktkatalog oder frei eingegeben), Notiz. Aus einer Meldung „nicht zugestellt“ lässt sich eine Reklamation mit einem Tipp vorbereiten.
+- **Unter „Zentral“ einstellbar:** monatliche Softwaregebühr je Fahrer, Notdienst-Pauschale, Abzugspreis je Produkt. Keine echten Beträge im Code oder in Tests.
+- **Monatsabrechnung je Fahrer:** Stückvergütung (Satz und Mindestbetrag je Tour) − Softwaregebühr − Reklamationen − Notdienst-Pauschalen (die nicht gefahrene Tour bringt nichts) ± Korrekturen mit Notiz = Auszahlung.
+- **Neuer Admin-Reiter „Abrechnung“:** Monat wählen, alle Fahrer mit Summe, Einzelheiten je Fahrer, „Monat abschließen“ (Zahlen eingefroren), Export als PDF je Fahrer und als Tabelle (CSV). Jeder Fahrer sieht nur seine eigene Abrechnung (Regel `abrechnung/{self}`).
+- Ob daraus eine Gutschrift mit allen Pflichtangaben wird, klärt der Steuerberater des Partners. Die App liefert Zahlen und Export.
+
+### 11.5 Mehrere Betriebe (Voraussetzung für weitere Partner)
+
+- Jeder Franchise-Betrieb hat eigene Fahrer, Touren, Kartei und Produkte.
+- Die App zählt die zugestellten Stopps je Betrieb und Monat.
+- Sinnvoll erst mit der eigenen Website.
+
+### 11.6 Was im Artefakt geht und was die eigene Website braucht
+
+| | Artefakt | eigene Website |
+|---|---|---|
+| Fahrer, Einteilung, Reklamationen, Abrechnung (Admin-Seite) | ja | ja |
+| Stand, Belege und Übernahmen der Fahrer | nur von Fahrern, die zentral speichern dürfen | von allen |
+| Ausschreibung | Pop-up bei offener App | dazu Push-Nachricht, auch bei geschlossener App |
+| Alarm zur Alarmzeit | nur, wenn jemand die App offen hat | Server prüft und benachrichtigt |
+| Anmeldung | Claude-Konto | E-Mail oder Telefon, ohne Claude |
+| Mehrere Betriebe | je Betrieb eine eigene Kopie | ein System, getrennte Betriebe |
+
+Logik und Oberfläche sprechen nur mit `platform.js`. Beim Umzug wird die Speicherschicht getauscht, der Rest bleibt. Neue Sammlungen brauchen beim Veröffentlichen neue Regeln.
+
+### 11.7 Reihenfolge und offene Fragen
+
+1. 11.1 Fahrer und Einteilung, dazu 11.2.
+2. 11.4 Abrechnung.
+3. 11.3 Übergabe: Pop-up, Vergeben, Aufteilen nach Postleitzahl.
+4. Eigene Website: Push, Alarm vom Server, Anmeldung ohne Claude, 11.5.
+
+Offen (vom Partner zu klären):
+- Wie kommt die Ausfahrliste zum Fahrer, und damit bei einer Übernahme zum Übernehmer?
+- Was bekommt, wer im Notdienst übernimmt: die normale Stückvergütung oder eine Pauschale?
+- Zu welchem Preis wird eine Reklamation abgezogen, und wer erfasst sie?
+- Wie rechnet der Partner heute ab, und in welcher Form braucht er das Ergebnis?
