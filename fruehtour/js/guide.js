@@ -120,7 +120,7 @@
       text: trMark('Der Katalog mit Fotos und Beschreibungen. Oben steht, bei wie vielen Produkten noch ein Foto fehlt.'),
       enter: at('fertig', 'admin', { admin: true, adminTab: 'produkte' }) },
     { ch: trMark('Admin'), title: trMark('Zentrale Vorgaben'), target: 'zentral-form',
-      text: trMark('Startadresse der Bäckerei, Vergütung je Stück und Mindestbetrag gelten für alle Fahrer, die nichts Eigenes eingestellt haben.'),
+      text: trMark('Startadresse der Bäckerei, Vergütung je Stück und Mindestbetrag gelten für alle Fahrer. Einen eigenen Satz für einzelne Fahrer legst du unter „Fahrer“ fest.'),
       enter: at('fertig', 'admin', { admin: true, adminTab: 'zentral' }) },
     { ch: trMark('Ende'), title: trMark('Das war die Führung'), target: '',
       text: trMark('Zum Ausprobieren: am Start „Beispiel-Tour laden“ und einfach durchklicken. Die Führung findest du jederzeit im Menü.'),

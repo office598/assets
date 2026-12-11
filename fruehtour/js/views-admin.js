@@ -282,7 +282,7 @@
       <button type="button" class="btn primary block" id="z-save" disabled=${busy} onClick=${save}>Speichern</button>
       ${saved === 'zentral' ? html`<${Note} tone="ok" icon="check">Zentral gespeichert.</${Note}>` : null}
       ${saved === 'lokal' ? html`<${Note} tone="warn" icon="alert">Nur auf diesem Gerät gespeichert. Die anderen Fahrer sehen es noch nicht.</${Note}>` : null}
-      <p class="hint">Diese Vorgaben gelten für alle, die in den Einstellungen nichts Eigenes eingetragen haben.</p>
+      <p class="hint">Die Startadresse gilt für alle, die in den Einstellungen keine eigene eingetragen haben. Die Vergütung gilt für alle Fahrer, außer du legst unter „Fahrer“ einen eigenen Satz fest.</p>
       <hr class="rule" />
       <${TourenForm} s=${s} />
     </div>`;

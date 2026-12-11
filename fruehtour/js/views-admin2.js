@@ -202,22 +202,27 @@
     const s = App.useStore();
     const team = s.team || { list: [] };
     const cur = fahrerId ? team.list.find(f => f.id === fahrerId) : null;
-    const [f, setF] = useState(() => ({ name: cur ? cur.name : '', role: cur ? cur.role : 'stamm', phone: cur ? ((s.phones || {})[cur.id] || '') : '', active: cur ? cur.active : true, fee: cur ? cur.fee : true }));
+    const [f, setF] = useState(() => ({ name: cur ? cur.name : '', role: cur ? cur.role : 'stamm', phone: cur ? ((s.phones || {})[cur.id] || '') : '', pp: cur ? U.moneyIn(((s.rates || {})[cur.id] || {}).perPiece) : '', min: cur ? U.moneyIn(((s.rates || {})[cur.id] || {}).minPerTour) : '', active: cur ? cur.active : true, fee: cur ? cur.fee : true }));
     const [err, setErr] = useState('');
     const [busy, setBusy] = useState(false);
     const set = (k, v) => { setF(Object.assign({}, f, { [k]: v })); setErr(''); };
-    const write = async (entry, phone) => {
+    const central = (s.central && s.central.pay) || {};
+    const write = async (entry, phone, rate) => {
       const list = cur ? team.list.map(x => x.id === entry.id ? entry : x) : team.list.concat([entry]);
       const phones = Object.assign({}, s.phones || {}); if (phone != null) phones[entry.id] = phone;
-      return A.saveTeam({ list, phones });
+      const p = { list, phones };
+      if (rate !== undefined) { p.rates = { [entry.id]: rate }; p.mirror = [entry.id]; }
+      return A.saveTeam(p);
     };
     const save = async () => {
       const name = f.name.trim();
       if (!name) { setErr('Bitte einen Namen eintragen.'); return; }
       if (!cur && team.list.length >= 60) { setErr('Mehr als 60 Fahrer gehen nicht.'); return; }
+      const pp = M().parseMoney(f.pp), mn = M().parseMoney(f.min);
+      if ((f.pp.trim() && (pp == null || pp < 0)) || (f.min.trim() && (mn == null || mn < 0))) { setErr('Bitte einen gültigen Betrag eintragen, z. B. 0,50.'); return; }
       if (busy) return; setBusy(true);
       try {
-        const ok = await write({ id: cur ? cur.id : M().uid('f'), name, role: f.role, active: f.active, uid: cur ? cur.uid : '', fee: f.fee }, f.phone.trim());
+        const ok = await write({ id: cur ? cur.id : M().uid('f'), name, role: f.role, active: f.active, uid: cur ? cur.uid : '', fee: f.fee }, f.phone.trim(), { perPiece: pp, minPerTour: mn });
         U.toast(ok ? 'Gespeichert' : 'Das hat nicht geklappt.', ok ? {} : { bad: true });
         if (ok) close();
       } finally { setBusy(false); }
@@ -234,6 +239,9 @@
         <${Field} id="adm-driver-name" label="Name" hint=${err ? html`<span role="alert" style="color:var(--bad);font-weight:600">${err}</span>` : null}><input class="input" id="adm-driver-name" maxlength="60" autocomplete="off" value=${f.name} onInput=${e => set('name', e.target.value)} /></${Field}>
         <div class="field"><span class="lbl">Rolle</span><${Seg} label="Rolle" value=${f.role} onChange=${v => set('role', v)} options=${[{ value: 'stamm', label: 'Stammfahrer' }, { value: 'springer', label: 'Springer' }]} /></div>
         <${Field} id="adm-driver-phone" label="Telefon (nur für Admins sichtbar)"><input class="input" id="adm-driver-phone" inputmode="tel" autocomplete="off" placeholder="z. B. +43 660 0000001" value=${f.phone} onInput=${e => set('phone', e.target.value)} /></${Field}>
+        <div class="row top"><div class="grow"><${Field} id="adm-driver-pp" label="Eigener Satz je Stück (€)"><input class="input" id="adm-driver-pp" inputmode="decimal" autocomplete="off" placeholder=${central.perPiece != null ? 'zentral: ' + U.moneyIn(central.perPiece) : 'z. B. 0,50'} value=${f.pp} onInput=${e => set('pp', e.target.value)} /></${Field}></div>
+          <div class="grow"><${Field} id="adm-driver-min" label="Eigener Mindestbetrag je Tour (€)"><input class="input" id="adm-driver-min" inputmode="decimal" autocomplete="off" placeholder=${central.minPerTour != null ? 'zentral: ' + U.moneyIn(central.minPerTour) : 'z. B. 40'} value=${f.min} onInput=${e => set('min', e.target.value)} /></${Field}></div></div>
+        <p class="hint" style="margin:0">Leer gelassen gilt die zentrale Vorgabe aus „Zentral“.</p>
         <${Switch} id="adm-driver-active" on=${f.active} onChange=${v => set('active', v)} label="Aktiv" sub="Nur aktive Fahrer stehen zur Auswahl." />
         <${Switch} id="adm-driver-fee" on=${f.fee} onChange=${v => set('fee', v)} label="Softwaregebühr abziehen" sub="Einmal im Monat, wenn der Fahrer mindestens eine Tour hatte." />
         ${cur ? html`<div class="stack-s"><div class="row wrapr" style="gap:6px">${cur.uid ? html`<${Chip} tone="ok" icon="check">mit Konto verknüpft</${Chip}>` : html`<${Chip}>noch kein Konto</${Chip}>`}</div>
@@ -296,7 +304,7 @@
             ${phones[f.id] ? html`<span class="s" style="display:block">${phones[f.id]}</span>` : null}
             <span class="row wrapr" style="gap:6px;margin-top:4px"><${Chip} tone=${f.role === 'springer' ? 'info' : ''}>${f.role === 'springer' ? 'Springer' : 'Stamm'}</${Chip}>
               ${f.uid ? html`<${Chip} tone="ok" icon="check">verknüpft</${Chip}>` : html`<${Chip}>kein Konto</${Chip}>`}
-              ${f.active ? null : html`<${Chip} tone="warn">inaktiv</${Chip}>`}${f.fee ? null : html`<${Chip} tone="info">ohne Softwaregebühr</${Chip}>`}</span></span><${Icon} n="edit" /></button></li>`)}</ul>`
+              ${(s.rates || {})[f.id] ? html`<${Chip} tone="info">eigener Satz</${Chip}>` : null}${f.active ? null : html`<${Chip} tone="warn">inaktiv</${Chip}>`}${f.fee ? null : html`<${Chip} tone="info">ohne Softwaregebühr</${Chip}>`}</span></span><${Icon} n="edit" /></button></li>`)}</ul>`
           : html`<p class="muted">Noch keine Fahrer. Lege sie an, dann kannst du sie einteilen und abrechnen.</p>`}
         <button type="button" class="btn block" id="adm-driver-add" disabled=${!write} onClick=${() => U.showSheet(DriverSheet, { fahrerId: '' })}><${Icon} n="plus" />Fahrer hinzufügen</button></section>
       <hr class="rule" />

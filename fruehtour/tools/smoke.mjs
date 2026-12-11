@@ -513,13 +513,22 @@ function stepper(page, errs) {
     if (km !== 70.5) throw new Error('kmDriven ' + km);
     if (!/70,5 km/.test(await text('#km-tile')) || !/eingegeben/.test(await text('#km-tile'))) throw new Error('Kachel: ' + await text('#km-tile'));
   });
-  // Vergütung eintragen
-  await click('Vergütung eintragen', '#earn-tile'); await expect('einstellungen');
-  await step('Vergütung', async () => {
-    await page.fill('#set-pp', '0,5'); await page.locator('#set-min').click(); await page.fill('#set-min', '40'); await page.locator('#set-pp').click(); await page.waitForTimeout(200);
-    const pay = await page.evaluate(() => App.store.getState().settings.pay);
-    if (pay.perPiece !== 0.5 || pay.minPerTour !== 40) throw new Error(JSON.stringify(pay));
-    if ((await page.inputValue('#set-pp')) !== '0,50') throw new Error('Feld: ' + await page.inputValue('#set-pp'));
+  // Vergütung: ohne Satz nur ein Hinweis, kein Sprung in die Einstellungen
+  await step('Verdienst-Kachel ohne Satz', async () => {
+    const t = await text('#earn-tile');
+    if (!/Die Vergütung legt der Admin fest\./.test(t)) throw new Error('Kachel: ' + t);
+    if (await page.locator('button#earn-tile').count()) throw new Error('Kachel ist noch ein Knopf');
+  });
+  await page.evaluate(() => App.actions.go('einstellungen')); await expect('einstellungen');
+  await step('Vergütung: nur Text, kein Eingabefeld', async () => {
+    if (await page.locator('#set-pp, #set-min').count()) throw new Error('Eingabefelder für die Vergütung sind noch da');
+    const t0 = await text('#set-pay-info');
+    if (t0.trim() !== 'Die Vergütung legt der Admin fest.') throw new Error('ohne zentralen Satz: ' + t0);
+    await page.evaluate(() => App.store.setState({ central: { start: { label: '', address: '' }, pay: { perPiece: 0.5, minPerTour: 40 }, contact: { whatsapp: '' }, updatedAt: Date.now(), by: 'Test' } })); await page.waitForTimeout(300);
+    const t1 = await text('#set-pay-info');
+    if (!/0,50 € je Stück, mindestens 40,00 € je Tour\./.test(t1) || !/Die Vergütung legt der Admin fest\./.test(t1)) throw new Error('mit zentralem Satz: ' + t1);
+    const own = await page.evaluate(() => 'pay' in App.store.getState().settings);
+    if (own) throw new Error('settings.pay existiert noch');
   });
   await click('Zurück', '#back'); await expect('fertig');
   await step('Rechnung', async () => { const c = await text('#earn-calc'); if (!/Stück × 0,50 € = /.test(c)) throw new Error(c); });
@@ -1037,6 +1046,29 @@ if (mock) {
     if (!b || !b.days[TODAY + '_tourost'] || b.days[TODAY + '_tourost'].pieces !== 100) throw new Error(JSON.stringify(b));
     if (!/48,00 €/.test(await text('#adm-sum-total'))) throw new Error('Summe: ' + await text('#adm-abrechnung'));
     if (!/von Hand/.test(await text('#adm-rows')) || !/bearbeitet/.test(await text('#adm-rows'))) throw new Error('Chips');
+  });
+  await step('Eigener Satz im Fahrerblatt: Abrechnung rechnet damit, leer = zentral', async () => {
+    const tm = await doc('team/fahrer'), idA = tm.list[0].id;
+    await page.evaluate(() => App.actions.setAdminTab('fahrer')); await page.waitForTimeout(500);
+    await page.locator('#adm-driver-list [data-id="' + idA + '"]').click(); await page.waitForSelector('#adm-driver-pp', { timeout: 3000 });
+    if ((await page.locator('#adm-driver-pp').getAttribute('placeholder')) !== 'zentral: 0,50') throw new Error('Platzhalter: ' + await page.locator('#adm-driver-pp').getAttribute('placeholder'));
+    await page.fill('#adm-driver-pp', 'abc'); await page.locator('#adm-driver-save').click(); await page.waitForTimeout(300);
+    if (!/gültigen Betrag/.test(await text(dlg)) || (await doc('intern/kontakt')).rates && Object.keys((await doc('intern/kontakt')).rates).length) throw new Error('ungültiger Betrag nicht abgelehnt');
+    await page.fill('#adm-driver-pp', '0,60'); await page.locator('#adm-driver-save').click(); await page.waitForTimeout(600);
+    const k = await doc('intern/kontakt');
+    if (!k.rates || k.rates[idA].perPiece !== 0.6 || k.rates[idA].minPerTour !== null) throw new Error('rates: ' + JSON.stringify(k));
+    if (!/eigener Satz/.test(await text('#adm-driver-list'))) throw new Error('Chip „eigener Satz“ fehlt');
+    await page.evaluate(() => App.actions.setAdminTab('abrechnung')); await page.waitForTimeout(700);
+    if (!/58,00 €/.test(await text('#adm-sum-total'))) throw new Error('Summe mit eigenem Satz: ' + await text('#adm-sum-total'));
+    // wieder leeren: zentrale Vorgabe gilt
+    await page.evaluate(() => App.actions.setAdminTab('fahrer')); await page.waitForTimeout(500);
+    await page.locator('#adm-driver-list [data-id="' + idA + '"]').click(); await page.waitForSelector('#adm-driver-pp', { timeout: 3000 });
+    if ((await page.locator('#adm-driver-pp').inputValue()) !== '0,60') throw new Error('Feld nicht gefüllt');
+    await page.fill('#adm-driver-pp', ''); await page.locator('#adm-driver-save').click(); await page.waitForTimeout(600);
+    const k2 = await doc('intern/kontakt');
+    if (k2.rates && Object.keys(k2.rates).length) throw new Error('rates nicht leer: ' + JSON.stringify(k2));
+    await page.evaluate(() => App.actions.setAdminTab('abrechnung')); await page.waitForTimeout(700);
+    if (!/48,00 €/.test(await text('#adm-sum-total'))) throw new Error('Summe zurück: ' + await text('#adm-sum-total'));
   });
   await step('Reklamation erfassen, Summe', async () => {
     await page.locator('#adm-rekl-add').click(); await page.waitForSelector('#adm-rekl-form', { timeout: 3000 });

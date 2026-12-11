@@ -92,7 +92,7 @@
     return {
       name: '', start: { label: '', address: '' }, home: { address: '' }, navApp: 'google',
       speak: false, theme: 'auto', deadline: { weekday: '06:30', weekend: '08:30' }, setupDone: false,
-      pay: { perPiece: null, minPerTour: null }, guideSeen: false, packReverse: false,
+      guideSeen: false, packReverse: false,
       lang: '' // '' = Sprache des Geräts, sonst 'de', 'en', …
     };
   }
@@ -229,7 +229,7 @@
       products: {}, central: null, reports: [], reportsState: 'aus', history: [], adminTab: 'heute',
       tourList: null, dayDate: todayISO(), dayStatus: [], dayStatusState: 'aus',
       // Admin 1 (PLAN 11): Fahrer, Einteilung, Listen, Übergabe, Abrechnung
-      team: null, phones: {}, claims: [], myClaim: null, einteilung: {}, lists: {}, handovers: {}, offerDismissed: {},
+      team: null, phones: {}, rates: {}, claims: [], myClaim: null, einteilung: {}, lists: {}, handovers: {}, offerDismissed: {},
       ledger: {}, ledgerState: 'aus', billingMonth: todayISO().slice(0, 7), statement: null,
       adminUnlocked: false, demo: false, guide: null, guideView: null
     };
@@ -531,7 +531,14 @@
     return null;
   }
   function cleanPhone(v) { return String(v == null ? '' : v).replace(/[^0-9+()\/\- ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30); }
-  // raw -> { phones:{ [fahrerId]: '+43…' }, updatedAt, by }
+  // eigener Satz eines Fahrers { perPiece, minPerTour } (je Feld Zahl >= 0 oder null; je Stück bis 4 Nachkommastellen wie 0,375, Mindestbetrag auf Cent); beide leer -> null
+  function normRate(r) {
+    if (!r || typeof r !== 'object') return null;
+    var pp = validMoney(typeof r.perPiece === 'number' ? Math.round(r.perPiece * 10000) / 10000 : null), mn = validMoney(typeof r.minPerTour === 'number' ? cents(r.minPerTour) : null);
+    if (pp == null && mn == null) return null;
+    return { perPiece: pp, minPerTour: mn };
+  }
+  // raw -> { phones:{ [fahrerId]: '+43…' }, rates:{ [fahrerId]: { perPiece, minPerTour } }, updatedAt, by }
   function normPhones(raw) {
     raw = raw || {};
     var src = raw.phones && typeof raw.phones === 'object' ? raw.phones : {}, out = {}, n = 0;
@@ -539,7 +546,12 @@
       var id = str(k).slice(0, 60), p = cleanPhone(src[k]);
       if (id && p && n < 80) { out[id] = p; n += 1; }
     });
-    var res = { phones: out, updatedAt: ts(raw.updatedAt) || 0, by: str(raw.by).slice(0, 80) };
+    var rsrc = raw.rates && typeof raw.rates === 'object' ? raw.rates : {}, rates = {}, m = 0;
+    Object.keys(rsrc).forEach(function (k) {
+      var id = str(k).slice(0, 60), r = normRate(rsrc[k]);
+      if (id && r && m < 80) { rates[id] = r; m += 1; }
+    });
+    var res = { phones: out, rates: rates, updatedAt: ts(raw.updatedAt) || 0, by: str(raw.by).slice(0, 80) };
     if (raw.unsynced) res.unsynced = true;
     return res;
   }
@@ -690,16 +702,15 @@
   function emptyLedger(ym) { return normLedger({ month: ym }, ym); }
 
   // ---------- Rechnung (PLAN 11.6), rein ----------
-  // ledger: Monatsbuch; ctx: { team, pay:{perPiece,minPerTour}, billing:{feeMonth,penalty,bonus}, tourList, today }
+  // ledger: Monatsbuch; ctx: { team, pay:{perPiece,minPerTour} (zentral), rates:{ [fahrerId]: {perPiece,minPerTour} }, billing:{feeMonth,penalty,bonus}, tourList, today }
   // Beträge sind positive Größen (pay, bonus, penalties, fee, reklamationen); korrekturen mit Vorzeichen;
   // total = pay + bonus − penalties − fee − reklamationen + korrekturen, alles auf Cent gerundet.
   function validMoney(v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? v : null; }
   function billing(ledger, ctx) {
     ledger = ledger || emptyLedger(''); ctx = ctx || {};
     var pay = ctx.pay || {}, bl = ctx.billing || {}, team = ctx.team || null;
-    var perPiece = validMoney(pay.perPiece), minPerTour = validMoney(pay.minPerTour) || 0;
+    var rates = ctx.rates || {}, unknownRow = false;
     var feeMonth = validMoney(bl.feeMonth) || 0, penaltyAmt = validMoney(bl.penalty) || 0, bonusAmt = validMoney(bl.bonus) || 0;
-    var known = perPiece != null;
     var groups = {}, order = [];
     function grp(id, name) {
       var key = id ? id : 'n:' + normKey(name || '');
@@ -715,7 +726,12 @@
       .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.title < b.title ? -1 : a.title > b.title ? 1 : 0; });
     rows.forEach(function (r) {
       var g = grp(r.driver, r.driverName);
-      var amount = known ? Math.max(cents(r.pieces * perPiece), minPerTour) : 0;
+      var own = rates[r.driver] || {}, perPiece = validMoney(own.perPiece), minPerTour;
+      if (perPiece == null) perPiece = validMoney(pay.perPiece);
+      minPerTour = validMoney(own.minPerTour);
+      if (minPerTour == null) minPerTour = validMoney(pay.minPerTour) || 0;
+      if (perPiece == null) unknownRow = true;
+      var amount = perPiece != null ? Math.max(cents(r.pieces * perPiece), minPerTour) : 0;
       g.tours += 1; g.pieces += r.pieces; g.pay = cents(g.pay + amount);
       g.lines.push({ kind: 'tour', date: r.date, text: r.title + ' · ' + r.pieces + ' Stück' + (r.guess ? ' (Fahrer geschätzt)' : ''), amount: amount });
       var tk = r.takeover;
@@ -761,6 +777,7 @@
     });
     var sums = { tours: 0, pieces: 0, pay: 0, bonus: 0, penalties: 0, fee: 0, reklamationen: 0, korrekturen: 0, total: 0 };
     drivers.forEach(function (d) { Object.keys(sums).forEach(function (k) { sums[k] = k === 'tours' || k === 'pieces' ? sums[k] + d[k] : cents(sums[k] + d[k]); }); });
+    var known = rows.length ? !unknownRow : validMoney(pay.perPiece) != null;
     return { month: ledger.month, known: known, drivers: drivers, sums: sums, missing: missingDays(ledger, ctx), open: { klaerung: klaerung } };
   }
   // Tage des Monats bis heute, an denen eine Tour der Liste fährt, aber keine Zeile im Monatsbuch steht
@@ -856,11 +873,11 @@
       closedAt: ts(raw.closedAt)
     };
   }
-  // raw -> { months:{ [JJJJ-MM]: Auszug } } (höchstens 24 Monate)
+  // raw -> { months:{ [JJJJ-MM]: Auszug }, rate:{perPiece,minPerTour}|null } (höchstens 24 Monate; rate = eigener Satz, vom Admin gespiegelt)
   function normAuszug(raw) {
     var src = raw && raw.months && typeof raw.months === 'object' ? raw.months : {}, months = {};
     Object.keys(src).filter(isMonth).sort().reverse().slice(0, 24).forEach(function (ym) { months[ym] = normAuszugMonth(src[ym], ym); });
-    return { months: months };
+    return { months: months, rate: normRate(raw && raw.rate) };
   }
   // Rechnung eines Fahrers -> Auszug
   function auszugFrom(driver, ym, closedAt) {
@@ -915,7 +932,7 @@
     normTourList: normTourList, normStatus: normStatus, normAlarm: normAlarm, DEFAULT_ALARM: DEFAULT_ALARM,
     // Admin 1
     isISO: isISO, isMonth: isMonth, isoFromDE: isoFromDE, dateDE: dateDE, monthOf: monthOf, addDays: addDays, weekdayOf: weekdayOf, daysOfMonth: daysOfMonth, nextMonth: nextMonth, monthLabel: monthLabel, cents: cents, parseSigned: parseSigned,
-    normTeam: normTeam, normPhones: normPhones, normClaim: normClaim, normException: normException, normEinteilung: normEinteilung, normListe: normListe, normHandover: normHandover,
+    normTeam: normTeam, normPhones: normPhones, normRate: normRate, normClaim: normClaim, normException: normException, normEinteilung: normEinteilung, normListe: normListe, normHandover: normHandover,
     normLedgerRow: normLedgerRow, normReklamation: normReklamation, normKorrektur: normKorrektur, normLedger: normLedger, emptyLedger: emptyLedger, rowKey: rowKey,
     normAuszug: normAuszug, normAuszugMonth: normAuszugMonth, auszugFrom: auszugFrom,
     fahrerById: fahrerById, fahrerByUid: fahrerByUid, fahrerByName: fahrerByName, plan: plan, billing: billing, missingDays: missingDays,

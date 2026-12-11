@@ -1099,7 +1099,7 @@
   });
   var phones = singleDoc({
     name: 'intern', docPath: 'intern/kontakt', lsKey: PHONES_LS, clean: function (h) { return M.normPhones(h); },
-    toDoc: function (h) { return { phones: h.phones, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
+    toDoc: function (h) { return { phones: h.phones, rates: h.rates || {}, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
   });
 
   // ----- „Ich bin …“ (claims/<uid>) -----
@@ -1259,6 +1259,20 @@
       var r = await writeChain(path, async function () {
         var cur = M.normAuszug(await repGet(path));
         if (entry) cur.months[ym] = M.normAuszugMonth(entry, ym); else delete cur.months[ym];
+        return ns.db.doc(path).set(M.normAuszug(cur));
+      });
+      return r.ok ? { ok: true } : { ok: false, reason: failReason(r) };
+    },
+    // eigenen Satz des Fahrers spiegeln (rate:{perPiece,minPerTour} oder null), ohne die Monate anzutasten -> { ok, reason }
+    setRate: async function (uid, rate) {
+      var no = noWrite(); if (no) return no;
+      if (!uid) return { ok: false, reason: 'invalid' };
+      var path = 'auszug/' + uid, rt = M.normRate(rate);
+      var r = await writeChain(path, async function () {
+        var raw = await repGet(path);
+        if (!raw && !rt) return null;
+        var cur = M.normAuszug(raw);
+        cur.rate = rt;
         return ns.db.doc(path).set(M.normAuszug(cur));
       });
       return r.ok ? { ok: true } : { ok: false, reason: failReason(r) };

@@ -398,22 +398,22 @@ await t('Beträge: parseMoney, fmtMoney, fmtKm', () => {
   eq([M.fmtKm(74), M.fmtKm(74.5), M.fmtKm(null)], ['74 km', '74,5 km', '']);
 });
 await t('earnings: unter/über dem Mindestbetrag und ohne Satz', () => {
+  const pay = (perPiece, minPerTour) => ({ central: { start: { label: '', address: '' }, pay: { perPiece, minPerTour }, contact: { whatsapp: '' } } });
   const st = storeWith(tourWith(10)); // 20 Stück
   const s = () => st.getState();
   eq(S.earnings(s()).known, false);
   eq(S.earnings(s()).pieces, 20);
-  st.actions.setSettings({ pay: { perPiece: '0,50', minPerTour: '40' } });
-  eq(s().settings.pay, { perPiece: 0.5, minPerTour: 40 });
+  st.setState(pay(0.5, 40));
   eq(S.earnings(s()), { pieces: 20, perPiece: 0.5, raw: 10, min: 40, total: 40, minApplied: true, known: true });
-  const big = storeWith(tourWith(100)); big.actions.setSettings({ pay: { perPiece: 0.5, minPerTour: 40 } });
+  const big = storeWith(tourWith(100)); big.setState(pay(0.5, 40));
   eq(S.earnings(big.getState()), { pieces: 200, perPiece: 0.5, raw: 100, min: 40, total: 100, minApplied: false, known: true });
-  big.actions.setSettings({ pay: { perPiece: 0.33 } });
+  big.setState(pay(0.33, 40));
   eq(S.earnings(big.getState()).raw, 66, 'auf Cent gerundet');
   eq(S.earnings(big.getState(), tourWith(1)).pieces, 2, 'andere Tour');
-  big.actions.setSettings({ pay: { perPiece: '' } });
+  big.setState(pay(null, 40));
   eq(S.earnings(big.getState()).known, false);
 });
-await t('eff: eigene Einstellung vor zentraler Vorgabe', () => {
+await t('eff: Vergütung nur vom Admin (eigener Satz je Feld vor zentral); settings.pay zählt nicht', () => {
   mem.clear();
   const st = fresh();
   const central = { start: { label: 'Zentrale Backstube', address: 'Zentralweg 1, 5301 Eugendorf' }, pay: { perPiece: 0.4, minPerTour: 30 }, contact: { whatsapp: '+43 660 000000' } };
@@ -422,10 +422,21 @@ await t('eff: eigene Einstellung vor zentraler Vorgabe', () => {
   eq(S.eff(s()), { start: central.start, perPiece: 0.4, minPerTour: 30, whatsapp: '+43 660 000000' });
   ok(S.navUrlTo(s(), 'start').indexOf('Zentralweg') > 0, 'zentrale Startadresse');
   st.actions.setSettings({ start: { label: 'Meine', address: 'Eigenweg 2' }, pay: { perPiece: 0.55 } });
-  eq(S.eff(s()), { start: { label: 'Meine', address: 'Eigenweg 2' }, perPiece: 0.55, minPerTour: 30, whatsapp: '+43 660 000000' });
+  eq(S.eff(s()), { start: { label: 'Meine', address: 'Eigenweg 2' }, perPiece: 0.4, minPerTour: 30, whatsapp: '+43 660 000000' }, 'settings.pay wird ignoriert');
+  eq('pay' in s().settings, false, 'setSettings legt kein pay an');
+  eq(S.eff(Object.assign({}, s(), { settings: Object.assign({}, s().settings, { pay: { perPiece: 9, minPerTour: 9 } }) })).perPiece, 0.4, 'auch ein altes pay zählt nicht');
   ok(S.navUrlTo(s(), 'start').indexOf('Eigenweg') > 0);
+  st.setState({ statement: { months: {}, rate: { perPiece: 0.6, minPerTour: null } } });
+  eq([S.eff(s()).perPiece, S.eff(s()).minPerTour], [0.6, 30], 'je Feld: eigener Satz, sonst zentral');
+  st.setState({ statement: { months: {}, rate: { perPiece: null, minPerTour: 20 } } });
+  eq([S.eff(s()).perPiece, S.eff(s()).minPerTour], [0.4, 20]);
+  st.setState({ statement: { months: {}, rate: { perPiece: -1, minPerTour: 'x' } } });
+  eq([S.eff(s()).perPiece, S.eff(s()).minPerTour], [0.4, 30], 'ungültig -> zentral');
+  st.setState({ statement: null });
   eq(S.eff({ settings: M.defaultSettings(), central: null }), { start: { label: '', address: '' }, perPiece: null, minPerTour: null, whatsapp: '' });
+  eq(S.eff({ settings: M.defaultSettings(), central: null, statement: { months: {}, rate: { perPiece: 0.7, minPerTour: null } } }).perPiece, 0.7, 'eigener Satz auch ohne zentrale Vorgabe');
   eq(S.navUrlTo({ settings: M.defaultSettings(), central: null }, 'start'), '');
+  eq('pay' in M.defaultSettings(), false);
 });
 await t('distance und duration', () => {
   const tr = tourWith(2); tr.km = 63;
@@ -441,7 +452,7 @@ await t('distance und duration', () => {
 await t('history: Abschluss, Beispiel nicht, monthStats, removeHistory', () => {
   mem.clear();
   const st = fresh(), a = st.actions, s = () => st.getState();
-  a.setSettings({ pay: { perPiece: 0.5, minPerTour: 40 } });
+  st.setState({ central: { start: { label: '', address: '' }, pay: { perPiece: 0.5, minPerTour: 40 }, contact: { whatsapp: '' } } });
   a.newEmptyTour();
   const id1 = a.addStop(null), id2 = a.addStop(id1);
   a.updateStop(id1, { address: 'Probeweg 2', plz: '5201', city: 'Seekirchen', name: 'Muster, Ida' });
@@ -476,7 +487,7 @@ await t('Laden eines alten Speicherstands', () => {
   mem.clear();
   const old = {
     v: 1, screen: 'fahren', savedAt: 1,
-    settings: { name: 'Alt', start: { label: 'B', address: 'Altweg 1' }, home: { address: '' }, navApp: 'waze', speak: true, theme: 'dark', deadline: { weekday: '06:00', weekend: '08:00' }, setupDone: true },
+    settings: { name: 'Alt', start: { label: 'B', address: 'Altweg 1' }, home: { address: '' }, pay: { perPiece: 0.9, minPerTour: 9 }, navApp: 'waze', speak: true, theme: 'dark', deadline: { weekday: '06:00', weekend: '08:00' }, setupDone: true },
     lastTour: { date: '2026-11-20', title: 'Alte Tour', stops: 12, done: 11, problems: 1, startedAt: 1000000, finishedAt: 1000000 + 70 * 60000 },
     tour: { id: 't1', title: 'Alt', date: '2026-11-21', depot: '', km: 50, partner: '', sample: false, totals: [], phase: 'fahren', mode: 'etappen', etappeStart: 10, etappeNav: 's1', load: {}, startedAt: 5, finishedAt: null, suggestion: null, readTier: 'default', history: [],
       stops: [{ id: 's1', no: 1, address: 'Altweg 3', plz: '5201', city: 'Ort', name: 'A, B', note: '', isNew: false, items: [{ name: 'Semmel', qty: 2, packed: false }], unsure: '', cut: false, status: 'problem', doneAt: 7, problem: 'zu', helpKey: 'altweg35201' },
@@ -484,7 +495,7 @@ await t('Laden eines alten Speicherstands', () => {
   };
   mem.set('fruehtour-v1', JSON.stringify(old));
   const s = fresh().getState();
-  eq(s.settings.pay, { perPiece: null, minPerTour: null }); eq(s.settings.navApp, 'waze');
+  eq('pay' in s.settings, false); eq(s.settings.navApp, 'waze');
   eq(s.tour.kmDriven, null);
   eq(['mode' in s.tour, 'etappeStart' in s.tour, 'etappeNav' in s.tour], [false, false, false], 'Etappen-Felder alter Touren fallen weg');
   eq(s.tour.stops.map((x) => x.navAt), [null, null]);
@@ -2034,6 +2045,34 @@ await t('M.billing: Satz, Mindestbetrag, Zuschlag, Pauschale, Gebühr, Reklamati
   const r5 = M.billing(book1([row('2026-12-01', 'tournord', 'f3', 7), row('2026-12-02', 'toursued', 'f3', 3)]), { team: ctx1.team, pay: { perPiece: 0.335, minPerTour: 0 }, billing: {} });
   eq([r5.drivers[0].pay, r5.drivers[0].total], [3.36, 3.36], '7 × 0,335 = 2,345 -> 2,35 und 3 × 0,335 = 1,005 -> 1,01');
 });
+await t('Eigener Satz: Normalisierer behalten rates (intern/kontakt) und rate (auszug)', () => {
+  eq(M.normPhones({ phones: { f1: '+43 1' }, rates: { f1: { perPiece: '0,6', minPerTour: 35 }, f2: { perPiece: 0.7, minPerTour: null }, f3: { perPiece: null, minPerTour: null }, f4: { perPiece: -1, minPerTour: 'x' }, f5: 'x' } }).rates,
+    { f1: { perPiece: null, minPerTour: 35 }, f2: { perPiece: 0.7, minPerTour: null } }, 'nur Zahlen >= 0 je Feld; Einträge ohne Wert entfallen');
+  eq(M.normPhones({ rates: { f1: { perPiece: 0.6, minPerTour: 35 } } }).rates, { f1: { perPiece: 0.6, minPerTour: 35 } });
+  // je Stück bleibt genau (0,375 wird nicht auf Cent gerundet), der Mindestbetrag auf Cent
+  eq(M.normRate({ perPiece: 0.375, minPerTour: 40.004 }), { perPiece: 0.375, minPerTour: 40 });
+  eq(M.normPhones({}).rates, {}); eq(M.normPhones(null).rates, {});
+  eq(M.normAuszug({ months: {}, rate: { perPiece: 0.6, minPerTour: null } }).rate, { perPiece: 0.6, minPerTour: null });
+  eq([M.normAuszug({ months: {} }).rate, M.normAuszug({ rate: { perPiece: null, minPerTour: null } }).rate, M.normAuszug(null).rate], [null, null, null]);
+  eq(M.defaultState().rates, {});
+});
+await t('M.billing: eigener Satz je Fahrer und Feld, sonst zentral; ohne Satz je Zeile 0', () => {
+  const rows = [row('2026-12-01', 'tournord', 'f1', 100), row('2026-12-02', 'tournord', 'f2', 100), row('2026-12-03', 'tournord', 'f3', 10), row('2026-12-04', 'tournord', 'f2', 10)];
+  const rates = { f1: { perPiece: 0.6, minPerTour: null }, f2: { perPiece: null, minPerTour: 20 }, f3: { perPiece: 0.1, minPerTour: 5 } };
+  const r = M.billing(book1(rows), Object.assign({}, ctx1, { rates }));
+  const by = (id) => r.drivers.find((d) => d.fahrerId === id);
+  eq(by('f1').pay, 60, 'eigener Satz je Stück, Mindestbetrag zentral');
+  eq(by('f2').pay, 70, 'Satz zentral (50), eigener Mindestbetrag 20 (10 Stück = 5 -> 20)');
+  eq(by('f3').pay, 5, 'beide eigen: 10 × 0,10 = 1 -> Mindestbetrag 5');
+  eq(r.known, true);
+  const r2 = M.billing(book1([row('2026-12-01', 'tournord', 'f1', 100), row('2026-12-02', 'tournord', 'f2', 100)]), { team: ctx1.team, pay: {}, rates: { f1: { perPiece: 0.6, minPerTour: null } }, billing: {} });
+  eq([r2.drivers.find((d) => d.fahrerId === 'f1').pay, r2.drivers.find((d) => d.fahrerId === 'f2').pay, r2.known], [60, 0, false], 'ohne zentralen Satz: nur Fahrer mit eigenem Satz bekommen etwas');
+  const r3 = M.billing(book1([row('2026-12-01', 'tournord', 'f1', 100)]), { team: ctx1.team, pay: {}, rates: { f1: { perPiece: 0.6, minPerTour: null } }, billing: {} });
+  eq([r3.known, r3.drivers[0].pay], [true, 60]);
+  eq(M.billing(book1([row('2026-12-01', 'tournord', 'f1', 100)]), ctx1).drivers[0].pay, 50, 'ohne rates wie bisher');
+  eq(S.billingCtx({ rates: rates, central: { pay: { perPiece: 0.5 } } }).rates, rates);
+  eq(S.billingCtx({}).rates, {});
+});
 await t('M.billing: fehlende Tage laut Tourenliste', () => {
   const tl = M.normTourList({ list: [{ name: 'Tour Nord', days: ALLD }, { name: 'Tour Ost', days: [1] }] });
   const b = book1([row('2026-12-01', 'tournord', 'f1', 1), row('2026-12-02', 'tournord', 'f1', 1)]);
@@ -2217,6 +2256,69 @@ await t('Fahrer speichern: Liste, Telefonnummern getrennt (intern/kontakt), Ausn
   eq([mdb().has('einteilung/' + d), S.plan(s(), d).tournord.fahrerId], [false, ids[1]], 'Ausnahme entfernt');
   const dr = await mockStore({ level: 'interact' });
   eq([await dr.actions.setException(d, 'tournord', { driver: 'x' }), await dr.actions.saveTourList({ autoOffer: true })], [false, false]);
+});
+
+await t('Eigener Satz: saveTeam schreibt rates nach intern/kontakt und spiegelt rate nach auszug/<uid>, ohne months', async () => {
+  const au = { months: { '2026-11': { month: '2026-11', total: 12, tours: 1, pieces: 5, lines: [] } }, rate: null };
+  const st = await mockStore({ level: 'owner', userId: 'u_chef', seed: { 'team/fahrer': TEAM, 'intern/kontakt': { phones: { f1: '+43 660 000000' }, updatedAt: 1, by: 'x' }, 'auszug/u_a': au } }), a = st.actions, s = () => st.getState();
+  a.setSettings({ name: 'Chef' });
+  eq(s().rates, {});
+  const list = TEAM.list.map((f) => Object.assign({}, f));
+  eq(await a.saveTeam({ list, phones: { f1: '+43 660 000000' }, rates: { f1: { perPiece: 0.6, minPerTour: null }, f2: { perPiece: null, minPerTour: null } }, mirror: ['f1'] }), true); await wait(40);
+  eq(mdb().get('intern/kontakt').rates, { f1: { perPiece: 0.6, minPerTour: null } }, 'leerer Eintrag entfällt');
+  eq(mdb().get('intern/kontakt').phones, { f1: '+43 660 000000' });
+  eq(s().rates, { f1: { perPiece: 0.6, minPerTour: null } });
+  eq(mdb().get('auszug/u_a').rate, { perPiece: 0.6, minPerTour: null });
+  eq(mdb().get('auszug/u_a').months, M.normAuszug(au).months, 'months bleiben unberührt');
+  ok(!mdb().has('auszug/u_b'), 'Fahrer ohne Konto: nichts gespiegelt');
+  ok(!JSON.stringify(mdb().get('team/fahrer')).includes('0.6'), 'Satz nie im Team-Dokument');
+  // Telefonnummern speichern lässt den Satz stehen
+  eq(await a.saveTeam({ phones: { f1: '+43 660 111111' } }), true); await wait(40);
+  eq(mdb().get('intern/kontakt').rates, { f1: { perPiece: 0.6, minPerTour: null } }, 'rates bleiben bei phones-only');
+  // Satz entfernen: beide leer
+  eq(await a.saveTeam({ list, phones: { f1: '+43 660 111111' }, rates: { f1: { perPiece: null, minPerTour: null } }, mirror: ['f1'] }), true); await wait(40);
+  eq([mdb().get('intern/kontakt').rates, mdb().get('auszug/u_a').rate, Object.keys(mdb().get('auszug/u_a').months)], [{}, null, ['2026-11']]);
+  // Spiegel schlägt fehl: Speichern gelingt trotzdem
+  const origSet = P.auszug.setRate; P.auszug.setRate = async () => { throw new Error('kaputt'); };
+  try {
+    eq(await a.saveTeam({ list, phones: {}, rates: { f1: { perPiece: 0.8, minPerTour: 25 } }, mirror: ['f1'] }), true); await wait(40);
+  } finally { P.auszug.setRate = origSet; }
+  eq(mdb().get('intern/kontakt').rates, { f1: { perPiece: 0.8, minPerTour: 25 } });
+  // Fahrer ist kein Admin
+  const dr = await mockStore({ level: 'interact' });
+  eq(await dr.actions.saveTeam({ list: [], rates: { f1: { perPiece: 1, minPerTour: 1 } } }), false);
+});
+await t('Eigener Satz: Anfrage bestätigen spiegelt, „Verknüpfung lösen“ setzt rate auf null', async () => {
+  const seed = { 'team/fahrer': TEAM, 'intern/kontakt': { phones: {}, rates: { f2: { perPiece: 0.7, minPerTour: 30 } }, updatedAt: 1, by: 'x' },
+    'claims/u_new': { uid: 'u_new', fahrerId: 'f2', name: 'Neu', at: 5 }, 'claims/u_c': { uid: 'u_c', fahrerId: 'f3', name: 'C', at: 6 },
+    'auszug/u_a': { months: {}, rate: { perPiece: 0.9, minPerTour: null } } };
+  const st = await mockStore({ level: 'owner', userId: 'u_chef', seed }), a = st.actions, s = () => st.getState();
+  eq(s().rates, { f2: { perPiece: 0.7, minPerTour: 30 } });
+  eq(await a.confirmClaim('u_new', 'f2'), true); await wait(40);
+  eq(mdb().get('auszug/u_new'), { months: {}, rate: { perPiece: 0.7, minPerTour: 30 } });
+  eq(await a.confirmClaim('u_c', 'f3'), true); await wait(40);
+  ok(!mdb().has('auszug/u_c'), 'ohne Satz kein Dokument');
+  // Verknüpfung lösen (wie im Fahrerblatt): uid leer, Satz bleibt in intern/kontakt
+  const list = s().team.list.map((f) => f.id === 'f1' ? Object.assign({}, f, { uid: '' }) : Object.assign({}, f));
+  eq(await a.saveTeam({ list, phones: {} }), true); await wait(40);
+  eq([mdb().get('auszug/u_a').rate, mdb().get('team/fahrer').list[0].uid], [null, '']);
+  const list2 = s().team.list.map((f) => f.id === 'f2' ? Object.assign({}, f, { uid: '' }) : Object.assign({}, f));
+  eq(await a.saveTeam({ list: list2, phones: {} }), true); await wait(40);
+  eq([mdb().get('auszug/u_new').rate, mdb().get('intern/kontakt').rates], [null, { f2: { perPiece: 0.7, minPerTour: 30 } }]);
+  eq(await a.saveTeam({ list: list2, phones: {} }), true); await wait(20);
+});
+await t('Eigener Satz: auszug.write und setRate überschreiben sich nicht; Fahrer sieht state.statement.rate', async () => {
+  const seed = { 'team/fahrer': TEAM, 'auszug/u_a': { months: {}, rate: { perPiece: 0.9, minPerTour: 33 } } };
+  const dr = await mockStore({ level: 'interact', userId: 'u_a', seed });
+  eq(dr.getState().statement.rate, { perPiece: 0.9, minPerTour: 33 });
+  eq([S.eff(dr.getState()).perPiece, S.eff(dr.getState()).minPerTour], [0.9, 33], 'ohne zentrale Vorgabe zählt der eigene Satz');
+  const adm = await mockStore({ level: 'owner', userId: 'u_chef', seed });
+  eq((await P.auszug.write('u_a', '2026-11', { month: '2026-11', total: 3, tours: 1, pieces: 2, lines: [] })).ok, true);
+  eq(mdb().get('auszug/u_a').rate, { perPiece: 0.9, minPerTour: 33 }, 'Monat schreiben lässt den Satz stehen');
+  eq((await P.auszug.setRate('u_a', { perPiece: 1, minPerTour: null })).ok, true);
+  eq([Object.keys(mdb().get('auszug/u_a').months), mdb().get('auszug/u_a').rate], [['2026-11'], { perPiece: 1, minPerTour: null }]);
+  eq((await P.auszug.setRate('', null)).reason, 'invalid');
+  void adm;
 });
 
 // ---------- Zentrale Listen ----------

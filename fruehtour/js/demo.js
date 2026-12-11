@@ -182,7 +182,7 @@
     if (fin.getDate() !== new Date(now).getDate()) dl = '23:59';
     return {
       name: '', navApp: 'google', speak: false, start: { label: '', address: '' }, home: { address: 'Musterweg 3, 5300 Hallwang' },
-      deadline: { weekday: dl, weekend: dl }, pay: { perPiece: null, minPerTour: null },
+      deadline: { weekday: dl, weekend: dl },
       setupDone: true, guideSeen: true // der Start in der Führung zeigt weder die Einrichtung noch die Einladung zur Führung
     };
   }

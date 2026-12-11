@@ -544,7 +544,7 @@
         <button type="button" id="km-tile" onClick=${() => U.showSheet(KmSheet, {})}><div class="v">${dist.km == null ? '–' : M.fmtKm(dist.km)}</div><div class="k">${tr('Kilometer')} · <span class="k2 link">${kmSource}</span></div></button>
         ${er.known ? html`<div class="wide" id="earn-tile"><div class="v">${M.fmtMoney(er.total)}</div><div class="k">${tr('Verdienst netto')}</div>
             <div class="k2" id="earn-calc">${tr('{n} Stück × {rate} = {sum}', { n: er.pieces, rate: M.fmtMoney(er.perPiece), sum: M.fmtMoney(er.raw) })}${er.minApplied ? ' · ' + tr('Mindestbetrag {min}', { min: M.fmtMoney(er.min) }) : ''}</div></div>`
-          : html`<button type="button" class="wide" id="earn-tile" onClick=${() => A.go('einstellungen')}><div class="v">–</div><div class="k">${tr('Verdienst netto')}</div><div class="k2 link">${tr('Vergütung eintragen')}</div></button>`}
+          : html`<div class="wide" id="earn-tile"><div class="v">–</div><div class="k">${tr('Verdienst netto')}</div><div class="k2">${tr('Die Vergütung legt der Admin fest.')}</div></div>`}
       </div>
       ${tour.sample ? html`<p class="muted" style="margin:0;font-size:16px">${tr('Das ist eine Beispiel-Tour. Sie kommt nicht ins Fahrtenbuch.')}</p>` : null}
       ${reps.length ? html`<section class="stack-s" data-guide="fertig-reports"><h3 class="h3">${tr('Meldungen dieser Tour')}</h3><ul class="list" id="report-list">${reps.map(st => { const r = st.report; return html`<li key=${st.id}><div class="item" style="cursor:default"><span class=${'sign ' + (st.status === 'problem' ? 'bad' : st.status === 'done' ? 'done' : 'plain')}>${st.no}</span><div class="grow"><div class="t">${st.address}</div><div class="s">${[tr(r.reason), r.text].filter(Boolean).join(': ') || tr('Hinweis')}</div>
@@ -627,7 +627,7 @@
       }
       try { root.location.reload(); } catch (e) { /* egal */ }
     };
-    const eff = SEL.eff(s); const cp = (s.central && s.central.pay) || {}; const pay = st.pay || {};
+    const eff = SEL.eff(s);
     return html`<div class="wrap page stack">
       <section class="stack-s"><h3 class="h3">${tr('Du')}</h3>
         <${Field} id="set-name" label=${tr('Name')}><input class="input" id="set-name" autocomplete="name" value=${st.name} onInput=${e => A.setSettings({ name: e.target.value })} /></${Field}></section>
@@ -637,9 +637,7 @@
         ${!st.start.address && eff.start.address ? html`<p class="hint">${tr('Leer gelassen gilt die Adresse der Bäckerei.')}</p>` : null}
         <${Field} id="set-home" label=${tr('Heimadresse')}><input class="input" id="set-home" autocomplete="off" placeholder=${tr('Straße, PLZ Ort')} value=${st.home.address} onInput=${e => A.setSettings({ home: { ...st.home, address: e.target.value } })} /></${Field}></section>
       <section class="stack-s"><h3 class="h3">${tr('Vergütung')}</h3>
-        <${Field} id="set-pp" label=${tr('Vergütung je Stück (€)')}><${U.NumInput} id="set-pp" money=${true} label=${tr('Vergütung je Stück')} value=${pay.perPiece == null ? null : pay.perPiece} placeholder=${cp.perPiece != null ? U.moneyIn(cp.perPiece) : tr('z. B. 0,50')} onCommit=${n => A.setSettings({ pay: { perPiece: n } })} /></${Field}>
-        <${Field} id="set-min" label=${tr('Mindestbetrag je Tour (€)')}><${U.NumInput} id="set-min" money=${true} label=${tr('Mindestbetrag je Tour')} value=${pay.minPerTour == null ? null : pay.minPerTour} placeholder=${cp.minPerTour != null ? U.moneyIn(cp.minPerTour) : tr('z. B. 40')} onCommit=${n => A.setSettings({ pay: { minPerTour: n } })} /></${Field}>
-        <p class="hint">${(cp.perPiece != null || cp.minPerTour != null) ? tr('Leer gelassen gilt die Vorgabe der Bäckerei (grau angezeigt).') : tr('Leer gelassen gilt die Vorgabe der Bäckerei.')} ${tr('Nur du siehst deinen Verdienst.')}</p></section>
+        <p class="hint" id="set-pay-info" style="margin-top:0">${eff.perPiece != null ? (eff.minPerTour ? tr('{rate} je Stück, mindestens {min} je Tour.', { rate: App.model.fmtMoney(eff.perPiece), min: App.model.fmtMoney(eff.minPerTour) }) : tr('{rate} je Stück.', { rate: App.model.fmtMoney(eff.perPiece) })) + ' ' : ''}${tr('Die Vergütung legt der Admin fest.')}</p></section>
       <section class="stack-s"><h3 class="h3">${tr('Navigation')}</h3>
         <div class="field"><span class="lbl" id="lbl-nav" style="font-size:15px;font-weight:600;color:var(--muted)">${tr('Navigations-App')}</span>
         <${Seg} label=${tr('Navigations-App')} value=${st.navApp} onChange=${v => A.setSettings({ navApp: v })} options=${[{ value: 'google', label: 'Google Maps' }, { value: 'apple', label: tr('Apple Karten') }, { value: 'waze', label: 'Waze' }]} /></div></section>

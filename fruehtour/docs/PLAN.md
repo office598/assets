@@ -503,7 +503,7 @@ Grundregeln für alles Neue:
 | Pfad | Inhalt | lesen | schreiben |
 |---|---|---|---|
 | `team/fahrer` | `{ list:[ { id, name, role:'stamm'\|'springer', active, uid, fee } ], updatedAt, by }` | alle (`view`) | Admin |
-| `intern/kontakt` | `{ phones:{ [fahrerId]: '+43…' }, updatedAt, by }` | Admin | Admin |
+| `intern/kontakt` | `{ phones:{ [fahrerId]: '+43…' }, rates:{ [fahrerId]: { perPiece, minPerTour } } (11.14), updatedAt, by }` | Admin | Admin |
 | `claims/<uid>` | `{ uid, fahrerId, name, at }` – „Ich bin …“ eines Fahrers | Admin; jeder seinen eigenen | Admin; jeder seinen eigenen |
 | `config/touren` | wie 10.6, je Tour zusätzlich `driver:{ '0'..'6': fahrerId }` (Stammfahrer je Wochentag, fehlt = keiner) und oben `autoOffer:true` | alle | Admin |
 | `einteilung/<Datum>` | `{ date, tours:{ [tourKey]: { driver, reason:'urlaub'\|'krank'\|'vertretung'\|'sonstiges', note, by, at } }, updatedAt }` – Ausnahmen je Tag | alle | Admin |
@@ -694,3 +694,18 @@ Nur Logik, keine Oberfläche. Die Oberfläche arbeitet ausschließlich gegen `Ap
 - Das Pop-up springt nur bei Fahrern auf (verknüpftes Fahrerkonto oder kein Admin). Ein Admin ohne Fahrerkonto sieht offene Touren nur als Zeile mit „Ansehen“ und kann von dort trotzdem übernehmen.
 - „Liste fehlt“ erscheint in „Heute“ nur, solange es für die Tour noch keinen Tagesstand gibt.
 - Veröffentlicht als Version 22 mit `downloads: true` und den vollständigen `db.rules` aus 11.12.
+
+### 11.14 Vergütung nur vom Admin
+
+Fahrer tragen ihre Vergütung nicht mehr selbst ein. Sie kommt ausschließlich vom Admin.
+
+- **Zentral:** `config/app.pay { perPiece, minPerTour }` (Admin → Zentral), gilt für alle.
+- **Eigener Satz je Fahrer (optional):** Admin → Fahrer → Fahrer antippen → „Eigener Satz je Stück (€)“ `#adm-driver-pp` und „Eigener Mindestbetrag je Tour (€)“ `#adm-driver-min`. Leer = zentrale Vorgabe, jedes Feld fällt einzeln auf zentral zurück. Im Fahrerblatt steht der zentrale Wert als Platzhalter (`zentral: 0,50`), in der Fahrerliste zeigt ein Chip „eigener Satz“ die Fahrer mit eigenem Satz.
+- **Ablage:** im Admin-Dokument `intern/kontakt` neben den Telefonnummern: `rates: { [fahrerId]: { perPiece: Zahl|null, minPerTour: Zahl|null } }`. Je Feld nur Zahlen ≥ 0, Einträge, bei denen beide Werte `null` sind, entfallen (`M.normPhones`, `M.normRate`). Zustand `state.rates` (`{}` ohne Sätze), geladen, beobachtet, lokal gemerkt und gelöscht (`clearLocal`) wie `phones`. `saveTeam({ list, phones, rates, mirror })` schreibt `phones` und `rates` immer zusammen in dasselbe Dokument (ein fehlender Teil bleibt aus dem Zustand erhalten).
+- **Spiegel für den Fahrer:** `auszug/<uid>` bekommt das Feld `rate: { perPiece, minPerTour } | null` (Fahrer liest den eigenen Auszug, nur Admins schreiben). `M.normAuszug` behält `rate`; der Fahrer sieht es als `state.statement.rate`. `platform.auszug.setRate(uid, rate|null)` schreibt nur dieses Feld und lässt `months` stehen (gleiche Schreibkette und Normalisierung wie `auszug.write`, bei `null` ohne bestehendes Dokument wird nichts angelegt).
+- **Wer spiegelt (Admin-Gerät):** (a) `saveTeam` für die in `mirror` genannten Fahrer mit `uid` (das Fahrerblatt nennt den gespeicherten Fahrer), (b) `confirmClaim`, wenn der Fahrer einen Satz hat, (c) „Verknüpfung lösen“ (`saveTeam` mit geänderter `uid`) setzt beim alten Konto `rate: null`. Ein fehlgeschlagener Spiegel lässt das eigentliche Speichern nicht scheitern und zeigt nichts Zusätzliches.
+- **Fahrerseite:** `SEL.eff(state)` nimmt je Feld `state.statement.rate`, wenn gültig, sonst die zentrale Vorgabe. `settings.pay` gibt es nicht mehr (aus `defaultSettings`, Laden, `setSettings`, Führung entfernt; alte gespeicherte Werte werden verworfen). Einstellungen → „Vergütung“ zeigt nur Text (`#set-pay-info`): „0,50 € je Stück, mindestens 40,00 € je Tour. Die Vergütung legt der Admin fest.“ bzw. nur den zweiten Satz, solange kein Satz bekannt ist.
+- **Rechnung:** `M.billing(ledger, ctx)` nimmt zusätzlich `ctx.rates` (`SEL.billingCtx` reicht `state.rates` durch). Je Tageszeile gilt `rates[r.driver]` je Feld, sonst `ctx.pay`. `known` gilt je Zeile (eine Zeile ohne Stücksatz zählt 0 €); im Ergebnis ist `known:false`, sobald eine Zeile keinen Satz hat (ohne Zeilen: ob die zentrale Vorgabe einen Stücksatz hat).
+
+- **Fertig-Bildschirm:** Ohne bekannten Satz ist die Verdienst-Kachel nur ein Hinweis („Die Vergütung legt der Admin fest.“), kein Sprung mehr in die Einstellungen.
+- **Genauigkeit:** Der Stücksatz bleibt bis auf vier Nachkommastellen genau (0,375 wird nicht gerundet), der Mindestbetrag wird auf Cent gerundet.

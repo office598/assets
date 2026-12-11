@@ -45,10 +45,11 @@
     var c = (state && state.central) || null;
     var own = s.start || {}, cs = (c && c.start) || {};
     var start = own.address ? { label: own.label || '', address: own.address } : { label: cs.label || '', address: cs.address || '' };
-    var pay = s.pay || {}, cp = (c && c.pay) || {};
-    var perPiece = validMoney(pay.perPiece);
+    // Vergütung nur vom Admin: eigener Satz (statement.rate) je Feld vor der zentralen Vorgabe
+    var rate = (state && state.statement && state.statement.rate) || {}, cp = (c && c.pay) || {};
+    var perPiece = validMoney(rate.perPiece);
     if (perPiece == null) perPiece = validMoney(cp.perPiece);
-    var minPerTour = validMoney(pay.minPerTour);
+    var minPerTour = validMoney(rate.minPerTour);
     if (minPerTour == null) minPerTour = validMoney(cp.minPerTour);
     return { start: start, perPiece: perPiece, minPerTour: minPerTour, whatsapp: String((c && c.contact && c.contact.whatsapp) || '') };
   }
@@ -392,7 +393,7 @@
   }
   function billingCtx(state, now) {
     var c = (state && state.central) || {};
-    return { team: (state && state.team) || null, pay: c.pay || {}, billing: c.billing || {}, tourList: (state && state.tourList) || null, today: todayOf(now) };
+    return { team: (state && state.team) || null, pay: c.pay || {}, rates: (state && state.rates) || {}, billing: c.billing || {}, tourList: (state && state.tourList) || null, today: todayOf(now) };
   }
   // Rechnung eines Monats; abgeschlossene Monate liefern den eingefrorenen Stand
   function billing(state, ym, now) {
@@ -441,9 +442,9 @@
       var d = M.defaultSettings();
       var st = o.settings || {};
       s.settings = Object.assign(d, st, {
-        start: Object.assign(d.start, st.start), home: Object.assign(d.home, st.home), deadline: Object.assign(d.deadline, st.deadline),
-        pay: { perPiece: M.parseMoney(st.pay && st.pay.perPiece), minPerTour: M.parseMoney(st.pay && st.pay.minPerTour) }
+        start: Object.assign(d.start, st.start), home: Object.assign(d.home, st.home), deadline: Object.assign(d.deadline, st.deadline)
       });
+      delete s.settings.pay; // alte Werte: Vergütung kommt nur noch vom Admin
       if (['google', 'apple', 'waze'].indexOf(s.settings.navApp) < 0) s.settings.navApp = 'google';
       s.settings.lang = normLang(s.settings.lang);
       if (o.tour && Array.isArray(o.tour.stops)) {
@@ -510,7 +511,7 @@
     if (opts.platform !== false) { try { P.touren.init(); } catch (e) { /* egal */ } }
     state.tourList = P.touren.get();
     state.team = P.team.get();
-    state.phones = (P.phones.get() || {}).phones || {};
+    state.phones = (P.phones.get() || {}).phones || {}; state.rates = (P.phones.get() || {}).rates || {};
     state.caps = Object.assign(M.defaultCaps(), P.caps());
 
     // ---------- Grundfunktionen ----------
@@ -586,12 +587,8 @@
         Object.keys(patch).forEach(function (k) {
           var v = patch[k];
           if ((k === 'start' || k === 'home' || k === 'deadline') && v && typeof v === 'object') cur[k] = Object.assign({}, cur[k], v);
-          else if (k === 'pay' && v && typeof v === 'object') {
-            var pay = Object.assign({ perPiece: null, minPerTour: null }, cur.pay);
-            if ('perPiece' in v) pay.perPiece = M.parseMoney(v.perPiece);
-            if ('minPerTour' in v) pay.minPerTour = M.parseMoney(v.minPerTour);
-            cur.pay = pay;
-          } else cur[k] = v;
+          else if (k === 'pay') { /* Vergütung gibt es in den Einstellungen nicht mehr */ }
+          else cur[k] = v;
         });
         if (['google', 'apple', 'waze'].indexOf(cur.navApp) < 0) cur.navApp = 'google';
         if (['auto', 'light', 'dark'].indexOf(cur.theme) < 0) cur.theme = 'auto';
@@ -1639,17 +1636,40 @@
     }
 
     // ---------- Fahrer ----------
+    // Spiegel des eigenen Satzes nach auszug/<uid>; ein Fehler hier lässt das Speichern nicht scheitern
+    async function mirrorRate(uid, rate) {
+      try { var r = await P.auszug.setRate(uid, rate || null); return !!(r && r.ok); } catch (e) { return false; }
+    }
+    // p: { list, phones, rates, mirror:[fahrerId] } ; rates: { [fahrerId]: {perPiece,minPerTour}|null }
     async function saveTeam(p) {
       if (!adminOk()) return false;
       p = p || {};
       var ok = true, cur = state.team || { list: [] }, by = state.settings.name || '';
       var next = M.normTeam({ list: Array.isArray(p.list) ? p.list : cur.list, updatedAt: Date.now(), by: by });
+      var rates = Object.assign({}, state.rates || {});
       if (Array.isArray(p.list)) ok = (await P.team.save(next)) && ok;
-      if (p.phones && typeof p.phones === 'object') {
-        var ids = {}, src = {};
+      var hasPhones = p.phones && typeof p.phones === 'object', hasRates = p.rates && typeof p.rates === 'object';
+      if (hasPhones || hasRates) {
+        var ids = {}, src = {}, rsrc = {};
         next.list.forEach(function (f) { ids[f.id] = true; });
-        Object.keys(p.phones).forEach(function (k) { if (ids[k]) src[k] = p.phones[k]; });
-        ok = (await P.phones.save(M.normPhones({ phones: src, updatedAt: Date.now(), by: by }))) && ok;
+        var pho = hasPhones ? p.phones : (state.phones || {});
+        Object.keys(pho).forEach(function (k) { if (ids[k]) src[k] = pho[k]; });
+        if (hasRates) rates = Object.assign({}, rates, p.rates);
+        Object.keys(rates).forEach(function (k) { if (ids[k]) rsrc[k] = rates[k]; });
+        var saved = M.normPhones({ phones: src, rates: rsrc, updatedAt: Date.now(), by: by });
+        rates = saved.rates;
+        ok = (await P.phones.save(saved)) && ok;
+      }
+      if (ok && Array.isArray(p.list)) {
+        // gespiegelt wird, was sich geändert hat: neue Verknüpfung, gelöste Verknüpfung, ausdrücklich genannte Fahrer
+        var mir = Array.isArray(p.mirror) ? p.mirror : [], uids = {}, todo = [];
+        cur.list.concat(next.list).forEach(function (f) { if (f.uid) uids[f.uid] = true; });
+        Object.keys(uids).forEach(function (uid) {
+          var f = M.fahrerByUid(next, uid), old = M.fahrerByUid(cur, uid);
+          if (!f) todo.push([uid, null]);
+          else if (mir.indexOf(f.id) >= 0 || !old || old.id !== f.id) todo.push([uid, rates[f.id] || null]);
+        });
+        for (var i = 0; i < todo.length; i++) await mirrorRate(todo[i][0], todo[i][1]);
       }
       return !!ok;
     }
@@ -1665,6 +1685,8 @@
       });
       var ok = await P.team.save(M.normTeam({ list: list, updatedAt: Date.now(), by: state.settings.name || '' }));
       if (!ok) return false;
+      var rt = (state.rates || {})[fahrerId];
+      if (rt) await mirrorRate(uid, rt);
       var r = await P.claims.remove(uid);
       return !!r.ok;
     }
@@ -1982,7 +2004,7 @@
       // eigene Abrechnungen: auch Leser ohne Schreibrecht
       if (uid) subs.push(P.auszug.watch(uid, function (r) {
         if (r.state !== 'bereit') return;
-        mem.live.statement = r.doc && Object.keys(r.doc.months).length ? r.doc : null;
+        mem.live.statement = r.doc && (Object.keys(r.doc.months).length || r.doc.rate) ? r.doc : null;
         if (!mem.demo) commit([], function (s) { s.statement = mem.live.statement; }, true);
       }));
       if (!writer) return;
@@ -2218,7 +2240,7 @@
     // Während der Führung ändert sich nur der Arbeitsspeicher. Der echte Zustand wird gemerkt und beim Beenden
     // unverändert zurückgegeben; nur was von der Plattform kommt, wird frisch gelesen.
     var GUIDE_KEYS = ['screen', 'tour', 'adminTab', 'helps', 'products', 'central', 'reports', 'reportsState', 'history', 'guideView', 'lastTour', 'import', 'settings', 'caps', 'tourList', 'dayDate', 'dayStatus', 'dayStatusState',
-    'team', 'phones', 'claims', 'myClaim', 'einteilung', 'lists', 'handovers', 'offerDismissed', 'ledger', 'ledgerState', 'billingMonth', 'statement'];
+    'team', 'phones', 'rates', 'claims', 'myClaim', 'einteilung', 'lists', 'handovers', 'offerDismissed', 'ledger', 'ledgerState', 'billingMonth', 'statement'];
     var GUIDE_CAPS = ['sample', 'images', 'maxImages', 'db', 'canWrite', 'writeRefused', 'isAdmin', 'isOwner', 'tts'];
     function guideStart() {
       if (mem.demo || state.import.running) return false;
@@ -2272,7 +2294,7 @@
         next.caps = Object.assign(M.defaultCaps(), P.caps());
         next.reports = P.reports.list(); next.reportsState = P.reports.state();
         next.tourList = P.touren.get();
-        next.team = P.team.get(); next.phones = (P.phones.get() || {}).phones || {};
+        next.team = P.team.get(); next.phones = (P.phones.get() || {}).phones || {}; next.rates = (P.phones.get() || {}).rates || {};
         next.claims = mem.live.claims; next.myClaim = mem.live.myClaim; next.einteilung = Object.assign({}, mem.live.ein);
         next.handovers = liveHandovers(); next.lists = liveLists(); next.statement = mem.live.statement; next.ledger = Object.assign({}, mem.live.ledger);
         var dw = P.status.day();
@@ -2330,7 +2352,7 @@
       P.central.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.central = c; }, true); });
       P.touren.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.tourList = c; }, true); });
       P.team.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.team = c; }, true); });
-      P.phones.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.phones = (c && c.phones) || {}; }, true); });
+      P.phones.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.phones = (c && c.phones) || {}; s.rates = (c && c.rates) || {}; }, true); });
       P.reports.watch(function (r) { if (!mem.demo) commit([], function (s) { s.reports = r.list; s.reportsState = r.state; }, true); });
       // ein Speicher, der erst nach dem Erkunden entsteht, startet seine Abonnements sofort
       if (state.caps.ready) { syncDeviceWatch(); syncLedgerWatch(); startTick(); }
