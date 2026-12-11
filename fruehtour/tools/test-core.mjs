@@ -1631,6 +1631,25 @@ await t('Tagesstand: Datum bleibt über Mitternacht, Alt-Tour ohne Felder lädt'
   const s = fresh().getState();
   eq([s.tour.statusDate, typeof s.tour.arrivedAt, s.tour.packAt, s.tourList, s.dayStatus, s.dayStatusState], [TODAY, 'number', null, null, [], 'aus']);
 });
+await t('Tour löschen: ohne Liste Tagesstand weg, Tour der Liste behält ihn, gestartet ins Fahrtenbuch', async () => {
+  let st = await mockStore({ level: 'interact' });
+  st.setState({ tour: tourN('Eigene Tour', 2) }); await wait(30);
+  ok(mdb().has('status/' + TODAY + '_eigenetour'), 'Tagesstand geschrieben');
+  await st.actions.cancelTour(); await wait(30);
+  eq([st.getState().tour, st.getState().lastTour, st.getState().screen, st.getState().history.length], [null, null, 'start', 0]);
+  ok(!mdb().has('status/' + TODAY + '_eigenetour'), 'Tagesstand gelöscht');
+  st = await mockStore({ level: 'interact', seed: { 'config/touren': { list: [{ name: 'Tour Nord', days: [0, 1, 2, 3, 4, 5, 6] }], alarm: '04:30', updatedAt: 1, by: 'x' } } });
+  ok(st.getState().tourList && st.getState().tourList.list.length === 1, 'Tourenliste geladen');
+  st.setState({ tour: tourN('Tour Nord', 2) }); await wait(30);
+  await st.actions.cancelTour(); await wait(30);
+  ok(st.getState().tour === null && mdb().has('status/' + TODAY + '_tournord'), 'Tour der Liste behält den Tagesstand');
+  st = await mockStore({ level: 'interact' });
+  const tr = tourN('Eigene Tour', 2); tr.startedAt = Date.now() - 60000; tr.phase = 'fahren';
+  st.setState({ tour: tr }); await wait(30);
+  await st.actions.cancelTour(); await wait(30);
+  eq([st.getState().tour, st.getState().history.length], [null, 1]);
+  ok(mdb().has('status/' + TODAY + '_eigenetour'), 'gestartete Tour behält den Tagesstand');
+});
 await t('Tagesstand: kein Schreiben bei Beispiel-Tour, in der Führung, ohne Erlaubnis', async () => {
   let st = await mockStore({ level: 'interact' });
   st.actions.loadSampleTour(); await wait(20);

@@ -1281,6 +1281,27 @@ if (mock) {
     console.log(`${errs.length ? 'FEHLER' : 'ok    '} Admin ohne Fahrerkonto: offene Tour nur als Zeile` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
     await ctx.close();
   }
+  // --- Tour löschen am Start: nicht gestartete eigene Tour weg, Tagesstand weg, nicht ins Fahrtenbuch ---
+  {
+    const errs = [];
+    const { ctx, page } = await open(390, 844, errs, true, { level: 'interact', userId: 'u_fahrer', seed: T({}) });
+    const { step } = stepper(page, errs);
+    await page.evaluate(() => App.actions.loadSampleTour()); await page.waitForTimeout(300);
+    await page.evaluate(() => { const t = JSON.parse(JSON.stringify(App.store.getState().tour)); t.sample = false; t.title = 'Eigene Tour'; App.store.setState({ tour: t }); }); await page.waitForTimeout(400);
+    await page.evaluate(() => App.actions.go('start')); await page.waitForTimeout(400);
+    await step('Knopf „Tour löschen“ in der Tour-Karte, mit Rückfrage', async () => {
+      await page.waitForFunction(() => [...__mockClaude.db._docs.keys()].some(k => /^status\/.*_eigenetour$/.test(k)), null, { timeout: 4000 });
+      await page.waitForSelector('#tour-delete', { timeout: 4000 });
+      await page.locator('#tour-delete').click(); await page.waitForSelector('[role=dialog]', { timeout: 3000 });
+      await page.locator('[role=dialog] button:has-text("Tour löschen")').click(); await page.waitForTimeout(600);
+      const r = await page.evaluate(() => { const s = App.store.getState(); return { tour: !!s.tour, hist: s.history.length, last: !!s.lastTour, screen: s.screen, st: [...__mockClaude.db._docs.keys()].filter(k => /^status\//.test(k)) }; });
+      if (r.tour || r.hist || r.last || r.screen !== 'start' || r.st.length) throw new Error(JSON.stringify(r));
+      if (await page.locator('#tour-delete').count()) throw new Error('Knopf noch da');
+    });
+    failures += errs.length;
+    console.log(`${errs.length ? 'FEHLER' : 'ok    '} Tour löschen am Start` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+    await ctx.close();
+  }
   // --- Übernommen, aber eigene Tour läuft: Karte „Laden“ ---
   {
     const errs = [];

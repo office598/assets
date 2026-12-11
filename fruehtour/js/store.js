@@ -1134,6 +1134,20 @@
       });
       if (t && t.sample) P.helps.dropSample();
     }
+    // „Tour löschen“ am Start (PLAN 11.16). Gestartete Touren enden wie bei discardTour (Fahrtenbuch).
+    // Nicht gestartet: nur vom Gerät, ohne „Letzte Tour“. Steht die Tour nicht in der Tourenliste (z. B. „Eigene Tour“),
+    // verschwindet auch der eigene Tagesstand; Touren der Liste behalten ihn, sonst gälten sie zur Alarmzeit als fehlend.
+    async function cancelTour() {
+      var t = state.tour;
+      if (!t) return;
+      if (t.sample || t.startedAt) { discardTour(); return; }
+      var ids = statusId(t), listed = false;
+      if (ids && state.tourList) state.tourList.list.forEach(function (x) { if (x.key === ids.key) listed = true; });
+      commit(['import'], function (s) { s.tour = null; s.screen = 'start'; resetImport(s); });
+      if (!ids || listed || mem.demo) return;
+      delete mem.statusSig[ids.id];
+      try { await P.status.remove(ids.id); } catch (e) { /* egal: der Admin kann den Eintrag in „Heute“ löschen */ }
+    }
     function removeHistory(id) {
       commit([], function (s) {
         s.history = (s.history || []).filter(function (h) { return h.id !== id; });
@@ -2328,7 +2342,7 @@
       suggestOrder: suggestOrder, applySuggestion: applySuggestion, dismissSuggestion: dismissSuggestion, resetOrder: resetOrder,
       setPhase: setPhase, backToPacking: backToPacking, togglePacked: togglePacked, setBags: setBags, packAll: packAll, toggleLoad: toggleLoad,
       markDone: markDone, markProblem: markProblem, reportStop: reportStop, withdrawReport: withdrawReport, markDelivered: markDelivered, adoptReport: adoptReport, reopen: reopen, undo: undo,
-      finishTour: finishTour, discardTour: discardTour,
+      finishTour: finishTour, discardTour: discardTour, cancelTour: cancelTour,
       markNav: markNav, startDriving: startDriving, markDoneNav: markDoneNav,
       retryReports: retryReports, resolveReport: resolveReport, removeReport: removeReport,
       setKm: setKm, removeHistory: removeHistory, setAdminTab: setAdminTab, adminLogin: adminLogin, adminLock: adminLock,

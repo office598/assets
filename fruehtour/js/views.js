@@ -209,6 +209,12 @@
     const saveSetup = () => {
       A.setSettings({ start: { label: settings.start.label || tr('Bäckerei'), address: a1.trim() }, home: { address: a2.trim() }, setupDone: true });
     };
+    const delTour = async () => {
+      const done = tour && tour.startedAt && !tour.sample;
+      if (!(await U.confirm({ title: tr('Tour löschen?'), text: tr('Die aktuelle Tour wird vom Gerät gelöscht.') + (done ? ' ' + tr('Was du schon zugestellt hast, kommt ins Fahrtenbuch.') : ''), ok: tr('Tour löschen'), danger: true }))) return;
+      await A.cancelTour();
+      U.toast(tr('Tour gelöscht'));
+    };
     const newList = async () => {
       if (tour && !(await U.confirm({ title: tr('Neue Liste?'), text: tr('Die aktuelle Tour wird vom Gerät gelöscht.'), ok: tr('Tour löschen'), danger: true }))) return;
       if (tour) await A.discardTour();
@@ -238,6 +244,7 @@
         <${Progress} value=${prog.total ? (prog.done + prog.problems) / prog.total * 100 : 0} label=${tr('Tour-Fortschritt')} />
         <div class="muted">${tour.phase === 'fahren' ? tr('{done} von {total} Stopps erledigt', { done: prog.done, total: prog.total }) + (prog.problems ? ' · ' + tr('{n} nicht zugestellt', { n: prog.problems }) : '') : tour.phase === 'fertig' ? tr('Alle Stopps durch') : tour.phase === 'packen' ? tr('{n} Stopps · wird gepackt', { n: prog.total }) : tr('{n} Stopps · wird geprüft', { n: prog.total })}</div>
         <button type="button" class="btn primary block" id="continue" onClick=${() => A.go(PHASE_SCREEN[tour.phase] || 'pruefen')}>${tr('Tour fortsetzen')}<${Icon} n="chevR" size=${28} /></button>
+        <button type="button" class="btn small quiet block" id="tour-delete" onClick=${delTour}><${Icon} n="trash" size=${22} />${tr('Tour löschen')}</button>
       </section>` : (read ? html`<button type="button" class="btn primary block" id="read" data-guide="start-read" onClick=${() => A.go('einlesen')}><${Icon} n="camera" size=${28} />${tr('Liste einlesen')}</button>` : null)}
 
       <div class="stack-s">
