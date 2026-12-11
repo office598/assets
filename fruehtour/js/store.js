@@ -10,7 +10,7 @@
 
   var LS_KEY = 'fruehtour-v1';
   var SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'admin', 'produkte', 'fahrtenbuch'];
-  var ADMIN_TABS = ['heute', 'meldungen', 'kartei', 'produkte', 'zentral'];
+  var ADMIN_TABS = ['heute', 'meldungen', 'kartei', 'produkte', 'zentral', 'fahrer', 'abrechnung'];
   var TOUR_SCREENS = ['pruefen', 'packen', 'fahren', 'fertig'];
   var PHASES = ['pruefen', 'packen', 'fahren', 'fertig'];
   // Vorläufige Anmeldung für den Admin-Bereich. Das ist nur eine provisorische Bildschirmsperre, kein echter Schutz:
@@ -312,10 +312,18 @@
     var byKey = {};
     ((state && state.dayStatus) || []).forEach(function (st) { if (st && st.tourKey && (!st.date || st.date === date)) byKey[st.tourKey] = st; });
     var rows = [], used = {};
+    var pl = plan(state, date), hvs = (state && state.handovers) || {}, lst = (state && state.lists) || {};
     function row(key, name, listed, expected, st) {
       used[key] = true;
       var phase = st ? (st.phase === 'packt' || st.phase === 'unterwegs' || st.phase === 'fertig' ? st.phase : 'da') : 'fehlt';
-      return { key: key, name: name, listed: listed, expected: expected, status: st || null, phase: phase, late: expected && !st && afterAlarm };
+      var id = date + '_' + key, p = pl[key] || null;
+      // wer fährt laut Tagesstand (Kennung oder Name)? plan: Soll-Fahrer, handover/hasList: Übergabe und zentrale Liste des Tages
+      var f = st ? (M.fahrerByUid(state.team, st.uid) || M.fahrerByName(state.team, st.by)) : null;
+      return {
+        key: key, name: name, listed: listed, expected: expected, status: st || null, phase: phase, late: expected && !st && afterAlarm,
+        plan: p, driverNow: f ? { fahrerId: f.id, name: f.name } : null, phone: p && p.fahrerId ? phoneOf(state, p.fahrerId) : '',
+        handover: hvs[id] ? Object.assign({ id: id }, hvs[id]) : null, hasList: !!lst[id]
+      };
     }
     list.forEach(function (t) { if (t.days.indexOf(wd) >= 0) rows.push(row(t.key, t.name, true, true, byKey[t.key])); });
     list.forEach(function (t) { if (t.days.indexOf(wd) < 0 && byKey[t.key]) rows.push(row(t.key, t.name, true, false, byKey[t.key])); });
@@ -327,6 +335,74 @@
     return { date: date, alarm: alarm, afterAlarm: afterAlarm, isToday: date === today, hasList: list.length > 0, rows: rows, missing: missing, expected: expected.length, present: expected.length - missing, weekday: wd };
   }
 
+  // ---------- Admin 1 (PLAN 11): Fahrer, Übergabe, Abrechnung ----------
+  function todayOf(now) { return M.todayISO(now == null ? new Date() : new Date(now)); }
+  // wer bin ich? { fahrer, pending, canClaim }
+  function me(state) {
+    var c = (state && state.caps) || {}, uid = c.userId || '', team = state && state.team;
+    var f = uid ? M.fahrerByUid(team, uid) : null;
+    var pending = !f && !!(state && state.myClaim);
+    var free = !!team && team.list.some(function (x) { return x.active && !x.uid; });
+    return { fahrer: f, pending: pending, canClaim: !f && !pending && !!uid && mayWrite(state) && free };
+  }
+  function plan(state, date) {
+    return M.plan(state && state.tourList, state && state.einteilung && state.einteilung[date], state && state.team, date);
+  }
+  function fahrerName(state, id) { var f = M.fahrerById(state && state.team, id); return f ? f.name : ''; }
+  function phoneOf(state, fahrerId) { return (state && state.phones && state.phones[fahrerId]) || ''; }
+  function handoverList(state) {
+    var h = (state && state.handovers) || {};
+    return Object.keys(h).map(function (id) { return Object.assign({ id: id }, h[id]); });
+  }
+  function myTourKey(state) {
+    var t = state && state.tour;
+    return t && !t.sample ? M.normKey(t.title).slice(0, 80) : '';
+  }
+  function isMine(state, h) {
+    var m = me(state), uid = (state.caps && state.caps.userId) || '';
+    return (!!m.fahrer && h.from === m.fahrer.id) || (!!uid && h.fromUid === uid);
+  }
+  // heute ausgeschriebene Touren, nicht weggedrückt, nicht die eigene (Gerät muss schreiben dürfen)
+  function openOffers(state, now) {
+    if (!mayWrite(state)) return [];
+    var today = todayOf(now), dis = state.offerDismissed || {}, own = myTourKey(state);
+    return handoverList(state).filter(function (h) {
+      return h.date === today && h.state === 'ausgeschrieben' && !h.to && !dis[h.id] && !isMine(state, h) && !(own && h.tourKey === own);
+    }).sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+  }
+  // heutige Übergabe an mich: { handover, list, loaded } oder null
+  function myTakeover(state, now) {
+    var today = todayOf(now), m = me(state), uid = (state.caps && state.caps.userId) || '';
+    var h = handoverList(state).filter(function (x) {
+      return x.date === today && x.state === 'vergeben' && ((!!m.fahrer && x.to === m.fahrer.id) || (!!uid && x.toUid === uid));
+    })[0];
+    if (!h) return null;
+    var t = state.tour;
+    return { handover: h, list: !!(state.lists && state.lists[h.id]), loaded: !!(t && t.takeover && t.takeover.id === h.id) };
+  }
+  // Touren, die ich abgegeben habe (alle Stände), nach Datum
+  function myGiveAways(state) {
+    return handoverList(state).filter(function (h) { return h.cause === 'abgabe' && isMine(state, h); })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  }
+  // meine Tour von heute wurde von jemand anderem übernommen
+  function takenFromMe(state, now) {
+    var today = todayOf(now), uid = (state.caps && state.caps.userId) || '';
+    return handoverList(state).filter(function (h) { return h.date === today && h.state === 'vergeben' && isMine(state, h) && !(uid && h.toUid === uid); });
+  }
+  function billingCtx(state, now) {
+    var c = (state && state.central) || {};
+    return { team: (state && state.team) || null, pay: c.pay || {}, billing: c.billing || {}, tourList: (state && state.tourList) || null, today: todayOf(now) };
+  }
+  // Rechnung eines Monats; abgeschlossene Monate liefern den eingefrorenen Stand
+  function billing(state, ym, now) {
+    var book = (state && state.ledger && state.ledger[ym]) || null;
+    if (book && book.closed && book.closedTotals) return Object.assign({}, book.closedTotals, { closed: true });
+    return Object.assign({ closed: !!(book && book.closed) }, M.billing(book || M.emptyLedger(ym), billingCtx(state, now)));
+  }
+  function statementText(state, ym, fahrerId) { return M.statementText(billing(state, ym), fahrerId, ym); }
+  function billingCsv(state, ym) { return M.billingCsv(billing(state, ym)); }
+
   App.sel = {
     currentStop: currentStop, nextStop: nextStop, progress: progress,
     pieces: M.pieces, tourPieces: M.tourPieces, totalsCheck: M.totalsCheck, gaps: M.gaps,
@@ -334,7 +410,9 @@
     helpFor: helpFor, speakText: speakText, packProgress: packProgress, loadList: loadList, itemsText: M.itemsText,
     eff: eff, mayWrite: mayWrite, startUrl: startUrl, productInfo: productInfo, productList: productList,
     kartei: kartei, tourAddresses: tourAddresses, earnings: earnings, distance: distance, duration: duration,
-    months: months, monthStats: monthStats, dayBoard: dayBoard, openReports: openReports, tourReports: tourReports, unsentReports: unsentReports, problemShare: problemShare
+    months: months, monthStats: monthStats, dayBoard: dayBoard, openReports: openReports, tourReports: tourReports, unsentReports: unsentReports, problemShare: problemShare,
+    me: me, plan: plan, fahrerName: fahrerName, phoneOf: phoneOf, openOffers: openOffers, myTakeover: myTakeover, myGiveAways: myGiveAways, takenFromMe: takenFromMe,
+    billingCtx: billingCtx, billing: billing, statementText: statementText, billingCsv: billingCsv
   };
 
   // =====================================================================
@@ -345,7 +423,11 @@
     var storage = opts.storage || P.ls;
     var listeners = [];
     var persistTimer = null;
-    var mem = { blobs: {}, results: {}, pdfFiles: [], pdfDirty: false, ctl: null, token: 0, retriedOnReady: false, inflight: {}, retrying: false, demo: false, saved: null, statusSig: {}, dayWatch: { date: null, unsub: null }, dayOpened: false, cleanAt: 0 };
+    var mem = { blobs: {}, results: {}, pdfFiles: [], pdfDirty: false, ctl: null, token: 0, retriedOnReady: false, inflight: {}, retrying: false, demo: false, saved: null, statusSig: {}, dayWatch: { date: null, unsub: null }, dayOpened: false, cleanAt: 0,
+      // Admin 1: Kennung dieses Geräts für Sperren, zuletzt gelieferte Daten der Abonnements (auch während der Führung), Gerätabos, Prüfung zur Alarmzeit
+      holder: M.uid('dev'), live: { claims: [], myClaim: null, ein: {}, handDev: {}, handDay: {}, listsFetched: {}, listsDay: {}, statement: null, ledger: {} },
+      loaded: { status: '', hand: '' }, todayStatus: [], dev: { key: '', unsubs: [] }, ledgerWatch: { ym: null, unsub: null }, ledgerBusy: null,
+      auto: { running: false, done: {} }, autoSched: null, tick: null, listFetch: {}, listTried: {} };
 
     // ---------- Wiederherstellen ----------
     function restore() {
@@ -393,6 +475,11 @@
       s.settings.guideSeen = !!s.settings.guideSeen;
       s.settings.packReverse = !!s.settings.packReverse;
       if (ADMIN_TABS.indexOf(o.adminTab) >= 0) s.adminTab = o.adminTab;
+      // „Nein danke“ zu einer Ausschreibung gilt nur an dem Tag (Schlüssel beginnt mit dem Datum)
+      if (o.offerDismissed && typeof o.offerDismissed === 'object') {
+        var today0 = M.todayISO();
+        Object.keys(o.offerDismissed).forEach(function (k) { if (o.offerDismissed[k] === true && /^\d{4}-\d{2}-\d{2}_/.test(k) && k.slice(0, 10) >= today0) s.offerDismissed[k] = true; });
+      }
       s.screen = SCREENS.indexOf(o.screen) >= 0 && o.screen !== 'hilfen' && o.screen !== 'produkte' ? o.screen : 'start';
       if (TOUR_SCREENS.indexOf(s.screen) >= 0 && !s.tour) s.screen = 'start';
       // der Admin-Bereich ist nach dem Laden immer gesperrt: zurück zum Start, Anmeldung nötig
@@ -416,12 +503,14 @@
     }
     state.helps = P.helps.get();
     if (opts.platform !== false) {
-      try { P.products.init(); P.central.init(); } catch (e) { /* egal */ }
+      try { P.products.init(); P.central.init(); P.team.init(); P.phones.init(); } catch (e) { /* egal */ }
     }
     state.products = P.products.get();
     state.central = P.central.get();
     if (opts.platform !== false) { try { P.touren.init(); } catch (e) { /* egal */ } }
     state.tourList = P.touren.get();
+    state.team = P.team.get();
+    state.phones = (P.phones.get() || {}).phones || {};
     state.caps = Object.assign(M.defaultCaps(), P.caps());
 
     // ---------- Grundfunktionen ----------
@@ -429,7 +518,8 @@
     function applyCaps(c) {
       if (state.screen === 'admin' && !state.caps.isAdmin) go('start');
       if (c.ready && !mem.retriedOnReady) { mem.retriedOnReady = true; retryReports(); }
-      statusCheck(); syncDayWatch();
+      statusCheck(); syncDayWatch(); syncDeviceWatch(); syncLedgerWatch();
+      if (c.ready) startTick();
     }
     function getState() { return state; }
     function notify() { listeners.slice().forEach(function (fn) { try { fn(state); } catch (e) { /* egal */ } }); }
@@ -442,7 +532,7 @@
       if (t) { delete t.suggesting; delete t.suggestError; }
       return JSON.stringify({
         v: 1, settings: state.settings, screen: state.screen, tour: t, lastTour: state.lastTour,
-        history: state.history, adminTab: state.adminTab, savedAt: Date.now()
+        history: state.history, adminTab: state.adminTab, offerDismissed: state.offerDismissed, savedAt: Date.now()
       });
     }
     function flush() {
@@ -515,7 +605,7 @@
       if (TOUR_SCREENS.indexOf(screen) >= 0 && !state.tour) screen = 'start';
       if (screen === 'admin' && !(state.caps.isAdmin && (state.adminUnlocked || mem.demo))) screen = 'start';
       commit([], function (s) { s.screen = screen; });
-      if (screen === 'admin') dayEntered();
+      if (screen === 'admin') dayEntered(); else syncLedgerWatch();
     }
     // vorläufige Anmeldung (Benutzer/Passwort ohne Groß-/Kleinschreibung, Leerzeichen am Rand egal); Nicht-Admins nie
     function adminLogin(user, pass) {
@@ -531,7 +621,8 @@
     function setAdminTab(tab) {
       if (ADMIN_TABS.indexOf(tab) < 0) return;
       commit([], function (s) { s.adminTab = tab; });
-      if (state.screen === 'admin' && tab === 'heute') dayEntered();
+      if (state.screen !== 'admin' || (tab !== 'heute' && tab !== 'abrechnung')) syncLedgerWatch();
+      if (state.screen === 'admin' && (tab === 'heute' || tab === 'abrechnung')) dayEntered();
     }
 
     // ---------- Einlesen ----------
@@ -1261,6 +1352,7 @@
       var next = Object.assign({ photos: [], thumb: '', text: '' }, cur);
       next.name = name.slice(0, 120);
       if ('text' in patch) next.text = String(patch.text == null ? '' : patch.text).slice(0, 2000);
+      if ('price' in patch) next.price = M.parseMoney(patch.price); // Verkaufspreis je Stück (für Reklamationen)
       await writeProduct(key, next);
       return { ok: true };
     }
@@ -1317,6 +1409,7 @@
       var cur = state.central || { start: { label: '', address: '' }, pay: { perPiece: null, minPerTour: null }, contact: { whatsapp: '' } };
       var next = {
         start: Object.assign({}, cur.start), pay: Object.assign({}, cur.pay), contact: Object.assign({}, cur.contact),
+        billing: Object.assign({ feeMonth: null, penalty: null, bonus: null }, cur.billing),
         updatedAt: Date.now(), by: state.settings.name || ''
       };
       if (patch.start && typeof patch.start === 'object') {
@@ -1328,6 +1421,10 @@
         if ('minPerTour' in patch.pay) next.pay.minPerTour = M.parseMoney(patch.pay.minPerTour);
       }
       if (patch.contact && typeof patch.contact === 'object' && 'whatsapp' in patch.contact) next.contact.whatsapp = M.str(patch.contact.whatsapp);
+      // Abrechnung: Softwaregebühr je Monat, Pauschale „nicht erschienen“, Zuschlag Notdienst
+      if (patch.billing && typeof patch.billing === 'object') {
+        ['feeMonth', 'penalty', 'bonus'].forEach(function (k) { if (k in patch.billing) next.billing[k] = M.parseMoney(patch.billing[k]); });
+      }
       return P.central.save(next);
     }
 
@@ -1340,11 +1437,13 @@
       mem.token += 1;
       commit(['import'], function (s) { resetImport(s); });
       try { storage.del && storage.del(LS_KEY); } catch (e) { /* egal */ }
-      P.helps.clearLocal(); P.products.clearLocal(); P.central.clearLocal(); P.touren.clearLocal(); mem.statusSig = {};
+      P.helps.clearLocal(); P.products.clearLocal(); P.central.clearLocal(); P.touren.clearLocal(); P.team.clearLocal(); P.phones.clearLocal(); mem.statusSig = {};
       try { if (typeof indexedDB !== 'undefined') indexedDB.deleteDatabase('fruehtour'); } catch (e) { /* egal */ }
       if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
       var fresh = M.defaultState();
       fresh.caps = Object.assign(M.defaultCaps(), P.caps());
+      fresh.claims = mem.live.claims; fresh.myClaim = mem.live.myClaim; fresh.einteilung = Object.assign({}, mem.live.ein);
+      fresh.handovers = liveHandovers(); fresh.lists = liveLists(); fresh.statement = mem.live.statement; fresh.ledger = Object.assign({}, mem.live.ledger);
       state = fresh;
       notify();
     }
@@ -1364,16 +1463,19 @@
     }
     function buildStatus(t, key) {
       var p = progress(t), cur = currentStop(t);
-      return {
+      var d = {
         date: t.statusDate, tourKey: key, title: M.str(t.title).slice(0, 120), by: M.str(state.settings.name).slice(0, 80), phase: statusPhase(t),
         total: p.total, done: p.done, notDelivered: p.problems, curNo: cur ? M.toInt(cur.no, 0) : 0,
-        arrivedAt: t.arrivedAt || null, packAt: t.packAt || null, startedAt: t.startedAt || null, finishedAt: t.finishedAt || null, updatedAt: Date.now()
+        arrivedAt: t.arrivedAt || null, packAt: t.packAt || null, startedAt: t.startedAt || null, finishedAt: t.finishedAt || null, updatedAt: Date.now(),
+        uid: state.caps.userId || '', pieces: M.tourPieces(t)
       };
+      if (t.takeover) d.takeover = true; // von jemand anderem übernommen
+      return d;
     }
-    function statusSig(d) { return JSON.stringify([d.date, d.tourKey, d.title, d.by, d.phase, d.total, d.done, d.notDelivered, d.curNo]); }
+    function statusSig(d) { return JSON.stringify([d.date, d.tourKey, d.title, d.by, d.phase, d.total, d.done, d.notDelivered, d.curNo, d.pieces, !!d.takeover]); } // uid fehlt mit Absicht: sie ändert sich nicht und ist beim Neuladen noch nicht bekannt
     function statusCheck() {
       var t = state.tour;
-      if (mem.demo || !t || t.sample || !mayWrite(state)) return;
+      if (mem.demo || !t || t.sample || !mayWrite(state) || !state.caps.ready) return;
       var ids = statusId(t);
       if (!ids) return;
       var doc = buildStatus(t, ids.key), sig = statusSig(doc);
@@ -1404,42 +1506,71 @@
       if (want === mem.dayWatch.date) return;
       if (mem.dayWatch.unsub) { try { mem.dayWatch.unsub(); } catch (e) { /* egal */ } mem.dayWatch.unsub = null; }
       mem.dayWatch.date = want;
-      if (!want) { commit([], function (s) { s.dayStatus = []; s.dayStatusState = 'aus'; }, true); return; }
+      mem.live.handDay = {}; mem.live.listsDay = {};
+      if (!want) { commit([], function (s) { s.dayStatus = []; s.dayStatusState = 'aus'; s.handovers = liveHandovers(); s.lists = liveLists(); }, true); return; }
       mem.dayOpened = true;
-      commit([], function (s) { s.dayStatus = []; s.dayStatusState = 'laedt'; }, true);
-      mem.dayWatch.unsub = P.status.watchDay(want, function (r) {
+      commit([], function (s) { s.dayStatus = []; s.dayStatusState = 'laedt'; s.handovers = liveHandovers(); s.lists = liveLists(); }, true);
+      var unsubs = [];
+      unsubs.push(P.status.watchDay(want, function (r) {
         if (mem.demo || mem.dayWatch.date !== want) return;
         commit([], function (s) { s.dayStatus = r.list; s.dayStatusState = r.state; }, true);
-      });
+      }));
+      // dazu für den gewählten Tag: Übergaben, zentrale Listen und Einteilung
+      unsubs.push(P.handover.watchDay(want, function (r) {
+        if (r.state !== 'bereit' || mem.dayWatch.date !== want) return;
+        mem.live.handDay = byMap(r.list);
+        if (!mem.demo) pushHandovers();
+      }));
+      unsubs.push(P.listen.watchDay(want, function (r) {
+        if (r.state !== 'bereit' || mem.dayWatch.date !== want) return;
+        mem.live.listsDay = byMap(r.list);
+        if (!mem.demo) pushLists();
+      }));
+      unsubs.push(P.einteilung.watch(want, function (r) {
+        if (r.state !== 'bereit' || mem.dayWatch.date !== want) return;
+        if (r.doc) mem.live.ein[want] = r.doc; else delete mem.live.ein[want];
+        pushEin();
+      }));
+      mem.dayWatch.unsub = function () { unsubs.forEach(function (u) { try { u(); } catch (e) { /* egal */ } }); };
     }
-    // Admin öffnet „Heute“: alte Stände wegräumen, höchstens einmal pro Stunde und Besuch
+    // Admin öffnet „Heute“ oder „Abrechnung“: einsammeln, dann alte Stände wegräumen; höchstens einmal pro Stunde und Besuch
     function maybeCleanup() {
-      if (mem.demo || !state.caps.isAdmin || !mayWrite(state) || state.screen !== 'admin' || state.adminTab !== 'heute') return;
+      if (mem.demo || !state.caps.isAdmin || !mayWrite(state) || state.screen !== 'admin' || (state.adminTab !== 'heute' && state.adminTab !== 'abrechnung')) return;
       if (Date.now() - mem.cleanAt < 3600000) return;
       mem.cleanAt = Date.now();
-      P.status.cleanup().catch(function () { /* egal */ });
+      refreshLedger().then(function () { return cleanupOld(); }).catch(function () { /* egal */ });
     }
-    function dayEntered() { syncDayWatch(); maybeCleanup(); }
+    function dayEntered() { syncDayWatch(); syncLedgerWatch(); maybeCleanup(); }
     function setDay(dateISO) {
       if (mem.demo || !/^\d{4}-\d{2}-\d{2}$/.test(dateISO || '') || dateISO === state.dayDate) return;
       commit([], function (s) { s.dayDate = dateISO; }, true);
       syncDayWatch();
     }
+    // Admin: einsammeln und alte Stände (Tagesstände, Übergaben, Listen) löschen -> Anzahl gelöschter Tagesstände
     function cleanupStatus() {
       if (mem.demo || !state.caps.isAdmin || !mayWrite(state)) return Promise.resolve(0);
       mem.cleanAt = Date.now();
-      return P.status.cleanup();
+      return cleanupOld();
     }
 
     // ---------- Tourenliste (nur Admin) ----------
-    // patch: { list:[{ name, days }], alarm:'HH:MM' } -> Promise<boolean> (true = in der Datenbank). Ein Schreibvorgang je Aufruf.
+    // patch: { list:[{ name, days, driver:{ '0'..'6': fahrerId } }], alarm:'HH:MM', autoOffer:bool } -> Promise<boolean> (true = in der Datenbank).
+    // Ein Schreibvorgang je Aufruf. Fehlt bei einer Tour `driver`, bleibt der bisherige Stammfahrer.
     async function saveTourList(patch) {
       if (mem.demo || !state.caps.isAdmin) return false;
       patch = patch || {};
-      var cur = state.tourList || { list: [], alarm: M.DEFAULT_ALARM };
+      var cur = state.tourList || { list: [], alarm: M.DEFAULT_ALARM, autoOffer: true };
+      var curBy = {};
+      cur.list.forEach(function (t) { curBy[t.key] = t; });
+      var list = (Array.isArray(patch.list) ? patch.list : cur.list).map(function (t) {
+        if (!t || t.driver !== undefined) return t;
+        var old = curBy[M.normKey(t.name).slice(0, 80)];
+        return old && old.driver ? Object.assign({}, t, { driver: old.driver }) : t;
+      });
       var next = M.normTourList({
-        list: Array.isArray(patch.list) ? patch.list : cur.list,
-        alarm: 'alarm' in patch ? patch.alarm : cur.alarm
+        list: list,
+        alarm: 'alarm' in patch ? patch.alarm : cur.alarm,
+        autoOffer: 'autoOffer' in patch ? !!patch.autoOffer : cur.autoOffer !== false
       });
       next.updatedAt = Date.now(); next.by = state.settings.name || '';
       return P.touren.save(next);
@@ -1455,10 +1586,639 @@
       return saveTourList({ list: list });
     }
 
+    // =====================================================================
+    // Admin 1 (PLAN 11): Fahrer, Einteilung, Listen, Übergabe, Abrechnung
+    // =====================================================================
+    function byMap(list) { var o = {}; (list || []).forEach(function (x) { o[x.id] = x; }); return o; }
+    function adminOk() { return !mem.demo && opts.platform !== false && !!state.caps.isAdmin && mayWrite(state); }
+    function creatorName() { var f = me_().fahrer; return f ? f.name : M.str(state.settings.name); }
+    function me_() { return App.sel.me(state); }
+    function reasonOf(r) { return r && r.reason ? r.reason : 'error'; }
+    // Ergebnis einer Übergabe-Änderung -> { ok, reason }
+    function hvResult(r) {
+      if (r.ok) return { ok: true, reason: '' };
+      var x = r.reason;
+      return { ok: false, reason: x === 'busy' ? 'busy' : x === 'refused' || x === 'not_allowed' ? 'refused' : x === 'demo' ? 'demo' : (x === 'gone' || x === 'taken' || x === 'state' || x === 'exists') ? x : 'error' };
+    }
+    function liveHandovers() { return Object.assign({}, mem.live.handDay, mem.live.handDev); }
+    function liveLists() { return Object.assign({}, mem.live.listsFetched, mem.live.listsDay); }
+    function pushHandovers() { if (!mem.demo) commit([], function (s) { s.handovers = liveHandovers(); }, true); }
+    function pushLists() { if (!mem.demo) commit([], function (s) { s.lists = liveLists(); }, true); }
+    function pushEin() { if (!mem.demo) commit([], function (s) { s.einteilung = Object.assign({}, mem.live.ein); }, true); }
+    // lokal sofort sichtbar, bevor der Snapshot kommt
+    function localHandover(id, doc) {
+      if (doc) { var d = Object.assign({ id: id }, doc); mem.live.handDev[id] = d; if (mem.live.handDay[id]) mem.live.handDay[id] = d; }
+      else { delete mem.live.handDev[id]; delete mem.live.handDay[id]; }
+      pushHandovers();
+    }
+    function handoverId(date, tourKey) { return date + '_' + tourKey; }
+    function tourOfList(tourKey) {
+      var l = (state.tourList && state.tourList.list) || [];
+      return l.filter(function (t) { return t.key === tourKey; })[0] || null;
+    }
+    function logEntry(what, now) { return { at: now || Date.now(), by: creatorName() || 'Admin', what: what }; }
+    function addLog(cur, what, now) { return (cur.log || []).concat([logEntry(what, now)]).slice(-20); }
+    function statusFor(date, tourKey) {
+      var list = date === M.todayISO() ? mem.todayStatus : [];
+      return list.filter(function (x) { return x.tourKey === tourKey; })[0] || null;
+    }
+    // neue Übergabe für eine Tour; cause/penalty/bonus nach der Lage
+    function blankHandover(date, tourKey, st, now, extra) {
+      var t = tourOfList(tourKey), pl = App.sel.plan(state, date)[tourKey] || { fahrerId: '', name: '' };
+      var tl = state.tourList, today = M.todayISO(new Date(now)), late = date === today && alarmReached(tl, now) && !statusFor(date, tourKey);
+      var h = {
+        date: date, tourKey: tourKey, title: t ? t.name : tourKey, state: st, cause: late ? 'nicht_erschienen' : 'admin', reason: '', note: '',
+        from: pl.fahrerId, fromName: pl.name, fromUid: '', to: '', toName: '', toUid: '', penalty: late, bonus: date === today, auto: false,
+        createdAt: now, updatedAt: now, takenAt: null, log: [logEntry(st === 'vergeben' ? 'vergeben' : 'ausgeschrieben', now)]
+      };
+      return Object.assign(h, extra || {});
+    }
+    function alarmReached(tl, now) {
+      var am = alarmMinutes(tl && tl.alarm), d = new Date(now);
+      return am != null && d.getHours() * 60 + d.getMinutes() >= am;
+    }
+
+    // ---------- Fahrer ----------
+    async function saveTeam(p) {
+      if (!adminOk()) return false;
+      p = p || {};
+      var ok = true, cur = state.team || { list: [] }, by = state.settings.name || '';
+      var next = M.normTeam({ list: Array.isArray(p.list) ? p.list : cur.list, updatedAt: Date.now(), by: by });
+      if (Array.isArray(p.list)) ok = (await P.team.save(next)) && ok;
+      if (p.phones && typeof p.phones === 'object') {
+        var ids = {}, src = {};
+        next.list.forEach(function (f) { ids[f.id] = true; });
+        Object.keys(p.phones).forEach(function (k) { if (ids[k]) src[k] = p.phones[k]; });
+        ok = (await P.phones.save(M.normPhones({ phones: src, updatedAt: Date.now(), by: by }))) && ok;
+      }
+      return !!ok;
+    }
+    async function confirmClaim(uid, fahrerId) {
+      if (!adminOk() || !uid) return false;
+      var cur = state.team;
+      if (!cur || !M.fahrerById(cur, fahrerId)) return false;
+      var list = cur.list.map(function (f) {
+        var x = Object.assign({}, f);
+        if (x.uid === uid) x.uid = '';
+        if (x.id === fahrerId) x.uid = uid;
+        return x;
+      });
+      var ok = await P.team.save(M.normTeam({ list: list, updatedAt: Date.now(), by: state.settings.name || '' }));
+      if (!ok) return false;
+      var r = await P.claims.remove(uid);
+      return !!r.ok;
+    }
+    async function rejectClaim(uid) {
+      if (!adminOk() || !uid) return false;
+      var r = await P.claims.remove(uid);
+      return !!r.ok;
+    }
+    // Fahrer: „Ich bin …“ -> Promise<boolean>
+    async function claimDriver(fahrerId) {
+      if (mem.demo || opts.platform === false) return false;
+      var m = me_(), uid = state.caps.userId || '', f = M.fahrerById(state.team, fahrerId);
+      if (!m.canClaim || !f || !f.active || f.uid) return false;
+      var r = await P.claims.set(uid, { fahrerId: f.id, name: M.str(state.settings.name), at: Date.now() });
+      if (r.ok) { mem.live.myClaim = { fahrerId: f.id, at: Date.now() }; if (!mem.demo) commit([], function (s) { s.myClaim = mem.live.myClaim; }, true); }
+      return !!r.ok;
+    }
+    // Ausnahme für einen Tag: { driver, reason, note } oder null (entfernen) -> Promise<boolean>
+    async function setException(date, tourKey, ex) {
+      if (!adminOk() || !M.isISO(date) || !tourKey) return false;
+      if (ex && ex.driver && !M.fahrerById(state.team, ex.driver)) return false;
+      var r = await P.einteilung.setTour(date, tourKey, ex ? M.normException(ex) : null, state.settings.name || '');
+      return !!r.ok;
+    }
+
+    // ---------- Zentrale Listen ----------
+    function listDoc(tour, date, tourKey, problems) {
+      return {
+        date: date, tourKey: tourKey, title: M.str(tour.title), problems: problems || [], by: M.str(state.settings.name), at: Date.now(),
+        tour: {
+          title: tour.title, date: date, depot: tour.depot, km: tour.km, partner: tour.partner,
+          totals: (tour.totals || []).map(function (t) { return { name: t.name, qty: t.qty }; }),
+          stops: tour.stops.map(function (x) {
+            return { no: x.no, address: x.address, plz: x.plz, city: x.city, name: x.name, note: x.note, marks: x.marks, items: x.items.map(function (i) { return { name: i.name, qty: i.qty }; }) };
+          })
+        }
+      };
+    }
+    // PDFs lokal lesen (ohne Claude, lenient) und ablegen -> Promise<[{ name, ok, date, tourKey, title, stops, pieces, problems, replaced, reason }]>
+    async function uploadLists(files) {
+      if (mem.demo) return [];
+      var out = [], arr = Array.prototype.slice.call(files || []);
+      for (var i = 0; i < arr.length; i++) {
+        var f = arr[i], name = f.name || '';
+        var r = { name: name, ok: false, date: '', tourKey: '', title: '', stops: 0, pieces: 0, problems: [], replaced: false, reason: '' };
+        out.push(r);
+        if (!adminOk()) { r.reason = 'forbidden'; continue; }
+        if (!(f.type === 'application/pdf' || /\.pdf$/i.test(name))) { r.reason = 'not_pdf'; continue; }
+        var local;
+        try { local = await X.readPdfLocal([f], { lenient: true }); } catch (e) { local = { ok: false, tour: null, problems: [] }; }
+        r.problems = ((local && local.problems) || []).slice(0, 10);
+        if (!local || !local.tour || !local.tour.stops.length) { r.reason = 'no_tour'; continue; }
+        var tour = local.tour, date = M.isISO(tour.date) ? tour.date : M.todayISO(), key = M.normKey(tour.title).slice(0, 80);
+        if (!key) { r.reason = 'no_tour'; continue; }
+        var doc = listDoc(tour, date, key, r.problems), id = handoverId(date, key);
+        r.date = date; r.tourKey = key; r.title = M.str(tour.title); r.stops = tour.stops.length; r.pieces = M.tourPieces(tour);
+        var w = await P.listen.save(id, doc);
+        if (w.ok) {
+          r.ok = true; r.replaced = !!w.replaced;
+          mem.live.listsFetched[id] = Object.assign({ id: id }, M.normListe(doc, id)); pushLists();
+        } else r.reason = w.reason === 'too_big' ? 'too_big' : (w.reason === 'refused' || w.reason === 'not_allowed') ? 'forbidden' : 'write';
+      }
+      return out;
+    }
+    async function removeList(id) {
+      if (!adminOk() || !id) return false;
+      var r = await P.listen.remove(id);
+      if (r.ok) { delete mem.live.listsFetched[id]; delete mem.live.listsDay[id]; pushLists(); }
+      return !!r.ok;
+    }
+    // eine zentrale Liste einmal holen (für Pop-up und Übernahme) -> { list: Liste|null, error }
+    function fetchList(id) {
+      if (state.lists[id]) return Promise.resolve({ list: state.lists[id], error: false });
+      if (mem.listFetch[id]) return mem.listFetch[id];
+      mem.listFetch[id] = P.listen.get(id).then(function (r) {
+        delete mem.listFetch[id];
+        if (r.ok && r.doc) { mem.live.listsFetched[id] = Object.assign({ id: id }, r.doc); pushLists(); return { list: mem.live.listsFetched[id], error: false }; }
+        return { list: null, error: !r.ok };
+      }, function () { delete mem.listFetch[id]; return { list: null, error: true }; });
+      return mem.listFetch[id];
+    }
+    // Pop-up und Übernahme zeigen Stopps und Stück: die Liste je Übergabe einmal im Hintergrund holen
+    function wantListFor(list) {
+      if (mem.demo || opts.platform === false || !mayWrite(state)) return;
+      list.forEach(function (h) { if (!state.lists[h.id] && !mem.listTried[h.id]) { mem.listTried[h.id] = true; fetchList(h.id); } });
+    }
+
+    // ---------- Übergabe ----------
+    // Fahrer gibt eine Tour ab: { date, tourKey, reason, note } -> Promise<{ ok, reason, id }>
+    async function giveAwayTour(p) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      if (opts.platform === false || !mayWrite(state)) return { ok: false, reason: 'forbidden' };
+      p = p || {};
+      var now = Date.now(), today = M.todayISO(new Date(now)), date = M.isISO(p.date) ? p.date : today;
+      if (date < today || !tourOfList(p.tourKey)) return { ok: false, reason: date < today ? 'invalid' : 'no_tour' };
+      var f = me_().fahrer, id = handoverId(date, p.tourKey), t = tourOfList(p.tourKey);
+      var doc = {
+        date: date, tourKey: p.tourKey, title: t.name, state: 'offen', cause: 'abgabe', reason: p.reason, note: p.note,
+        from: f ? f.id : '', fromName: f ? f.name : M.str(state.settings.name), fromUid: state.caps.userId || '',
+        penalty: false, bonus: date === today, auto: false, createdAt: now, updatedAt: now, takenAt: null, log: [logEntry('abgegeben', now)]
+      };
+      var r = await P.handover.mutate(id, function (cur) { return cur ? { skip: 'exists' } : { doc: doc }; }, { holder: mem.holder });
+      if (r.ok && r.doc) localHandover(id, r.doc);
+      var res = hvResult(r); res.id = id;
+      return res;
+    }
+    // Zurückziehen, solange die Übergabe noch „offen“ ist
+    async function withdrawGiveAway(id) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      if (opts.platform === false || !mayWrite(state)) return { ok: false, reason: 'forbidden' };
+      var r = await P.handover.mutate(id, function (cur) {
+        if (!cur) return { skip: 'gone' };
+        return cur.state === 'offen' && cur.cause === 'abgabe' && isMineHv(cur) ? { del: true } : { skip: 'state' };
+      }, { holder: mem.holder });
+      if (r.ok) localHandover(id, null);
+      return hvResult(r);
+    }
+    function isMineHv(h) { var f = me_().fahrer, uid = state.caps.userId || ''; return (!!f && h.from === f.id) || (!!uid && h.fromUid === uid); }
+    // Fahrer übernimmt eine ausgeschriebene Tour. Bei Erfolg wird die Liste (falls zentral) gleich geladen: { ok, reason, load }
+    async function acceptOffer(id) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      if (opts.platform === false || !mayWrite(state)) return { ok: false, reason: 'refused' };
+      var f = me_().fahrer, uid = state.caps.userId || '', name = f ? f.name : M.str(state.settings.name), now = Date.now();
+      var r = await P.handover.mutate(id, function (cur) {
+        if (!cur) return { skip: 'gone' };
+        if (cur.state !== 'ausgeschrieben' || cur.to || cur.toUid) return { skip: 'taken' };
+        return { doc: Object.assign({}, cur, { state: 'vergeben', to: f ? f.id : '', toName: name, toUid: uid, takenAt: now, updatedAt: now, log: addLog(cur, 'übernommen von ' + name, now) }) };
+      }, { holder: mem.holder });
+      if (!r.ok) {
+        var x = r.reason === 'busy' || r.reason === 'taken' ? 'taken' : r.reason === 'gone' ? 'gone' : (r.reason === 'refused' || r.reason === 'not_allowed') ? 'refused' : 'error';
+        return { ok: false, reason: x };
+      }
+      localHandover(id, r.doc);
+      var load = await loadTakeover(id);
+      return { ok: true, reason: '', load: load };
+    }
+    // dieses Gerät merkt sich: nicht mehr fragen (bis zum nächsten Tag)
+    function dismissOffer(id) {
+      if (!id) return;
+      commit([], function (s) { s.offerDismissed = Object.assign({}, s.offerDismissed, (function () { var o = {}; o[id] = true; return o; })()); });
+    }
+    // Liste der übernommenen Tour als aktuelle Tour laden (Bildschirm Prüfen) -> Promise<{ ok, reason }>
+    async function loadTakeover(id) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      var h = state.handovers[id];
+      var mine = App.sel.myTakeover(state);
+      if (!h || h.state !== 'vergeben') return { ok: false, reason: 'gone' };
+      if (!mine || mine.handover.id !== id) return { ok: false, reason: 'forbidden' };
+      var t = state.tour;
+      if (t && t.takeover && t.takeover.id === id) return { ok: true, reason: '' };
+      if (t && !t.sample && t.phase !== 'fertig' && !t.finishedAt) return { ok: false, reason: 'busy' };
+      var fl = await fetchList(id);
+      if (!fl.list) return { ok: false, reason: fl.error ? 'error' : 'no_list' };
+      var list = fl.list;
+      if (state.tour && !state.tour.sample && state.tour.phase !== 'fertig' && !state.tour.finishedAt) return { ok: false, reason: 'busy' };
+      var L = list.tour, tour = M.newTour({
+        title: L.title, date: L.date || M.todayISO(), depot: L.depot, km: L.km, partner: L.partner, totals: L.totals, stops: L.stops,
+        readBy: 'pdf', statusDate: M.todayISO()
+      });
+      tour.takeover = { id: id, from: h.from, fromName: h.fromName };
+      if (state.tour) discardTour(); // beendete Tour (oder Beispiel-Tour) zuerst ins Fahrtenbuch
+      commit(['import'], function (s) { resetImport(s); s.tour = tour; s.screen = 'pruefen'; });
+      return { ok: true, reason: '' };
+    }
+    // ---- Admin ----
+    function adminHv(fn) {
+      if (mem.demo) return Promise.resolve({ ok: false, reason: 'demo' });
+      if (!adminOk()) return Promise.resolve({ ok: false, reason: 'forbidden' });
+      return fn();
+    }
+    async function runHv(id, fn) {
+      var r = await P.handover.mutate(id, fn, { holder: mem.holder });
+      if (r.ok) localHandover(id, r.deleted ? null : r.doc);
+      return r;
+    }
+    function offerTour(date, tourKey) {
+      return adminHv(async function () {
+        if (!M.isISO(date) || !tourKey) return { ok: false, reason: 'invalid' };
+        var now = Date.now(), id = handoverId(date, tourKey);
+        var r = await runHv(id, function (cur) {
+          if (!cur) return { doc: blankHandover(date, tourKey, 'ausgeschrieben', now) };
+          if (cur.state === 'ausgeschrieben') return { skip: 'already' };
+          if (cur.state === 'vergeben') return { skip: 'state' };
+          return { doc: Object.assign({}, cur, { state: 'ausgeschrieben', updatedAt: now, log: addLog(cur, 'ausgeschrieben', now) }) };
+        });
+        return r.reason === 'already' ? { ok: true, reason: '' } : hvResult(r);
+      });
+    }
+    function assignTour(date, tourKey, fahrerId) {
+      return adminHv(async function () {
+        var f = M.fahrerById(state.team, fahrerId);
+        if (!M.isISO(date) || !tourKey) return { ok: false, reason: 'invalid' };
+        if (!f || !f.active) return { ok: false, reason: 'no_fahrer' };
+        var now = Date.now(), id = handoverId(date, tourKey);
+        var to = { state: 'vergeben', to: f.id, toName: f.name, toUid: f.uid, takenAt: now, updatedAt: now };
+        var r = await runHv(id, function (cur) {
+          if (!cur) return { doc: blankHandover(date, tourKey, 'vergeben', now, to) };
+          return { doc: Object.assign({}, cur, to, { log: addLog(cur, 'vergeben an ' + f.name, now) }) };
+        });
+        return hvResult(r);
+      });
+    }
+    // patch: { penalty, bonus, reason, note }
+    function setHandover(id, patch) {
+      return adminHv(async function () {
+        patch = patch || {};
+        var r = await runHv(id, function (cur) {
+          if (!cur) return { skip: 'gone' };
+          var next = Object.assign({}, cur, { updatedAt: Date.now() });
+          if ('penalty' in patch) next.penalty = !!patch.penalty;
+          if ('bonus' in patch) next.bonus = !!patch.bonus;
+          if ('reason' in patch) next.reason = patch.reason;
+          if ('note' in patch) next.note = patch.note;
+          next.log = addLog(cur, 'geändert');
+          return { doc: next };
+        });
+        return hvResult(r);
+      });
+    }
+    // Übergabe löschen: der Soll-Fahrer fährt
+    function cancelHandover(id) {
+      return adminHv(async function () {
+        var r = await runHv(id, function (cur) { return cur ? { del: true } : { skip: 'gone' }; });
+        return r.reason === 'gone' ? { ok: true, reason: '' } : hvResult(r);
+      });
+    }
+
+    // ---------- Automatisches Ausschreiben (PLAN 11.4) ----------
+    function autoWritable() { return !mem.demo && opts.platform !== false && mayWrite(state) && (!!state.caps.isAdmin || state.caps.canWrite === true); }
+    // Prüfung zur Alarmzeit; nowMs ist für Tests einstellbar. -> Promise<{ created:[id], offered:[id], removed:[id] }>
+    async function autoCheck(nowMs) {
+      var out = { created: [], offered: [], removed: [] };
+      var now = nowMs == null ? Date.now() : nowMs, today = M.todayISO(new Date(now));
+      if (!autoWritable() || mem.auto.running) return out;
+      if (mem.loaded.status !== today || mem.loaded.hand !== today) return out; // erst, wenn der Server geantwortet hat
+      var tl = state.tourList;
+      if (!tl) return out;
+      mem.auto.running = true;
+      try {
+        var hvs = liveHandovers(), stats = mem.todayStatus, own = myTourKey_();
+        var present = {};
+        stats.forEach(function (x) { present[x.tourKey] = true; });
+        // Fahrer kommt doch: automatische, noch nicht vergebene Übergabe verschwindet
+        var ids = Object.keys(hvs);
+        for (var i = 0; i < ids.length; i++) {
+          var h = hvs[ids[i]];
+          if (h.date !== today || !h.auto || h.cause !== 'nicht_erschienen' || h.state !== 'ausgeschrieben' || h.to || !present[h.tourKey]) continue;
+          if (!state.caps.isAdmin && h.tourKey !== own) continue;
+          var rm = await P.handover.mutate(h.id || ids[i], function (cur) {
+            return cur && cur.auto && cur.cause === 'nicht_erschienen' && cur.state === 'ausgeschrieben' && !cur.to ? { del: true } : { skip: 'changed' };
+          }, { holder: mem.holder });
+          if (rm.ok) { out.removed.push(ids[i]); localHandover(ids[i], null); }
+        }
+        if (tl.autoOffer === false || !alarmReached(tl, now)) return out;
+        hvs = liveHandovers();
+        // offene Abgaben von heute werden ausgeschrieben
+        ids = Object.keys(hvs);
+        for (var j = 0; j < ids.length; j++) {
+          var o = hvs[ids[j]];
+          if (o.date !== today || o.state !== 'offen') continue;
+          var of = await P.handover.mutate(ids[j], function (cur) {
+            return cur && cur.state === 'offen' ? { doc: Object.assign({}, cur, { state: 'ausgeschrieben', auto: true, updatedAt: now, log: addLog(cur, 'automatisch ausgeschrieben', now) }) } : { skip: 'changed' };
+          }, { holder: mem.holder });
+          if (of.ok) { out.offered.push(ids[j]); localHandover(ids[j], of.doc); }
+        }
+        // Touren, die heute fahren sollen, aber weder einen Tagesstand noch eine Übergabe haben
+        var pl = App.sel.plan(state, today), wd = M.weekdayOf(today);
+        for (var k = 0; k < tl.list.length; k++) {
+          var t = tl.list[k], id = handoverId(today, t.key);
+          if (t.days.indexOf(wd) < 0 || present[t.key] || hvs[id] || mem.auto.done[id]) continue;
+          var p = pl[t.key] || { fahrerId: '', name: '' };
+          // Nur Touren, deren Soll-Fahrer mit einem Konto verknüpft ist: Nur dann heißt „kein Tagesstand“ wirklich „nicht da“.
+          // Fahrer ohne Konto oder ohne Schreibrecht melden nie einen Stand und würden sonst jeden Morgen ausgeschrieben.
+          var pf = p.fahrerId ? M.fahrerById(state.team, p.fahrerId) : null;
+          if (!pf || !pf.uid) continue;
+          var doc = {
+            date: today, tourKey: t.key, title: t.name, state: 'ausgeschrieben', cause: 'nicht_erschienen', reason: '', note: '',
+            from: p.fahrerId, fromName: p.name, fromUid: '', to: '', toName: '', toUid: '', penalty: true, bonus: true, auto: true,
+            createdAt: now, updatedAt: now, takenAt: null, log: [{ at: now, by: 'automatisch', what: 'ausgeschrieben (nicht erschienen)' }]
+          };
+          var cr = await P.handover.mutate(id, function (cur) { return cur ? { skip: 'exists' } : { doc: doc }; }, { holder: mem.holder });
+          if (cr.ok) { out.created.push(id); mem.auto.done[id] = true; localHandover(id, cr.doc); }
+          else if (cr.reason === 'exists') mem.auto.done[id] = true;
+          else if (cr.reason === 'refused' || cr.reason === 'not_allowed') mem.auto.done[id] = true;
+        }
+      } finally { mem.auto.running = false; }
+      return out;
+    }
+    function myTourKey_() { return M.normKey(state.tour && !state.tour.sample ? state.tour.title : '').slice(0, 80); }
+    function scheduleAuto() {
+      if (opts.autoCheck === false || mem.autoSched || mem.demo) return;
+      mem.autoSched = setTimeout(function () { mem.autoSched = null; autoCheck(); }, 0);
+      if (mem.autoSched && mem.autoSched.unref) mem.autoSched.unref();
+    }
+    function startTick() {
+      if (mem.tick || opts.autoCheck === false || opts.platform === false || typeof setInterval !== 'function') return;
+      mem.tick = setInterval(function () {
+        if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return;
+        syncDeviceWatch(); autoCheck();
+      }, opts.autoInterval || 60000);
+      if (mem.tick && mem.tick.unref) mem.tick.unref();
+    }
+
+    // ---------- Abonnements je Gerät (nur aus dem Zustand heraus, nie aus dem Rendern) ----------
+    function stopDevice() { mem.dev.unsubs.forEach(function (u) { try { u(); } catch (e) { /* egal */ } }); mem.dev = { key: '', unsubs: [] }; }
+    function syncDeviceWatch() {
+      if (mem.demo || opts.platform === false) return;
+      var c = state.caps;
+      if (!(c.ready && c.db)) return;
+      var today = M.todayISO(), uid = c.userId || '', writer = mayWrite(state);
+      var key = [today, uid, writer ? 'w' : '-', c.isAdmin ? 'a' : '-'].join('|');
+      if (key === mem.dev.key) return;
+      stopDevice(); mem.dev.key = key;
+      var subs = mem.dev.unsubs;
+      // eigene Abrechnungen: auch Leser ohne Schreibrecht
+      if (uid) subs.push(P.auszug.watch(uid, function (r) {
+        if (r.state !== 'bereit') return;
+        mem.live.statement = r.doc && Object.keys(r.doc.months).length ? r.doc : null;
+        if (!mem.demo) commit([], function (s) { s.statement = mem.live.statement; }, true);
+      }));
+      if (!writer) return;
+      if (uid) subs.push(P.claims.watchOwn(uid, function (r) {
+        if (r.state !== 'bereit') return;
+        mem.live.myClaim = r.doc ? { fahrerId: r.doc.fahrerId, at: r.doc.at } : null;
+        if (!mem.demo) commit([], function (s) { s.myClaim = mem.live.myClaim; }, true);
+      }));
+      if (c.isAdmin) subs.push(P.claims.watchAll(function (r) {
+        if (r.state !== 'bereit') return;
+        mem.live.claims = r.list.slice().sort(function (a, b) { return a.at - b.at; });
+        if (!mem.demo) commit([], function (s) { s.claims = mem.live.claims; }, true);
+      }));
+      subs.push(P.handover.watchFrom(today, function (r) {
+        if (r.state !== 'bereit') return;
+        mem.live.handDev = byMap(r.list);
+        if (!r.fromCache) mem.loaded.hand = today;
+        pushHandovers(); wantListFor(openOffersNow()); scheduleAuto();
+      }));
+      subs.push(P.status.watchToday(today, function (r) {
+        if (r.state !== 'bereit') return;
+        mem.todayStatus = r.list;
+        if (!r.fromCache) mem.loaded.status = today;
+        scheduleAuto();
+      }));
+      subs.push(P.einteilung.watch(today, function (r) {
+        if (r.state !== 'bereit') return;
+        if (r.doc) mem.live.ein[today] = r.doc; else delete mem.live.ein[today];
+        pushEin();
+      }));
+    }
+    function openOffersNow() {
+      return App.sel.openOffers(state).concat(App.sel.myTakeover(state) ? [App.sel.myTakeover(state).handover] : []);
+    }
+
+    // ---------- Abrechnung ----------
+    // Tagesstände, Übergaben und Listen eines Zeitraums holen -> { rows, status, handovers, lists, months } oder null (bei Lesefehler)
+    async function collect(from, to) {
+      var rs = await Promise.all([P.status.range(from, to), P.handover.range(from, to), P.einteilung.range(from)]);
+      if (!rs[0].ok || !rs[1].ok) return null;
+      var hv = {}; rs[1].list.forEach(function (h) { hv[h.id] = h; });
+      var ein = Object.assign({}, state.einteilung);
+      if (rs[2].ok) rs[2].list.forEach(function (e) { if (e.date) ein[e.date] = e; });
+      var lists = Object.assign({}, state.lists), need = {};
+      rs[0].list.forEach(function (x) { if (!(x.pieces > 0)) need[x.date + '_' + x.tourKey] = true; });
+      var seen = {}; rs[0].list.forEach(function (x) { seen[x.date + '_' + x.tourKey] = true; });
+      Object.keys(hv).forEach(function (id) { if (hv[id].state === 'vergeben' && !seen[id]) need[id] = true; });
+      var ids = Object.keys(need).filter(function (id) { return !lists[id]; });
+      for (var i = 0; i < ids.length; i++) {
+        var g = await P.listen.get(ids[i]);
+        if (!g.ok) return null;
+        if (g.doc) lists[ids[i]] = g.doc;
+      }
+      var rows = M.harvestRows({ status: rs[0].list, handovers: hv, lists: lists, team: state.team, tourList: state.tourList, einteilung: ein });
+      return { rows: rows, status: rs[0].list, handovers: hv };
+    }
+    // Zeilen je Monat ins Monatsbuch schreiben (ein Schreibvorgang je Monat, nur bei Änderung) -> { ok:{ 'JJJJ-MM':true }, months, rows }
+    async function writeRows(rows, monthsWanted) {
+      var byMonth = {}, res = { ok: {}, months: 0, rows: 0 };
+      Object.keys(rows).forEach(function (id) { var m = M.monthOf(rows[id].date); if (m) { (byMonth[m] = byMonth[m] || {})[id] = rows[id]; } });
+      Object.keys(monthsWanted || {}).forEach(function (m) { if (!byMonth[m]) byMonth[m] = {}; });
+      var ms = Object.keys(byMonth).sort();
+      for (var i = 0; i < ms.length; i++) {
+        var ym = ms[i], n = 0;
+        if (!Object.keys(byMonth[ym]).length) { res.ok[ym] = true; continue; }
+        var r = await P.ledger.update(ym, function (cur) {
+          var m = M.mergeRows(cur, ym, byMonth[ym], state.settings.name || '', Date.now());
+          n = m.rows;
+          return m.changed || !cur ? m.ledger : null;
+        });
+        if (r.ok) {
+          res.ok[ym] = true;
+          if (r.changed) { res.months += 1; res.rows += n; setLedger(ym, r.doc); }
+        }
+      }
+      return res;
+    }
+    function setLedger(ym, doc) {
+      if (doc) mem.live.ledger[ym] = doc; else delete mem.live.ledger[ym];
+      if (!mem.demo) commit([], function (s) { s.ledger = Object.assign({}, mem.live.ledger); }, true);
+    }
+    // Admin: letzte 14 Tage einsammeln -> Promise<{ months, rows }>
+    function refreshLedger() {
+      if (!adminOk()) return Promise.resolve({ months: 0, rows: 0 });
+      if (mem.ledgerBusy) return mem.ledgerBusy;
+      mem.ledgerBusy = (async function () {
+        try {
+          var since = M.addDays(M.todayISO(), -14);
+          var c = await collect(since, '');
+          if (!c) return { months: 0, rows: 0 };
+          var w = await writeRows(c.rows, null);
+          return { months: w.months, rows: w.rows };
+        } catch (e) { return { months: 0, rows: 0 }; }
+        finally { mem.ledgerBusy = null; }
+      })();
+      return mem.ledgerBusy;
+    }
+    // Admin: Tagesstände, Übergaben und Listen älter als 14 Tage löschen, erst nachdem ihr Monat eingesammelt ist -> Anzahl gelöschter Tagesstände
+    async function cleanupOld() {
+      if (!adminOk()) return 0;
+      var cutoff = M.addDays(M.todayISO(), -P.status.STATUS_KEEP_DAYS);
+      try {
+        var c = await collect('', cutoff);
+        if (!c) return 0;
+        var lists = await P.listen.range('', cutoff);
+        var wanted = {};
+        c.status.forEach(function (x) { wanted[M.monthOf(x.date)] = true; });
+        Object.keys(c.handovers).forEach(function (id) { wanted[M.monthOf(c.handovers[id].date)] = true; });
+        if (lists.ok) lists.list.forEach(function (l) { wanted[M.monthOf(l.date)] = true; });
+        var w = await writeRows(c.rows, wanted);
+        var ok = {};
+        Object.keys(w.ok).forEach(function (m) { if (wanted[m]) ok[m] = true; });
+        var n = await P.status.cleanup(Date.now(), ok);
+        await P.handover.cleanup(Date.now(), ok);
+        await P.listen.cleanup(Date.now(), ok);
+        return n;
+      } catch (e) { return 0; }
+    }
+    function setBillingMonth(ym) {
+      if (!M.isMonth(ym) || ym === state.billingMonth) return;
+      commit([], function (s) { s.billingMonth = ym; }, true);
+      syncLedgerWatch();
+    }
+    // ein Monatsbuch ändern: fn(book) ändert es. -> { ok, reason }; abgeschlossene Monate sind gesperrt
+    async function ledgerEdit(ym, fn) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      if (!adminOk()) return { ok: false, reason: 'forbidden' };
+      if (!M.isMonth(ym)) return { ok: false, reason: 'invalid' };
+      var closed = false, bad = '';
+      var r = await P.ledger.update(ym, function (cur) {
+        var book = cur || M.emptyLedger(ym);
+        if (book.closed) { closed = true; return null; }
+        var why = fn(book);
+        if (why) { bad = why; return null; }
+        book.updatedAt = Date.now(); book.by = state.settings.name || '';
+        return book;
+      });
+      if (closed) return { ok: false, reason: 'closed' };
+      if (bad) return { ok: false, reason: bad };
+      if (!r.ok) return { ok: false, reason: r.reason === 'refused' ? 'refused' : r.reason === 'too_big' ? 'too_big' : 'error' };
+      if (r.doc) setLedger(ym, r.doc);
+      return { ok: true, reason: '' };
+    }
+    // row: { id?, date, tourKey|title, driver, pieces, stops, delivered, notDelivered, takeover } -> { ok, reason, id }
+    async function saveLedgerRow(ym, row) {
+      var n = M.normLedgerRow(Object.assign({}, row, { edited: true, guess: false }));
+      if (!n.date || !n.tourKey || M.monthOf(n.date) !== ym) return { ok: false, reason: 'invalid', id: '' };
+      var f = M.fahrerById(state.team, n.driver);
+      if (f && !n.driverName) n.driverName = f.name;
+      var id = (row && row.id) || M.rowKey(n);
+      var r = await ledgerEdit(ym, function (book) {
+        var old = book.days[id];
+        if (old && !(row && row.source)) n.source = old.source;
+        book.days[id] = n;
+      });
+      r.id = id;
+      return r;
+    }
+    function removeLedgerRow(ym, id) { return ledgerEdit(ym, function (book) { delete book.days[id]; }); }
+    function saveReklamation(ym, r) {
+      var n = M.normReklamation(Object.assign({ at: Date.now(), by: state.settings.name || '' }, r));
+      return ledgerEdit(ym, function (book) { book.reklamationen[n.id] = n; }).then(function (res) { res.id = n.id; return res; });
+    }
+    function removeReklamation(ym, id) { return ledgerEdit(ym, function (book) { delete book.reklamationen[id]; }); }
+    function saveCorrection(ym, k) {
+      var n = M.normKorrektur(Object.assign({ at: Date.now(), by: state.settings.name || '' }, k));
+      return ledgerEdit(ym, function (book) { book.korrekturen[n.id] = n; }).then(function (res) { res.id = n.id; return res; });
+    }
+    function removeCorrection(ym, id) { return ledgerEdit(ym, function (book) { delete book.korrekturen[id]; }); }
+    // Monat abschließen: Rechnung einfrieren und Auszüge der Fahrer mit Kennung schreiben -> { ok, reason, auszuege, failed }
+    async function closeMonth(ym) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      if (!adminOk()) return { ok: false, reason: 'forbidden' };
+      if (!M.isMonth(ym)) return { ok: false, reason: 'invalid' };
+      var bill = null, closed = false, now = Date.now(), ctx = App.sel.billingCtx(state, now);
+      var r = await P.ledger.update(ym, function (cur) {
+        var book = cur || M.emptyLedger(ym);
+        if (book.closed) { closed = true; return null; }
+        bill = M.billing(book, ctx);
+        book.closed = true; book.closedAt = now; book.closedTotals = bill; book.updatedAt = now; book.by = state.settings.name || '';
+        return book;
+      });
+      if (closed) return { ok: false, reason: 'closed' };
+      if (!r.ok || !bill) return { ok: false, reason: r.reason === 'refused' ? 'refused' : 'error' };
+      setLedger(ym, r.doc);
+      var done = 0, failed = 0;
+      for (var i = 0; i < bill.drivers.length; i++) {
+        var d = bill.drivers[i], f = M.fahrerById(state.team, d.fahrerId);
+        if (!f || !f.uid) continue;
+        var w = await P.auszug.write(f.uid, ym, M.auszugFrom(d, ym, now));
+        if (w.ok) done += 1; else failed += 1;
+      }
+      return { ok: true, reason: '', auszuege: done, failed: failed };
+    }
+    async function reopenMonth(ym) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      if (!adminOk()) return { ok: false, reason: 'forbidden' };
+      var r = await P.ledger.update(ym, function (cur) {
+        if (!cur || !cur.closed) return null;
+        var book = Object.assign({}, cur, { closed: false, closedAt: null, updatedAt: Date.now(), by: state.settings.name || '' });
+        delete book.closedTotals;
+        return book;
+      });
+      if (!r.ok) return { ok: false, reason: r.reason === 'refused' ? 'refused' : 'error' };
+      if (r.doc) setLedger(ym, r.doc);
+      return { ok: true, reason: '' };
+    }
+    // Tabelle über die Fähigkeit downloads anbieten -> { ok, reason } (reason 'unavailable': Oberfläche bietet „Tabelle kopieren“ an)
+    async function exportCsv(ym) {
+      if (mem.demo) return { ok: false, reason: 'demo' };
+      if (!state.caps.isAdmin) return { ok: false, reason: 'forbidden' };
+      if (!P.downloads.available()) return { ok: false, reason: 'unavailable' };
+      return P.downloads.save({ filename: 'abrechnung-' + ym + '.csv', data: App.sel.billingCsv(state, ym) });
+    }
+
+    // ---------- Abonnement des Monatsbuchs (nur Admin, solange „Abrechnung“ offen ist) ----------
+    function syncLedgerWatch() {
+      if (mem.demo || opts.platform === false) return;
+      var want = state.caps.isAdmin && state.caps.db && state.screen === 'admin' && state.adminTab === 'abrechnung' ? state.billingMonth : null;
+      if (want === mem.ledgerWatch.ym) return;
+      if (mem.ledgerWatch.unsub) { try { mem.ledgerWatch.unsub(); } catch (e) { /* egal */ } mem.ledgerWatch.unsub = null; }
+      mem.ledgerWatch.ym = want;
+      if (!want) { commit([], function (s) { s.ledgerState = 'aus'; }, true); return; }
+      commit([], function (s) { s.ledgerState = 'laedt'; }, true);
+      mem.ledgerWatch.unsub = P.ledger.watch(want, function (r) {
+        if (mem.demo || mem.ledgerWatch.ym !== want) return;
+        if (r.state === 'bereit') { if (r.doc) mem.live.ledger[want] = r.doc; else delete mem.live.ledger[want]; }
+        commit([], function (s) { s.ledger = Object.assign({}, mem.live.ledger); s.ledgerState = r.state; }, true);
+      });
+    }
+
     // ---------- Führung (Vorführmodus) ----------
     // Während der Führung ändert sich nur der Arbeitsspeicher. Der echte Zustand wird gemerkt und beim Beenden
     // unverändert zurückgegeben; nur was von der Plattform kommt, wird frisch gelesen.
-    var GUIDE_KEYS = ['screen', 'tour', 'adminTab', 'helps', 'products', 'central', 'reports', 'reportsState', 'history', 'guideView', 'lastTour', 'import', 'settings', 'caps', 'tourList', 'dayDate', 'dayStatus', 'dayStatusState'];
+    var GUIDE_KEYS = ['screen', 'tour', 'adminTab', 'helps', 'products', 'central', 'reports', 'reportsState', 'history', 'guideView', 'lastTour', 'import', 'settings', 'caps', 'tourList', 'dayDate', 'dayStatus', 'dayStatusState',
+    'team', 'phones', 'claims', 'myClaim', 'einteilung', 'lists', 'handovers', 'offerDismissed', 'ledger', 'ledgerState', 'billingMonth', 'statement'];
     var GUIDE_CAPS = ['sample', 'images', 'maxImages', 'db', 'canWrite', 'writeRefused', 'isAdmin', 'isOwner', 'tts'];
     function guideStart() {
       if (mem.demo || state.import.running) return false;
@@ -1483,6 +2243,7 @@
             s.caps = c;
           } else if (k === 'settings') s.settings = Object.assign({}, s.settings, M.clone(v));
           else if (k === 'dayDate') { if (/^\d{4}-\d{2}-\d{2}$/.test(v || '')) s.dayDate = v; }
+          else if (k === 'billingMonth') { if (M.isMonth(v)) s.billingMonth = v; }
           else if (k === 'guideView') s.guideView = v ? { packTab: v.packTab === 'sack' ? 'sack' : 'lade' } : null;
           else s[k] = v == null ? v : M.clone(v);
         });
@@ -1511,16 +2272,20 @@
         next.caps = Object.assign(M.defaultCaps(), P.caps());
         next.reports = P.reports.list(); next.reportsState = P.reports.state();
         next.tourList = P.touren.get();
+        next.team = P.team.get(); next.phones = (P.phones.get() || {}).phones || {};
+        next.claims = mem.live.claims; next.myClaim = mem.live.myClaim; next.einteilung = Object.assign({}, mem.live.ein);
+        next.handovers = liveHandovers(); next.lists = liveLists(); next.statement = mem.live.statement; next.ledger = Object.assign({}, mem.live.ledger);
         var dw = P.status.day();
         next.dayStatus = mem.dayWatch.date && dw.date === mem.dayWatch.date ? dw.list : []; next.dayStatusState = mem.dayWatch.date ? dw.state : 'aus';
       }
-      next.dayDate = saved.dayDate;
+      next.dayDate = saved.dayDate; next.billingMonth = saved.billingMonth; next.ledgerState = saved.ledgerState; next.offerDismissed = saved.offerDismissed;
       next.demo = false; next.guide = null; next.guideView = null;
       state = next;
       applyCaps(state.caps);
       flush();
       notify();
       if (state.screen === 'admin') dayEntered();
+      scheduleAuto();
       return true;
     }
 
@@ -1541,6 +2306,14 @@
       saveHelp: saveHelp, createHelp: createHelp, addHelpPhoto: addHelpPhoto, removeHelpPhoto: removeHelpPhoto, addHelpVideo: addHelpVideo, removeHelpVideo: removeHelpVideo, removeHelp: removeHelp,
       saveProduct: saveProduct, addProductPhoto: addProductPhoto, removeProductPhoto: removeProductPhoto, removeProduct: removeProduct,
       saveCentral: saveCentral, saveTourList: saveTourList, addTourToList: addTourToList, setDay: setDay, cleanupStatus: cleanupStatus,
+      // Admin 1 (PLAN 11)
+      saveTeam: saveTeam, confirmClaim: confirmClaim, rejectClaim: rejectClaim, claimDriver: claimDriver, setException: setException,
+      uploadLists: uploadLists, removeList: removeList,
+      giveAwayTour: giveAwayTour, withdrawGiveAway: withdrawGiveAway, acceptOffer: acceptOffer, dismissOffer: dismissOffer, loadTakeover: loadTakeover,
+      offerTour: offerTour, assignTour: assignTour, setHandover: setHandover, cancelHandover: cancelHandover,
+      refreshLedger: refreshLedger, setBillingMonth: setBillingMonth, saveLedgerRow: saveLedgerRow, removeLedgerRow: removeLedgerRow,
+      saveReklamation: saveReklamation, removeReklamation: removeReklamation, saveCorrection: saveCorrection, removeCorrection: removeCorrection,
+      closeMonth: closeMonth, reopenMonth: reopenMonth, exportCsv: exportCsv,
       speak: speak, stopSpeaking: stopSpeaking, resetAll: resetAll
     };
 
@@ -1556,7 +2329,11 @@
       P.products.onChange(function (map) { if (!mem.demo) commit([], function (s) { s.products = map; }, true); });
       P.central.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.central = c; }, true); });
       P.touren.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.tourList = c; }, true); });
+      P.team.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.team = c; }, true); });
+      P.phones.onChange(function (c) { if (!mem.demo) commit([], function (s) { s.phones = (c && c.phones) || {}; }, true); });
       P.reports.watch(function (r) { if (!mem.demo) commit([], function (s) { s.reports = r.list; s.reportsState = r.state; }, true); });
+      // ein Speicher, der erst nach dem Erkunden entsteht, startet seine Abonnements sofort
+      if (state.caps.ready) { syncDeviceWatch(); syncLedgerWatch(); startTick(); }
       Promise.resolve().then(function () { return P.probe(); }).catch(function () { /* egal */ });
     }
     if (opts.listeners !== false && typeof document !== 'undefined' && document.addEventListener) {
@@ -1564,7 +2341,8 @@
       if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', flush);
     }
 
-    return { getState: getState, setState: setState, subscribe: subscribe, actions: actions, flush: flush, guideReal: guideReal, _mem: mem };
+    // _autoCheck(now?) für Tests: die Prüfung zur Alarmzeit ohne Timer -> Promise<{ created, offered, removed }>
+    return { getState: getState, setState: setState, subscribe: subscribe, actions: actions, flush: flush, guideReal: guideReal, _mem: mem, _autoCheck: autoCheck };
   }
 
   // useStore: liefert den Zustand, rendert bei jeder Änderung neu (Hooks erst hier)

@@ -10,6 +10,8 @@
   var PRODUCT_LS = 'fruehtour-produkte-v1';
   var CENTRAL_LS = 'fruehtour-central-v1';
   var TOUREN_LS = 'fruehtour-touren-v1';
+  var TEAM_LS = 'fruehtour-team-v1';
+  var PHONES_LS = 'fruehtour-phones-v1';
   var DEVICE_LS = 'fruehtour-device';
   var PHOTO_MAX_SIDE = 1280;
   var PRODUCT_PHOTO_MAX_SIDE = 1000;
@@ -29,7 +31,7 @@
 
   // ---------- Fähigkeiten ----------
   var caps = M.defaultCaps();
-  var ns = { sample: null, db: null, user: null, assets: null, tts: null };
+  var ns = { sample: null, db: null, user: null, assets: null, tts: null, downloads: null };
   var capListeners = [];
   var probing = null;
 
@@ -49,8 +51,8 @@
   // heißt dagegen nicht "abgemeldet": Gäste und von außen Eingeladene haben oft keine und lesen trotzdem.
   function maybeStartWatches() {
     if (!settled.db || !settled.user || !ns.db) return;
-    helps.startWatch(); products.startWatch(); central.startWatch(); touren.startWatch();
-    if (caps.isAdmin) reports.startWatch();
+    helps.startWatch(); products.startWatch(); central.startWatch(); touren.startWatch(); team.startWatch();
+    if (caps.isAdmin) { reports.startWatch(); phones.startWatch(); }
   }
   async function afterUse(name) {
     var v = ns[name];
@@ -68,6 +70,8 @@
         caps.assets = true;
       } else if (name === 'tts') {
         caps.tts = true;
+      } else if (name === 'downloads') {
+        caps.downloads = typeof v.save === 'function';
       } else if (name === 'user') {
         caps.user = true;
         try { caps.userId = (await v.id()) || ''; } catch (e) { caps.userId = ''; }
@@ -90,7 +94,7 @@
       var c = globalThis.claude;
       if (!c || typeof c.use !== 'function') { caps.ready = true; emitCaps(); return getCaps(); }
       var timer = setTimeout(function () { if (!caps.ready) { caps.ready = true; emitCaps(); } }, 10500);
-      await Promise.all(['sample', 'db', 'user', 'assets', 'tts'].map(async function (name) {
+      await Promise.all(['sample', 'db', 'user', 'assets', 'tts', 'downloads'].map(async function (name) {
         var v = null;
         try { v = await c.use(name); } catch (e) { v = null; }
         ns[name] = v || null;
@@ -703,20 +707,22 @@
     h = h || {};
     var th = typeof h.thumb === 'string' && h.thumb.indexOf('data:image/') === 0 && h.thumb.length < 30000 ? h.thumb : '';
     var out = {
-      name: sstr(h.name, 120), text: sstr(h.text, 2000), thumb: th, photos: cleanPhotos(h.photos, 3),
+      name: sstr(h.name, 120), text: sstr(h.text, 2000), thumb: th, photos: cleanPhotos(h.photos, 3), price: M.parseMoney(h.price),
       updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : 0, by: String(h.by || '')
     };
     if (h.unsynced) out.unsynced = true;
     return out;
   }
   function productDoc(h) {
-    return {
+    var d = {
       name: h.name, text: h.text, thumb: h.thumb || '',
       photos: h.photos.filter(function (p) { return p.kind !== 'local'; }).map(function (p) {
         var o = { id: p.id, caption: p.caption }; if (p.thumb) o.thumb = p.thumb; return o;
       }),
       updatedAt: h.updatedAt, by: h.by
     };
+    if (h.price != null) d.price = h.price; // Verkaufspreis je Stück (Reklamationen)
+    return d;
   }
   var products = makeSynced({ name: 'produkte', lsKey: PRODUCT_LS, clean: cleanProduct, toDoc: productDoc, photoMax: 3 });
 
@@ -724,11 +730,12 @@
   function cleanCentral(h) {
     h = h || {};
     function money(v) { return M.parseMoney(v); }
-    var st = h.start || {}, py = h.pay || {}, ct = h.contact || {};
+    var st = h.start || {}, py = h.pay || {}, ct = h.contact || {}, bl = h.billing || {};
     var out = {
       start: { label: sstr(st.label, 120), address: sstr(st.address, 200) },
       pay: { perPiece: money(py.perPiece), minPerTour: money(py.minPerTour) },
       contact: { whatsapp: sstr(ct.whatsapp, 40) },
+      billing: { feeMonth: money(bl.feeMonth), penalty: money(bl.penalty), bonus: money(bl.bonus) },
       updatedAt: typeof h.updatedAt === 'number' ? h.updatedAt : 0, by: String(h.by || '')
     };
     if (h.unsynced) out.unsynced = true;
@@ -736,7 +743,7 @@
   }
   var centralSync = makeSynced({
     name: 'config', docPath: 'config/app', lsKey: CENTRAL_LS, clean: cleanCentral,
-    toDoc: function (h) { return { start: h.start, pay: h.pay, contact: h.contact, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
+    toDoc: function (h) { return { start: h.start, pay: h.pay, contact: h.contact, billing: h.billing, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
   });
   // persist() der Sammlung schreibt { app: {...} }; für die Vorgaben genügt das
   var central = {
@@ -751,7 +758,7 @@
   // ----- Tourenliste (Dokument config/touren, nur Admin schreibt) -----
   var tourenSync = makeSynced({
     name: 'config', docPath: 'config/touren', lsKey: TOUREN_LS, clean: function (h) { return M.normTourList(h); },
-    toDoc: function (h) { return { list: h.list, alarm: h.alarm, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
+    toDoc: function (h) { return { list: h.list, alarm: h.alarm, autoOffer: h.autoOffer, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
   });
   var touren = {
     get: function () { return tourenSync.get().app || null; },
@@ -800,7 +807,7 @@
     watchDay: function (date, fn) {
       var dead = false, unsub = null;
       stDay = { date: date, list: [], state: 'laedt' };
-      var out = function () { if (!dead) { stDay = { date: date, list: stDay.list, state: stDay.state }; try { fn({ list: stDay.list.slice(), state: stDay.state }); } catch (e) { /* egal */ } } };
+      var out = function () { if (!dead) { stDay = { date: date, list: stDay.list, state: stDay.state, fromCache: stDay.fromCache }; try { fn({ list: stDay.list.slice(), state: stDay.state, fromCache: stDay.fromCache === true }); } catch (e) { /* egal */ } } };
       if (demo || !ns.db) { stDay.state = 'aus'; return function () { }; }
       try {
         unsub = ns.db.collection('status').where('date', '==', date).onSnapshot(function (snap) {
@@ -812,27 +819,23 @@
             var n = M.normStatus(v);
             if (n.date === date && n.tourKey) { n.id = d.id; list.push(n); }
           });
-          stDay.list = list; stDay.state = 'bereit'; out();
+          stDay.list = list; stDay.state = 'bereit'; stDay.fromCache = !!(snap.metadata && snap.metadata.fromCache); out();
         }, function () { if (dead) return; stDay.state = 'fehler'; out(); });
       } catch (e) { stDay.state = 'fehler'; }
       return function () { dead = true; try { if (typeof unsub === 'function') unsub(); } catch (e) { /* egal */ } };
     },
     // zuletzt gemeldeter Stand des laufenden Listeners (für das Ende der Führung)
     day: function () { return { date: stDay.date, list: stDay.list.slice(), state: stDay.state }; },
-    // Admin: Stände, die älter als 14 Tage sind, löschen (höchstens 30 je Aufruf, eine Abfrage) -> Anzahl
-    cleanup: async function (now) {
-      if (demo || !ns.db || !caps.isAdmin || !canPush()) return 0;
-      var cutoff = M.todayISO(new Date((now == null ? Date.now() : now) - STATUS_KEEP_DAYS * 86400000));
-      var snap;
-      try { snap = await ns.db.collection('status').where('date', '<', cutoff).limit(STATUS_CLEAN_MAX).get(); } catch (e) { return 0; }
-      var docs = (snap && snap.docs ? snap.docs : []).slice(0, STATUS_CLEAN_MAX), n = 0;
-      for (var i = 0; i < docs.length; i++) {
-        var path = 'status/' + docs[i].id;
-        var r = await writeChain(path, function () { return ns.db.doc(path).delete(); });
-        if (r.ok) n += 1; else if (!canPush()) break;
-      }
-      return n;
+    // Geräte mit Schreibrecht: heutige Stände (eigene Abfrage, unabhängig von watchDay) -> fn({ list, state, fromCache }); gibt die Abmeldung zurück
+    watchToday: function (date, fn) {
+      return watchQuery(function () { return ns.db.collection('status').where('date', '==', date); },
+        function (v) { var n = M.normStatus(v); return n.date === date && n.tourKey ? n : null; }, fn);
     },
+    // einmal lesen: date >= from und date < to (je optional) -> { ok, reason, list }
+    range: function (from, to) { return rangeGet('status', from, to, function (v) { var n = M.normStatus(v); return n.date && n.tourKey ? n : null; }); },
+    // Admin: Stände, die älter als 14 Tage sind, aus bereits eingesammelten Monaten (months: { 'JJJJ-MM': true }) löschen
+    // (höchstens 30 je Aufruf) -> Anzahl. Ohne months wird nichts gelöscht.
+    cleanup: function (now, months) { return cleanupCol('status', now, months); },
     STATUS_KEEP_DAYS: STATUS_KEEP_DAYS
   };
 
@@ -995,19 +998,299 @@
     }
   };
 
+  // =====================================================================
+  // Admin 1 (PLAN 11): Fahrer, Einteilung, Listen, Übergabe, Abrechnung, Download
+  // =====================================================================
+  function dbOk() { return !demo && !!ns.db; }
+  function errCode(r) { return r && r.error && r.error.code ? r.error.code : 'error'; }
+  function failReason(r) { var c = errCode(r); return c === 'invalid_argument' ? 'refused' : c; }
+  function noWrite() {
+    if (demo) return { ok: false, reason: 'demo' };
+    if (!ns.db) return { ok: false, reason: 'no_db' };
+    if (!canPush()) return { ok: false, reason: caps.writeRefused ? 'refused' : 'not_allowed' };
+    return null;
+  }
+  // ein onSnapshot auf ein Dokument -> fn({ doc|null, state:'bereit'|'fehler', fromCache }); gibt die Abmeldung zurück
+  function watchDoc(path, clean, fn) {
+    var dead = false, unsub = null;
+    if (!dbOk()) return function () { };
+    try {
+      unsub = ns.db.doc(path).onSnapshot(function (d) {
+        if (dead) return;
+        var data = d && d.exists !== false ? d.data() : null;
+        fn({ doc: data ? clean(M.clone(data), d.id) : null, state: 'bereit', fromCache: !!(d && d.metadata && d.metadata.fromCache) });
+      }, function () { if (!dead) fn({ doc: null, state: 'fehler', fromCache: false }); });
+    } catch (e) { setTimeout(function () { if (!dead) fn({ doc: null, state: 'fehler', fromCache: false }); }, 0); }
+    return function () { dead = true; try { if (typeof unsub === 'function') unsub(); } catch (e) { /* egal */ } };
+  }
+  // ein onSnapshot auf eine Abfrage -> fn({ list:[{ id, ... }], state, fromCache }); build() liefert die Abfrage
+  function watchQuery(build, clean, fn) {
+    var dead = false, unsub = null;
+    if (!dbOk()) return function () { };
+    try {
+      unsub = build().onSnapshot(function (snap) {
+        if (dead) return;
+        var list = [];
+        snap.docs.forEach(function (d) {
+          var v = d.data();
+          if (!v) return;
+          var c = clean(M.clone(v), d.id);
+          if (c) { c.id = d.id; list.push(c); }
+        });
+        fn({ list: list, state: 'bereit', fromCache: !!(snap.metadata && snap.metadata.fromCache) });
+      }, function () { if (!dead) fn({ list: [], state: 'fehler', fromCache: false }); });
+    } catch (e) { setTimeout(function () { if (!dead) fn({ list: [], state: 'fehler', fromCache: false }); }, 0); }
+    return function () { dead = true; try { if (typeof unsub === 'function') unsub(); } catch (e) { /* egal */ } };
+  }
+  // einmal lesen: date >= from und date < to (je optional) -> { ok, reason, list:[{ id, ... }] }
+  async function rangeGet(col, from, to, clean) {
+    if (!dbOk()) return { ok: false, reason: demo ? 'demo' : 'no_db', list: [] };
+    try {
+      var q = ns.db.collection(col);
+      if (from) q = q.where('date', '>=', from);
+      if (to) q = q.where('date', '<', to);
+      var snap = await q.limit(1000).get(), list = [];
+      (snap && snap.docs ? snap.docs : []).forEach(function (d) {
+        var v = d.data();
+        if (!v) return;
+        var c = clean(M.clone(v), d.id);
+        if (c) { c.id = d.id; list.push(c); }
+      });
+      return { ok: true, list: list };
+    } catch (e) { return { ok: false, reason: (e && e.code) || 'error', list: [] }; }
+  }
+  // Dokumente, die älter als 14 Tage sind, löschen – nur aus Monaten, die als eingesammelt gelten (months: { 'JJJJ-MM': true })
+  // höchstens 30 je Aufruf -> Anzahl
+  async function cleanupCol(col, now, months) {
+    if (demo || !ns.db || !caps.isAdmin || !canPush() || !months) return 0;
+    var cutoff = M.todayISO(new Date((now == null ? Date.now() : now) - STATUS_KEEP_DAYS * 86400000)), n = 0;
+    var list = Object.keys(months).filter(function (m) { return months[m] && M.isMonth(m); }).sort();
+    for (var i = 0; i < list.length && n < STATUS_CLEAN_MAX; i++) {
+      var lo = list[i] + '-01', nx = M.nextMonth(list[i]) + '-01', hi = nx < cutoff ? nx : cutoff;
+      if (lo >= hi) continue;
+      var snap;
+      try { snap = await ns.db.collection(col).where('date', '>=', lo).where('date', '<', hi).limit(STATUS_CLEAN_MAX - n).get(); } catch (e) { continue; }
+      var docs = (snap && snap.docs ? snap.docs : []).slice(0, STATUS_CLEAN_MAX - n);
+      for (var j = 0; j < docs.length; j++) {
+        var path = col + '/' + docs[j].id;
+        var r = await writeChain(path, function () { return ns.db.doc(path).delete(); });
+        if (r.ok) n += 1; else if (!canPush()) return n;
+      }
+    }
+    return n;
+  }
+
+  // ----- Fahrer (team/fahrer, alle lesen) und Telefonnummern (intern/kontakt, nur Admin) -----
+  function singleDoc(cfg) {
+    var sync = makeSynced(cfg);
+    var api = {
+      get: function () { return sync.get().app || null; },
+      onChange: function (fn) { return sync.onChange(function (m) { fn(m.app || null); }); },
+      init: function () { sync.init(); return api.get(); },
+      startWatch: sync.startWatch,
+      save: function (doc) { return sync.save('app', doc); },
+      clearLocal: sync.clearLocal, _reset: sync._reset
+    };
+    return api;
+  }
+  var team = singleDoc({
+    name: 'team', docPath: 'team/fahrer', lsKey: TEAM_LS, clean: function (h) { return M.normTeam(h); },
+    toDoc: function (h) { return { list: h.list, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
+  });
+  var phones = singleDoc({
+    name: 'intern', docPath: 'intern/kontakt', lsKey: PHONES_LS, clean: function (h) { return M.normPhones(h); },
+    toDoc: function (h) { return { phones: h.phones, updatedAt: h.updatedAt, by: h.by }; }, photoMax: 0
+  });
+
+  // ----- „Ich bin …“ (claims/<uid>) -----
+  var claims = {
+    // Admin: alle Anfragen -> fn({ list:[{ uid, fahrerId, name, at }], state })
+    watchAll: function (fn) { return watchQuery(function () { return ns.db.collection('claims'); }, function (v, id) { return M.normClaim(v, id); }, fn); },
+    // eigene Anfrage -> fn({ doc|null, state })
+    watchOwn: function (uid, fn) { return uid ? watchDoc('claims/' + uid, function (v, id) { return M.normClaim(v, id); }, fn) : function () { }; },
+    set: async function (uid, claim) {
+      var no = noWrite(); if (no) return no;
+      if (!uid) return { ok: false, reason: 'no_uid' };
+      var doc = M.normClaim(Object.assign({}, claim, { uid: uid }), uid), path = 'claims/' + uid;
+      var r = await writeChain(path, function () { return ns.db.doc(path).set(doc); });
+      return r.ok ? { ok: true } : { ok: false, reason: failReason(r) };
+    },
+    remove: async function (uid) {
+      var no = noWrite(); if (no) return no;
+      if (!uid) return { ok: false, reason: 'no_uid' };
+      var path = 'claims/' + uid;
+      var r = await writeChain(path, function () { return ns.db.doc(path).delete(); });
+      return r.ok ? { ok: true } : { ok: false, reason: failReason(r) };
+    }
+  };
+
+  // ----- Einteilung je Tag (einteilung/<Datum>, alle lesen, Admin schreibt) -----
+  var einteilung = {
+    watch: function (date, fn) { return watchDoc('einteilung/' + date, function (v) { return M.normEinteilung(v, date); }, fn); },
+    range: function (from) { return rangeGet('einteilung', from, '', function (v, id) { return M.normEinteilung(v, id); }); },
+    // Ausnahme für eine Tour setzen (ex) oder entfernen (null); ein Schreibvorgang -> { ok, reason }
+    setTour: async function (date, tourKey, ex, by) {
+      var no = noWrite(); if (no) return no;
+      if (!M.isISO(date) || !tourKey) return { ok: false, reason: 'invalid' };
+      var path = 'einteilung/' + date;
+      var r = await writeChain(path, async function () {
+        var cur = M.normEinteilung(await repGet(path), date);
+        if (ex) cur.tours[tourKey] = M.normException(Object.assign({}, ex, { by: ex.by || by || '', at: Date.now() }));
+        else delete cur.tours[tourKey];
+        cur.date = date; cur.updatedAt = Date.now();
+        if (!Object.keys(cur.tours).length) return ns.db.doc(path).delete();
+        return ns.db.doc(path).set(cur);
+      });
+      return r.ok ? { ok: true } : { ok: false, reason: failReason(r) };
+    }
+  };
+
+  // ----- Zentrale Listen (listen/<Datum>_<tourKey>, Mitwirkende lesen, Admin schreibt) -----
+  var LIST_DOC_MAX = 200 * 1024;
+  var listen = {
+    watchDay: function (date, fn) {
+      return watchQuery(function () { return ns.db.collection('listen').where('date', '==', date); }, function (v, id) { return M.normListe(v, id); }, fn);
+    },
+    get: async function (id) {
+      if (!dbOk()) return { ok: false, reason: demo ? 'demo' : 'no_db', doc: null };
+      try { var d = await repGet('listen/' + id); return { ok: true, doc: d ? M.normListe(d, id) : null }; } catch (e) { return { ok: false, reason: (e && e.code) || 'error', doc: null }; }
+    },
+    range: function (from, to) { return rangeGet('listen', from, to, function (v, id) { return M.normListe(v, id); }); },
+    // Liste ablegen (ersetzt eine vorhandene) -> { ok, replaced, reason: 'too_big'|'refused'|… }
+    save: async function (id, doc) {
+      var no = noWrite(); if (no) return no;
+      var clean = M.normListe(doc, id);
+      if (JSON.stringify(clean).length > LIST_DOC_MAX) return { ok: false, reason: 'too_big' };
+      var path = 'listen/' + id, replaced = false;
+      var r = await writeChain(path, async function () {
+        replaced = !!(await repGet(path));
+        return ns.db.doc(path).set(clean);
+      });
+      return r.ok ? { ok: true, replaced: replaced } : { ok: false, reason: failReason(r) };
+    },
+    remove: async function (id) {
+      var no = noWrite(); if (no) return no;
+      var path = 'listen/' + id;
+      var r = await writeChain(path, function () { return ns.db.doc(path).delete(); });
+      return r.ok ? { ok: true } : { ok: false, reason: failReason(r) };
+    },
+    cleanup: function (now, months) { return cleanupCol('listen', now, months); }
+  };
+
+  // ----- Übergabe (uebergabe/<Datum>_<tourKey>, Mitwirkende lesen und schreiben) -----
+  var handover = {
+    // alle ab einem Datum (Geräte mit Schreibrecht: heute und später) bzw. genau ein Tag (Admin: gewählter Tag)
+    watchFrom: function (date, fn) {
+      return watchQuery(function () { return ns.db.collection('uebergabe').where('date', '>=', date); }, function (v) { return M.normHandover(v); }, fn);
+    },
+    watchDay: function (date, fn) {
+      return watchQuery(function () { return ns.db.collection('uebergabe').where('date', '==', date); }, function (v) { return M.normHandover(v); }, fn);
+    },
+    get: async function (id) {
+      if (!dbOk()) return { ok: false, reason: demo ? 'demo' : 'no_db', doc: null };
+      try { var d = await repGet('uebergabe/' + id); return { ok: true, doc: d ? M.normHandover(d) : null }; } catch (e) { return { ok: false, reason: (e && e.code) || 'error', doc: null }; }
+    },
+    range: function (from, to) { return rangeGet('uebergabe', from, to, function (v) { return M.normHandover(v); }); },
+    // „Nur einer“: acquire (ttl 10 s) -> get -> fn(aktuell|null) -> schreiben, wenn fn { doc } oder { del:true } liefert.
+    // fn liefert { skip:'grund' } für „nichts tun“. o: { holder, lease:false }
+    // -> { ok, reason, doc, deleted, cur }  reason: 'busy' (jemand anderes ist dran), 'refused', Fehlercode oder der skip-Grund
+    mutate: async function (id, fn, o) {
+      o = o || {};
+      var no = noWrite(); if (no) return no;
+      var path = 'uebergabe/' + id;
+      var r = await writeChain(path, async function () {
+        if (o.lease !== false) {
+          var a = await ns.db.doc(path).acquire({ holder: o.holder || deviceKey(), ttlMs: 10000 });
+          if (!a || a.acquired !== true) return { busy: true };
+        }
+        var raw = await repGet(path), cur = raw ? M.normHandover(raw) : null;
+        var out = fn(cur);
+        if (!out || out.skip) return { skip: (out && out.skip) || 'unchanged', cur: cur };
+        if (out.del) { await ns.db.doc(path).delete(); return { deleted: true, cur: cur }; }
+        var doc = M.normHandover(out.doc);
+        await ns.db.doc(path).set(doc);
+        return { doc: doc, cur: cur };
+      });
+      if (!r.ok) return { ok: false, reason: failReason(r) };
+      var v = r.value || {};
+      if (v.busy) return { ok: false, reason: 'busy' };
+      if (v.skip) return { ok: false, reason: v.skip, cur: v.cur };
+      return { ok: true, doc: v.doc || null, deleted: !!v.deleted, cur: v.cur };
+    },
+    cleanup: function (now, months) { return cleanupCol('uebergabe', now, months); }
+  };
+
+  // ----- Monatsbuch (abrechnung/<JJJJ-MM>, nur Admin) -----
+  var LEDGER_DOC_MAX = 240 * 1024;
+  var ledger = {
+    watch: function (ym, fn) { return watchDoc('abrechnung/' + ym, function (v) { return M.normLedger(v, ym); }, fn); },
+    get: async function (ym) {
+      if (!dbOk()) return { ok: false, reason: demo ? 'demo' : 'no_db', doc: null };
+      try { var d = await repGet('abrechnung/' + ym); return { ok: true, doc: d ? M.normLedger(d, ym) : null }; } catch (e) { return { ok: false, reason: (e && e.code) || 'error', doc: null }; }
+    },
+    // fn(Monatsbuch|null) -> neues Monatsbuch oder null (nichts ändern); ein Schreibvorgang -> { ok, changed, doc, reason }
+    update: async function (ym, fn) {
+      var no = noWrite(); if (no) return no;
+      if (!M.isMonth(ym)) return { ok: false, reason: 'invalid' };
+      var path = 'abrechnung/' + ym;
+      var r = await writeChain(path, async function () {
+        var raw = await repGet(path), cur = raw ? M.normLedger(raw, ym) : null;
+        var next = fn(cur);
+        if (!next) return { changed: false, doc: cur };
+        next = M.normLedger(next, ym);
+        if (JSON.stringify(next).length > LEDGER_DOC_MAX) return { tooBig: true };
+        await ns.db.doc(path).set(next);
+        return { changed: true, doc: next };
+      });
+      if (!r.ok) return { ok: false, reason: failReason(r) };
+      if (r.value.tooBig) return { ok: false, reason: 'too_big' };
+      return { ok: true, changed: r.value.changed, doc: r.value.doc };
+    }
+  };
+
+  // ----- Auszug je Fahrer (auszug/<uid>: alle lesen den eigenen, Admin schreibt) -----
+  var auszug = {
+    watch: function (uid, fn) { return uid ? watchDoc('auszug/' + uid, function (v) { return M.normAuszug(v); }, fn) : function () { }; },
+    // Monat setzen (entry) oder entfernen (null) -> { ok, reason }
+    write: async function (uid, ym, entry) {
+      var no = noWrite(); if (no) return no;
+      if (!uid || !M.isMonth(ym)) return { ok: false, reason: 'invalid' };
+      var path = 'auszug/' + uid;
+      var r = await writeChain(path, async function () {
+        var cur = M.normAuszug(await repGet(path));
+        if (entry) cur.months[ym] = M.normAuszugMonth(entry, ym); else delete cur.months[ym];
+        return ns.db.doc(path).set(M.normAuszug(cur));
+      });
+      return r.ok ? { ok: true } : { ok: false, reason: failReason(r) };
+    }
+  };
+
+  // ----- Datei anbieten (Fähigkeit downloads) -----
+  var downloads = {
+    available: function () { return !demo && !!(ns.downloads && typeof ns.downloads.save === 'function'); },
+    // { filename, data } -> { ok, reason }; reason: 'demo' | 'unavailable' | Fehlercode der Plattform ('declined', 'too_large', …)
+    save: async function (req) {
+      if (demo) return { ok: false, reason: 'demo' };
+      if (!ns.downloads || typeof ns.downloads.save !== 'function') return { ok: false, reason: 'unavailable' };
+      try { await ns.downloads.save({ filename: String(req && req.filename || 'datei.txt'), data: req && req.data }); return { ok: true }; }
+      catch (e) { return { ok: false, reason: (e && typeof e.code === 'string' && e.code) || 'unavailable' }; }
+    }
+  };
+
   App.platform = {
     ls: ls, probe: probe, caps: getCaps, onCaps: onCaps, ask: ask,
     speak: speak, stopSpeaking: stopSpeaking, wakeLock: wakeLock,
-    helps: helps, products: products, central: central, touren: touren, status: status, reports: reports, photos: photos, videos: videos, VIDEO_TYPES: VIDEO_TYPES, VIDEO_MAX_BYTES: VIDEO_MAX_BYTES,
+    helps: helps, products: products, central: central, touren: touren, status: status, reports: reports,
+    team: team, phones: phones, claims: claims, einteilung: einteilung, listen: listen, handover: handover, ledger: ledger, auszug: auszug, downloads: downloads, photos: photos, videos: videos, VIDEO_TYPES: VIDEO_TYPES, VIDEO_MAX_BYTES: VIDEO_MAX_BYTES,
     canPush: canPush, setDemo: setDemo, isDemo: function () { return demo; }, resizeImage: resizeImage, decodeImage: decodeImage,
     makeCanvas: makeCanvas, canvasToBlob: canvasToBlob,
     PHOTO_MAX_SIDE: PHOTO_MAX_SIDE, PRODUCT_PHOTO_MAX_SIDE: PRODUCT_PHOTO_MAX_SIDE,
     // nur für Tests: Zustand zurücksetzen
     _reset: function () {
       probing = null; caps = M.defaultCaps(); demo = false;
-      ns = { sample: null, db: null, user: null, assets: null, tts: null };
+      ns = { sample: null, db: null, user: null, assets: null, tts: null, downloads: null };
       settled = { db: false, user: false }; wchains = {};
-      helps._reset(); products._reset(); centralSync._reset(); tourenSync._reset();
+      helps._reset(); products._reset(); centralSync._reset(); tourenSync._reset(); team._reset(); phones._reset();
       stSlots = {}; stDay = { date: '', list: [], state: 'aus' };
       rep.list = []; rep.state = 'aus'; rep.watching = false; rep.docs = {};
     }

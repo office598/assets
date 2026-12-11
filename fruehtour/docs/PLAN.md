@@ -549,7 +549,7 @@ Grundregeln für alles Neue:
 ```
 - **Abgeben (Fahrer):** Menü „Tour abgeben“ → Tour (vorgewählt: die eigene Tour des Tages laut Soll-Plan), Tag (heute, morgen oder Datum), Grund, Notiz → `state:'offen'`, `cause:'abgabe'`. Zurückziehen geht, solange `offen`. Vorgaben: `penalty:false`; `bonus` = Tag ist heute.
 - **Admin:** „Ausschreiben“ (`ausgeschrieben`; ohne Übergabe vorher `cause:'admin'`), „Vergeben an …“ (`vergeben`, `to`), „Zurücknehmen“ (Dokument löschen: der Soll-Fahrer fährt), Schalter „Notdienst-Pauschale“ und „Zuschlag“, Grund und Notiz.
-- **Automatisch zur Alarmzeit** (`config/touren.autoOffer`, Standard an): Jedes Gerät mit Schreibrecht, auf dem heute die App offen ist (Admin oder Fahrer), prüft beim Eintreffen der Tagesdaten und dann einmal pro Minute, solange die Seite sichtbar ist: Es ist heute und nach der Alarmzeit, die Tour fährt heute laut Liste, es gibt für sie keinen Tagesstand (`status`) und keine Übergabe → Übergabe anlegen mit `state:'ausgeschrieben'`, `cause:'nicht_erschienen'`, `auto:true`, `penalty:true`, `bonus:true`, `from` = Soll-Fahrer. Eine Übergabe `offen` von heute wird zur Alarmzeit ebenso `ausgeschrieben`. Erst prüfen, wenn Tagesstand und Übergaben dieses Tages vom Server geladen sind (nicht aus dem Zwischenspeicher).
+- **Automatisch zur Alarmzeit** (`config/touren.autoOffer`, Standard an): Jedes Gerät mit Schreibrecht, auf dem heute die App offen ist (Admin oder Fahrer), prüft beim Eintreffen der Tagesdaten und dann einmal pro Minute, solange die Seite sichtbar ist: Es ist heute und nach der Alarmzeit, die Tour fährt heute laut Liste, ihr Soll-Fahrer ist mit einem Konto verknüpft (sonst meldet er nie einen Stand und die Tour würde jeden Morgen ausgeschrieben), es gibt für sie keinen Tagesstand (`status`) und keine Übergabe → Übergabe anlegen mit `state:'ausgeschrieben'`, `cause:'nicht_erschienen'`, `auto:true`, `penalty:true`, `bonus:true`, `from` = Soll-Fahrer. Eine Übergabe `offen` von heute wird zur Alarmzeit ebenso `ausgeschrieben`. Erst prüfen, wenn Tagesstand und Übergaben dieses Tages vom Server geladen sind (nicht aus dem Zwischenspeicher).
 - **Nur einer legt an, nur einer übernimmt:** Anlegen und Annehmen laufen über `doc.acquire({ holder, ttlMs:10000 })` → `get()` → nur schreiben, wenn der erwartete Zustand noch gilt. `{ acquired:false }` heißt: jemand anderer ist gerade dran (beim Annehmen → `reason:'taken'`).
 - **Fahrer kommt doch:** Erscheint für eine Tour mit automatischer Übergabe (`auto`, `ausgeschrieben`, noch kein `to`) ein Tagesstand, löscht das Gerät, das ihn sieht (Admin oder der Fahrer selbst beim Einlesen), die Übergabe. Ist sie schon vergeben, sieht der Fahrer am Start „Deine Tour <Name> hat heute <Übernehmer> übernommen.“
 - **Pop-up beim Fahrer:** Gibt es heute eine Übergabe `ausgeschrieben`, die nicht die eigene Tour ist, und darf das Gerät schreiben, erscheint einmal ein Blatt „<Tour> ist offen – übernehmen?“ (Stopps und Stück, wenn die Liste zentral liegt; Grund ohne Namen des Verursachers). „Übernehmen“ → `acceptOffer(id)`; „Nein danke“ → `dismissOffer(id)` (nur dieses Gerät, bleibt bis zum nächsten Tag weg). Solange offen, steht am Start zusätzlich eine Zeile mit „Ansehen“.
@@ -640,3 +640,46 @@ Die Präsentation für Franchise-Partner zeigt, was die App kann, und ausdrückl
 - `tools/mock-claude.js`: Regeln aus 11.2–11.6 (`{self}` mit `write:'admin'` für `auszug`), `acquire` mit Ablaufzeit, `downloads.save`.
 - `node tools/smoke.mjs --mock`: alte Schritte grün; neue Schritte: Fahrer anlegen und Stammfahrer setzen; Liste hochladen (Beispiel-PDF aus `tools/fixtures`); Tour ausschreiben → zweite Rolle sieht Pop-up → übernimmt → Tour geladen; Reklamation erfassen; Abrechnung zeigt Summe; Monat abschließen → Fahrer sieht Auszug.
 - `node tools/i18n-check.mjs`: 0 Fehler. `bash denylist-check.sh`: sauber.
+
+### 11.12 Umsetzung Logik (Stand Admin 1)
+
+Nur Logik, keine Oberfläche. Die Oberfläche arbeitet ausschließlich gegen `App.actions`, `App.sel` und `App.store.getState()`.
+
+**Zustand (neu in `defaultState`):** `team` (`{list:[{id,name,role:'stamm'|'springer',active,uid,fee}],updatedAt,by}` oder `null`), `phones` (`{fahrerId:nummer}`, nur Admin), `claims` (Admin: alle offenen Anfragen `[{uid,fahrerId,name,at}]`), `myClaim` (eigene Anfrage oder `null`), `einteilung` (`{datum:{date,tours:{tourKey:{driver,reason,note,by,at}}}}`), `lists` (`{id:{date,tourKey,title,stops,pieces,by,at}}`, ohne Stopps im Detail), `handovers` (`{id:Übergabe}`, id = `datum_tourKey`), `offerDismissed` (`{id:true}`, nur Gerät, nur ab heute), `ledger` (`{ym:Monatsbuch}`), `ledgerState` (`aus|laedt|bereit|fehler`), `billingMonth` (`YYYY-MM`), `statement` (`{months:{ym:Auszug}}` oder `null`). `caps.downloads` (bool). `tourList` hat `autoOffer` (Standard `true`) und je Tour `driver:{'0'..'6':fahrerId}` (Schlüssel fehlt, wenn leer). `ADMIN_TABS` = `heute, meldungen, kartei, produkte, zentral, fahrer, abrechnung`. Tagesstand-Dokument neu: `uid`, `pieces`, `takeover`. Zentral: `billing:{feeMonth,penalty,bonus}`; Produkt: `price`.
+
+**Selektoren (`App.sel`):** `me(state)` → `{fahrer,pending,canClaim}`; `plan(state,date)` → `{tourKey:{fahrerId,name,source:'stamm'|'einteilung',reason,note}}`; `fahrerName(state,id)`; `phoneOf(state,id)`; `openOffers(state,now?)` → Übergaben `ausgeschrieben`, heute, nicht eigene, nicht weggedrückt (nur mit Schreibrecht); `myTakeover(state,now?)` → `{handover,list,loaded}|null`; `myGiveAways(state)`; `takenFromMe(state,now?)` (Übergaben meiner Tour, `vergeben`); `billingCtx(state)`; `billing(state,ym,now?)` → `{month,known,drivers:[{fahrerId,name,tours,pieces,pay,bonus,penalties,fee,reklamationen,korrekturen,total,lines:[{kind,date,text,amount}]}],sums,missing:[{date,tourKey,name}],open:{klaerung},closed?}` (abgeschlossener Monat liefert die eingefrorenen Summen); `statementText(state,ym,fahrerId)` → Text; `billingCsv(state,ym)` → CSV (BOM, `;`, Dezimalkomma). `dayBoard`-Zeilen haben zusätzlich `plan, driverNow, phone, handover, hasList`.
+
+**Aktionen (`App.actions`):**
+- Fahrer: `saveTeam({list,phones})` → `Promise<boolean>`; `claimDriver(fahrerId)`, `confirmClaim(uid,fahrerId)`, `rejectClaim(uid)` → `Promise<boolean>`; `setException(date,tourKey,{driver,reason,note}|null)` → `Promise<boolean>`; `saveTourList` nimmt zusätzlich `driver` je Tour und `autoOffer`; `saveCentral` nimmt `billing`; `saveProduct` nimmt `price`.
+- Listen: `uploadLists(files)` → `Promise<[{name,ok,date,tourKey,title,stops,pieces,problems,replaced,reason}]>` (`reason`: `no_tour|not_pdf|write|forbidden|too_big`; Listen mit Abweichungen werden mit `problems` trotzdem abgelegt); `removeList(id)` → `Promise<boolean>`.
+- Übergabe (Fahrer): `giveAwayTour({date,tourKey,reason,note})` → `{ok,reason,id}`; `withdrawGiveAway(id)` → `{ok,reason}`; `acceptOffer(id)` → `{ok,reason,load}` (`taken|gone|refused|error|demo`; bei Erfolg wird `loadTakeover` aufgerufen); `dismissOffer(id)`; `loadTakeover(id)` → `{ok,reason}` (`busy|no_list|error|gone|forbidden|demo`).
+- Übergabe (Admin): `offerTour(date,tourKey)`, `assignTour(date,tourKey,fahrerId)`, `setHandover(id,{penalty,bonus,reason,note})`, `cancelHandover(id)` → `{ok,reason}` (kein Admin: `forbidden`).
+- Abrechnung: `refreshLedger()` → `{months,rows}`; `setBillingMonth(ym)`; `saveLedgerRow/removeLedgerRow/saveReklamation/removeReklamation/saveCorrection/removeCorrection(ym,…)` → `{ok,reason[,id]}` (abgeschlossen: `closed`); `closeMonth(ym)` → `{ok,reason,auszuege,failed}`; `reopenMonth(ym)` → `{ok,reason}`; `exportCsv(ym)` → `{ok,reason}` (`unavailable|declined|forbidden|…`); `cleanupStatus()` → Anzahl gelöschter Tagesstände (sammelt vorher ein, löscht nur Monate, deren Monatsbuch geschrieben ist).
+- Im Vorführmodus (Führung) lesen und schreiben alle neuen Aktionen nichts und liefern `false`/`ok:false`.
+
+**Plattform (`App.platform`):** `team`, `phones` (`get/onChange/init/startWatch/save/clearLocal`), `claims` (`watchAll, watchOwn, set, remove`), `einteilung` (`watch, range, setTour`), `listen` (`watchDay, get, range, save, remove, cleanup`), `handover` (`watchFrom, watchDay, get, range, mutate(id,fn,{holder,lease}), cleanup`; `mutate` = acquire, lesen, bedingt schreiben; Gründe `busy|refused|<skip>|<code>`), `ledger` (`watch, get, update(ym,fn)`), `auszug` (`watch, write(uid,ym,eintrag|null)`), `downloads` (`available(), save({filename,data})`), `status.watchToday/range/cleanup(now,months)`. Fähigkeit `downloads` wird erkannt und in `caps.downloads` gespiegelt (im Manifest zu deklarieren).
+
+**Pfade:** `team/fahrer`, `intern/kontakt`, `claims/<uid>`, `einteilung/<datum>`, `listen/<datum>_<tourKey>` (≤ 200 KiB), `uebergabe/<datum>_<tourKey>`, `abrechnung/<YYYY-MM>`, `auszug/<uid>`, dazu bestehend `config/*`, `produkte/*`, `meldungen/*`, `status/*`.
+
+**`db.rules` (vollständig):**
+```
+[
+  { "path": "produkte", "write": "admin" },
+  { "path": "config", "write": "admin" },
+  { "path": "meldungen", "read": "admin", "write": "admin" },
+  { "path": "meldungen/{self}", "read": "interact", "write": "interact" },
+  { "path": "status", "read": "interact", "write": "interact" },
+  { "path": "team", "read": "view", "write": "admin" },
+  { "path": "intern", "read": "admin", "write": "admin" },
+  { "path": "claims", "read": "admin", "write": "admin" },
+  { "path": "claims/{self}", "read": "interact", "write": "interact" },
+  { "path": "einteilung", "read": "view", "write": "admin" },
+  { "path": "listen", "read": "interact", "write": "admin" },
+  { "path": "uebergabe", "read": "interact", "write": "interact" },
+  { "path": "abrechnung", "read": "admin", "write": "admin" },
+  { "path": "auszug", "read": "admin", "write": "admin" },
+  { "path": "auszug/{self}", "read": "view", "write": "admin" }
+]
+```
+
+**Automatische Prüfung:** läuft auf Geräten mit Schreibrecht (Admin oder `canWrite`), nur wenn Tagesstände und Übergaben von heute vom Server geladen sind und `tourList.autoOffer !== false`: entfernt automatische „nicht erschienen“-Übergaben, sobald ein Tagesstand erscheint; schreibt `offen` nach der Alarmzeit als `ausgeschrieben`; legt für Touren von heute ohne Tagesstand und ohne Übergabe eine an (Sperre über `acquire`, nur ein Gerät gewinnt). Test-Hebel: `store._autoCheck(nowMs)` → `Promise<{created,offered,removed}>`; Option `createStore({autoCheck:false})` schaltet Timer und Auslöser ab, `autoInterval` (ms, Standard 60000) steuert den Takt. Der globale `App.store` läuft im Test mit echter Uhr, `tools/test-core.mjs` stellt ihn deshalb still (`_mem.autoSched`/`_mem.tick`).

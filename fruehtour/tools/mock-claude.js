@@ -9,8 +9,13 @@
  * Stufen: owner (Besitzer), admin (Bearbeiter), interact (Mitwirkende), view (von außen / nur lesen).
  * Regeln wie in PLAN 8.1: hilfen schreiben ab interact; produkte und config nur ab admin; status (Tagesstand der Touren) lesen und schreiben ab interact;
  * meldungen lesen/schreiben ab admin, das eigene Dokument meldungen/<userId> ab interact.
+ * Admin 1 (PLAN 11): team und einteilung lesen alle (view), schreiben ab admin; intern, abrechnung nur admin; claims: admin, das eigene
+ * Dokument claims/<userId> ab interact; listen lesen ab interact, schreiben ab admin; uebergabe lesen/schreiben ab interact;
+ * auszug: admin, das eigene Dokument auszug/<userId> lesen alle (view), schreiben nur admin.
+ * Weitere Einstellungen: failWrite:'abrechnung/' (Schreiben unter diesem Pfad scheitert vorübergehend), downloadError:'declined' (save lehnt mit diesem Code ab), off:['downloads'] schaltet die Fähigkeit ab.
+ * acquire({ holder, ttlMs }) -> { acquired, expiresAt, holder } mit Ablauf (ttl 1 s bis 10 min); __mockClaude.clockSkew (ms) verschiebt die Uhr der Sperren.
  * Abgelehntes Schreiben: { code:'invalid_argument' }; nicht lesbare Dokumente erscheinen als nicht vorhanden.
- * Test-Hebel danach: globalThis.__mockClaude = { calls, spoken, db, rejected, writes, reset(), config, snapshots }
+ * Test-Hebel danach: globalThis.__mockClaude = { calls, spoken, db, rejected, writes, reset(), config, snapshots, downloads, leases, clockSkew }
  * Node: const m = require('./mock-claude.js') -> { DATA, pageAnswer(n), install(config) }
  */
 (function () {
@@ -90,6 +95,12 @@
       var top = seg[0];
       if (top === 'produkte' || top === 'config') return { read: 1, write: 3 };
       if (top === 'status') return { read: 2, write: 2 }; // Tagesstand: lesen und schreiben ab Mitwirkende
+      if (top === 'team' || top === 'einteilung') return { read: 1, write: 3 };
+      if (top === 'intern' || top === 'abrechnung') return { read: 3, write: 3 };
+      if (top === 'listen') return { read: 2, write: 3 };
+      if (top === 'uebergabe') return { read: 2, write: 2 };
+      if (top === 'claims') return seg[1] && seg[1] === me() ? { read: 2, write: 2 } : { read: 3, write: 3 };
+      if (top === 'auszug') return seg[1] && seg[1] === me() ? { read: 1, write: 3 } : { read: 3, write: 3 };
       if (top === 'meldungen') {
         if (seg[1] && seg[1] === me()) return { read: 2, write: 2 };
         return { read: 3, write: 3 };
@@ -104,6 +115,8 @@
       state.rejected.push({ kind: kind, path: path });
       return { code: 'invalid_argument', message: 'abgelehnt: ' + path };
     }
+    // config.failWrite:'abrechnung/' lässt Schreibvorgänge unter diesem Pfad mit { code:'unavailable' } scheitern
+    function failing(path) { return !!config.failWrite && path.indexOf(config.failWrite) === 0; }
     function accepted(kind, path) { state.writes.push({ kind: kind, path: path }); }
     function dataOf(path) { return mayRead(path) ? docs.get(path) : undefined; }
     function snapDoc(path) {
@@ -146,6 +159,7 @@
         get: function () { return Promise.resolve(snapDoc(path)); },
         set: function (data) {
           return wait(2).then(function () {
+            if (failing(path)) throw { code: 'unavailable', message: 'Test: nicht erreichbar' };
             if (!mayWrite(path)) throw reject('set', path);
             docs.set(path, clone(data)); accepted('set', path); notify(path);
           });
@@ -162,7 +176,21 @@
             docs.delete(path); accepted('delete', path); notify(path);
           });
         },
-        acquire: function (o) { return Promise.resolve({ acquired: true, holder: o.holder }); },
+        // Sperre mit Ablauf: wer sie hält (anderer holder), bekommt { acquired:false }; Ablauf nach ttlMs (1 s bis 10 min, Standard 30 s)
+        acquire: function (o) {
+          return wait(1).then(function () {
+            if (!mayWrite(path)) throw reject('acquire', path);
+            o = o || {};
+            var ttl = Math.min(600000, Math.max(1000, o.ttlMs || 30000)), now = Date.now() + (state.clockSkew || 0);
+            var cur = state.leases.get(path);
+            if (cur && cur.expires > now && cur.holder !== o.holder) return { acquired: false, expiresAt: new Date(cur.expires).toISOString() };
+            var expires = now + ttl;
+            state.leases.set(path, { holder: o.holder, expires: expires });
+            state.acquired.push({ path: path, holder: o.holder });
+            if (o.data && typeof o.data === 'object') { docs.set(path, Object.assign({}, docs.get(path) || {}, clone(o.data))); notify(path); }
+            return { acquired: true, version: (cur && cur.version || 0) + 1, expiresAt: new Date(expires).toISOString(), holder: o.holder };
+          });
+        },
         onSnapshot: function (next) {
           count(path);
           var l = { type: 'doc', path: path, next: next };
@@ -225,7 +253,7 @@
   function install(config) {
     config = config || globalThis.__mockClaudeConfig || {};
     var delay = config.delay == null ? 6 : config.delay;
-    var state = { calls: [], spoken: [], uploads: [], deleted: [], imageCalls: 0, config: config, snapshotCount: 0, snapshots: {}, rejected: [], writes: [] };
+    var state = { calls: [], spoken: [], uploads: [], deleted: [], imageCalls: 0, config: config, snapshotCount: 0, snapshots: {}, rejected: [], writes: [], downloads: [], leases: new Map(), acquired: [], clockSkew: 0 };
 
     function off(name) { return (config.off || []).indexOf(name) >= 0; }
 
@@ -318,7 +346,19 @@
       profiles: function (ids) { var o = {}; [].concat(ids).forEach(function (i) { o[i] = { id: i, name: '', avatarUrl: '', color: '#888', email: null, isMe: i === myId(), guest: false, roles: null }; }); return Promise.resolve(o); },
       search: function () { return Promise.resolve([]); }
     };
-    var namespaces = { sample: sample, db: db, assets: assetsNs, tts: ttsNs, user: userNs };
+    var downloadsNs = {
+      save: function (req) {
+        return wait(1).then(function () {
+          req = req || {};
+          if (config.downloadError) throw { code: config.downloadError, message: 'Test: ' + config.downloadError };
+          if (typeof req.filename !== 'string' || !/\.[A-Za-z0-9]{2,5}$/.test(req.filename)) throw { code: 'rejected_extension', message: 'Endung fehlt' };
+          if (req.data == null || req.data === '') throw { code: 'bad_request', message: 'leer' };
+          state.downloads.push({ filename: req.filename, data: typeof req.data === 'string' ? req.data : '[binär]' });
+          return { status: 'saved' };
+        });
+      }
+    };
+    var namespaces = { sample: sample, db: db, assets: assetsNs, tts: ttsNs, user: userNs, downloads: downloadsNs };
 
     var api = {
       use: function (name) {
@@ -330,7 +370,7 @@
     };
     state.reset = function () {
       state.calls.length = 0; state.spoken.length = 0; state.uploads.length = 0; state.deleted.length = 0; state.imageCalls = 0;
-      state.rejected.length = 0; state.writes.length = 0;
+      state.rejected.length = 0; state.writes.length = 0; state.downloads.length = 0; state.acquired.length = 0; state.leases.clear(); state.clockSkew = 0;
     };
     state.db = db;
     globalThis.__mockClaude = state;

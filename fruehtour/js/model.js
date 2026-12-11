@@ -99,7 +99,7 @@
   function defaultCaps() {
     return {
       sample: false, images: false, maxImages: 0, db: false, assets: false, tts: false, user: false, ready: false,
-      isAdmin: false, isOwner: false, canWrite: null, writeRefused: false
+      isAdmin: false, isOwner: false, canWrite: null, writeRefused: false, downloads: false
     };
   }
   // ---------- Vermerke (rechts neben dem Namen auf der Liste) ----------
@@ -228,6 +228,9 @@
       tour: null, helps: {}, caps: defaultCaps(), lastTour: null,
       products: {}, central: null, reports: [], reportsState: 'aus', history: [], adminTab: 'heute',
       tourList: null, dayDate: todayISO(), dayStatus: [], dayStatusState: 'aus',
+      // Admin 1 (PLAN 11): Fahrer, Einteilung, Listen, Übergabe, Abrechnung
+      team: null, phones: {}, claims: [], myClaim: null, einteilung: {}, lists: {}, handovers: {}, offerDismissed: {},
+      ledger: {}, ledgerState: 'aus', billingMonth: todayISO().slice(0, 7), statement: null,
       adminUnlocked: false, demo: false, guide: null, guideView: null
     };
   }
@@ -406,7 +409,17 @@
     v.forEach(function (d) { d = toInt(d, -1); if (d >= 0 && d <= 6 && !seen[d]) { seen[d] = true; out.push(d); } });
     return out.sort(function (a, b) { return a - b; });
   }
-  // raw -> { list:[{ key, name, days }], alarm, updatedAt, by }; Schlüssel = normalisierter Name, doppelte entfallen
+  // Stammfahrer je Wochentag: { '0'..'6': fahrerId }, leere Einträge entfallen
+  function normDriverDays(v) {
+    var out = {};
+    if (!v || typeof v !== 'object') return out;
+    ALL_DAYS.forEach(function (d) {
+      var id = str(v[d]).slice(0, 60);
+      if (id) out[String(d)] = id;
+    });
+    return out;
+  }
+  // raw -> { list:[{ key, name, days, driver? }], alarm, autoOffer, updatedAt, by }; Schlüssel = normalisierter Name, doppelte entfallen
   function normTourList(raw) {
     raw = raw || {};
     var seen = {}, list = [];
@@ -414,9 +427,11 @@
       var name = str(t && t.name).slice(0, 60), key = normKey(name).slice(0, 80);
       if (!name || !key || seen[key] || list.length >= 40) return;
       seen[key] = true;
-      list.push({ key: key, name: name, days: normDays(t.days) });
+      var entry = { key: key, name: name, days: normDays(t.days) }, drv = normDriverDays(t.driver);
+      if (Object.keys(drv).length) entry.driver = drv; // fehlt = kein Stammfahrer
+      list.push(entry);
     });
-    var out = { list: list, alarm: normAlarm(raw.alarm), updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0, by: String(raw.by || '').slice(0, 80) };
+    var out = { list: list, alarm: normAlarm(raw.alarm), autoOffer: raw.autoOffer !== false, updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0, by: String(raw.by || '').slice(0, 80) };
     if (raw.unsynced) out.unsynced = true;
     return out;
   }
@@ -429,8 +444,464 @@
       date: /^\d{4}-\d{2}-\d{2}$/.test(raw.date || '') ? raw.date : '', tourKey: str(raw.tourKey).slice(0, 80), title: str(raw.title).slice(0, 120), by: str(raw.by).slice(0, 80),
       phase: PHASES_DAY.indexOf(raw.phase) >= 0 ? raw.phase : 'da',
       total: Math.max(0, toInt(raw.total, 0)), done: Math.max(0, toInt(raw.done, 0)), notDelivered: Math.max(0, toInt(raw.notDelivered, 0)), curNo: Math.max(0, toInt(raw.curNo, 0)),
-      arrivedAt: nz(raw.arrivedAt), packAt: nz(raw.packAt), startedAt: nz(raw.startedAt), finishedAt: nz(raw.finishedAt), updatedAt: nz(raw.updatedAt) || 0
+      arrivedAt: nz(raw.arrivedAt), packAt: nz(raw.packAt), startedAt: nz(raw.startedAt), finishedAt: nz(raw.finishedAt), updatedAt: nz(raw.updatedAt) || 0,
+      uid: str(raw.uid).slice(0, 128), pieces: Math.max(0, toInt(raw.pieces, 0)), takeover: raw.takeover === true
     };
+  }
+
+  // =====================================================================
+  // Admin 1 (PLAN 11): Fahrer, Einteilung, Listen, Übergabe, Abrechnung
+  // =====================================================================
+  // ---------- Datum ----------
+  function isISO(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')); }
+  function isMonth(s) { return /^\d{4}-\d{2}$/.test(String(s || '')); }
+  function isoDate(y, m, d) { return y + '-' + pad2(m) + '-' + pad2(d); }
+  function parseISO(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : null; }
+  // 'TT.MM.JJJJ' (auch zweistelliges Jahr) -> ISO, sonst ''
+  function isoFromDE(v) {
+    var m = String(v == null ? '' : v).match(/(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{2,4})/);
+    if (!m) return '';
+    var y = parseInt(m[3], 10); if (m[3].length <= 2) y += 2000;
+    var mo = parseInt(m[2], 10), d = parseInt(m[1], 10);
+    return mo < 1 || mo > 12 || d < 1 || d > 31 ? '' : isoDate(y, mo, d);
+  }
+  function dateDE(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '.' + m[2] + '.' + m[1] : ''; }
+  function monthOf(iso) { return isISO(iso) ? String(iso).slice(0, 7) : ''; }
+  function addDays(iso, n) { var d = parseISO(iso); if (!d) return ''; d.setDate(d.getDate() + n); return todayISO(d); }
+  function weekdayOf(iso) { var d = parseISO(iso); return d ? d.getDay() : 0; }
+  function daysOfMonth(ym) {
+    if (!isMonth(ym)) return [];
+    var y = +ym.slice(0, 4), m = +ym.slice(5, 7), n = new Date(y, m, 0).getDate(), out = [];
+    for (var d = 1; d <= n; d++) out.push(isoDate(y, m, d));
+    return out;
+  }
+  function nextMonth(ym) { var y = +ym.slice(0, 4), m = +ym.slice(5, 7) + 1; if (m > 12) { m = 1; y += 1; } return y + '-' + pad2(m); }
+  var MONTH_NAMES = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  function monthLabel(ym) { return isMonth(ym) ? MONTH_NAMES[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4) : ''; }
+  function cents(x) { return Math.round((x + (x < 0 ? -1e-9 : 1e-9)) * 100) / 100; }
+  // vorzeichenbehafteter Betrag: "-5,5", "−5.50", 3 -> Zahl (Cent), sonst null
+  function parseSigned(v) {
+    if (typeof v === 'number') return isFinite(v) ? cents(v) : null;
+    var t = String(v == null ? '' : v).trim().replace(/[−–]/g, '-');
+    var neg = false;
+    if (t.charAt(0) === '-') { neg = true; t = t.slice(1); } else if (t.charAt(0) === '+') t = t.slice(1);
+    var n = parseMoney(t);
+    return n == null ? null : cents(neg ? -n : n);
+  }
+  function flag(v, dflt) { return v == null ? dflt : v === true || v === 'true'; }
+  function ts(v) { return typeof v === 'number' && isFinite(v) && v > 0 ? v : null; }
+  function capObj(o, n) { var k = Object.keys(o); if (k.length <= n) return o; var r = {}; k.slice(0, n).forEach(function (x) { r[x] = o[x]; }); return r; }
+
+  // ---------- Fahrer (team/fahrer) und Telefonnummern (intern/kontakt) ----------
+  var TEAM_MAX = 60;
+  var ROLES = ['stamm', 'springer'];
+  // raw -> { list:[{ id, name, role, active, uid, fee }], updatedAt, by }
+  function normTeam(raw) {
+    raw = raw || {};
+    var seenId = {}, seenUid = {}, list = [];
+    (Array.isArray(raw.list) ? raw.list : []).forEach(function (f) {
+      if (!f || typeof f !== 'object' || list.length >= TEAM_MAX) return;
+      var name = str(f.name).slice(0, 60);
+      if (!name) return;
+      var id = str(f.id).replace(/[^A-Za-z0-9_\-.~:@+]/g, '').slice(0, 60) || uid('f');
+      if (seenId[id]) return;
+      seenId[id] = true;
+      var u = str(f.uid).slice(0, 128);
+      if (u && seenUid[u]) u = ''; // eine Kennung steht höchstens bei einem Fahrer
+      if (u) seenUid[u] = true;
+      list.push({ id: id, name: name, role: ROLES.indexOf(f.role) >= 0 ? f.role : 'stamm', active: f.active !== false, uid: u, fee: f.fee !== false });
+    });
+    var out = { list: list, updatedAt: ts(raw.updatedAt) || 0, by: str(raw.by).slice(0, 80) };
+    if (raw.unsynced) out.unsynced = true;
+    return out;
+  }
+  function fahrerById(team, id) {
+    var l = (team && team.list) || [];
+    for (var i = 0; i < l.length; i++) if (id && l[i].id === id) return l[i];
+    return null;
+  }
+  function fahrerByUid(team, u) {
+    var l = (team && team.list) || [];
+    for (var i = 0; i < l.length; i++) if (u && l[i].uid === u) return l[i];
+    return null;
+  }
+  function fahrerByName(team, name) {
+    var k = normKey(name), l = (team && team.list) || [];
+    for (var i = 0; i < l.length; i++) if (k && normKey(l[i].name) === k) return l[i];
+    return null;
+  }
+  function cleanPhone(v) { return String(v == null ? '' : v).replace(/[^0-9+()\/\- ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30); }
+  // raw -> { phones:{ [fahrerId]: '+43…' }, updatedAt, by }
+  function normPhones(raw) {
+    raw = raw || {};
+    var src = raw.phones && typeof raw.phones === 'object' ? raw.phones : {}, out = {}, n = 0;
+    Object.keys(src).forEach(function (k) {
+      var id = str(k).slice(0, 60), p = cleanPhone(src[k]);
+      if (id && p && n < 80) { out[id] = p; n += 1; }
+    });
+    var res = { phones: out, updatedAt: ts(raw.updatedAt) || 0, by: str(raw.by).slice(0, 80) };
+    if (raw.unsynced) res.unsynced = true;
+    return res;
+  }
+  // claims/<uid>: „Ich bin …“ eines Fahrers
+  function normClaim(raw, docId) {
+    raw = raw || {};
+    return { uid: str(raw.uid || docId).slice(0, 128), fahrerId: str(raw.fahrerId).slice(0, 60), name: str(raw.name).slice(0, 80), at: ts(raw.at) || 0 };
+  }
+
+  // ---------- Einteilung (einteilung/<Datum>): Ausnahmen je Tag ----------
+  var EXC_REASONS = ['urlaub', 'krank', 'vertretung', 'sonstiges'];
+  function normException(x) {
+    x = x || {};
+    return { driver: str(x.driver).slice(0, 60), reason: EXC_REASONS.indexOf(x.reason) >= 0 ? x.reason : 'sonstiges', note: str(x.note).slice(0, 200), by: str(x.by).slice(0, 80), at: ts(x.at) || 0 };
+  }
+  // raw -> { date, tours:{ [tourKey]: { driver, reason, note, by, at } }, updatedAt }
+  function normEinteilung(raw, dateHint) {
+    raw = raw || {};
+    var date = isISO(raw.date) ? raw.date : (isISO(dateHint) ? dateHint : '');
+    var src = raw.tours && typeof raw.tours === 'object' ? raw.tours : {}, tours = {}, n = 0;
+    Object.keys(src).forEach(function (k) {
+      var key = str(k).slice(0, 80);
+      if (key && n < 40) { tours[key] = normException(src[k]); n += 1; }
+    });
+    return { date: date, tours: tours, updatedAt: ts(raw.updatedAt) || 0 };
+  }
+  // Soll-Fahrer je Tour für ein Datum. tourList: normTourList-Form, ein: normEinteilung des Tages (oder null), team
+  function plan(tourList, ein, team, date) {
+    var out = {}, wd = weekdayOf(date), tours = (ein && ein.tours) || {};
+    ((tourList && tourList.list) || []).forEach(function (t) {
+      var ex = tours[t.key];
+      if (ex) {
+        var f = fahrerById(team, ex.driver);
+        out[t.key] = { fahrerId: ex.driver || '', name: f ? f.name : '', source: 'einteilung', reason: ex.reason, note: ex.note };
+      } else if (t.days.indexOf(wd) >= 0) {
+        var id = (t.driver && t.driver[wd]) || '', g = fahrerById(team, id);
+        out[t.key] = { fahrerId: g ? g.id : '', name: g ? g.name : '', source: 'stamm', reason: '', note: '' };
+      }
+    });
+    return out;
+  }
+
+  // ---------- Zentrale Liste (listen/<Datum>_<tourKey>) ----------
+  var LIST_MAX_STOPS = 300;
+  function normListStop(s) {
+    s = s || {};
+    return {
+      no: toInt(s.no, 0), address: str(s.address).slice(0, 120), plz: str(s.plz).slice(0, 10), city: str(s.city).slice(0, 80), name: str(s.name).slice(0, 120),
+      note: str(s.note).slice(0, 300), marks: normMarks(s.marks, s.isNew),
+      items: (Array.isArray(s.items) ? s.items : []).slice(0, 60).map(function (it) { return { name: str(it && it.name).slice(0, 80), qty: Math.max(0, toInt(it && it.qty, 0)) }; }).filter(function (it) { return it.name; })
+    };
+  }
+  // Dokument -> sauber; stops/pieces werden aus dem Inhalt neu gerechnet
+  function normListe(raw, docId) {
+    raw = raw || {};
+    var t = raw.tour || {};
+    var stops = (Array.isArray(t.stops) ? t.stops : []).slice(0, LIST_MAX_STOPS).map(normListStop);
+    var tour = {
+      title: str(t.title || raw.title).slice(0, 120), date: isISO(t.date) ? t.date : (isISO(raw.date) ? raw.date : ''), depot: str(t.depot).slice(0, 120),
+      km: Math.max(0, toInt(t.km, 0)), partner: str(t.partner).slice(0, 120),
+      totals: (Array.isArray(t.totals) ? t.totals : []).slice(0, 80).map(function (x) { return { name: str(x && x.name).slice(0, 80), qty: Math.max(0, toInt(x && x.qty, 0)) }; }).filter(function (x) { return x.name; }),
+      stops: stops
+    };
+    var pcs = 0;
+    stops.forEach(function (s) { pcs += pieces(s); });
+    var date = isISO(raw.date) ? raw.date : tour.date;
+    var key = str(raw.tourKey).slice(0, 80) || normKey(tour.title).slice(0, 80);
+    return {
+      date: date, tourKey: key, title: tour.title, stops: stops.length, pieces: pcs,
+      problems: (Array.isArray(raw.problems) ? raw.problems : []).slice(0, 10).map(function (p) { return str(p).slice(0, 200); }).filter(Boolean),
+      tour: tour, by: str(raw.by).slice(0, 80), at: ts(raw.at) || 0
+    };
+  }
+
+  // ---------- Übergabe (uebergabe/<Datum>_<tourKey>) ----------
+  var HV_STATES = ['offen', 'ausgeschrieben', 'vergeben'];
+  var HV_CAUSES = ['abgabe', 'admin', 'nicht_erschienen'];
+  var HV_REASONS = ['krank', 'urlaub', 'verschlafen', 'sonstiges', ''];
+  var HV_LOG_MAX = 20;
+  function normHandover(raw) {
+    raw = raw || {};
+    var log = (Array.isArray(raw.log) ? raw.log : []).slice(-HV_LOG_MAX).map(function (l) { return { at: ts(l && l.at) || 0, by: str(l && l.by).slice(0, 80), what: str(l && l.what).slice(0, 120) }; });
+    return {
+      date: isISO(raw.date) ? raw.date : '', tourKey: str(raw.tourKey).slice(0, 80), title: str(raw.title).slice(0, 120),
+      state: HV_STATES.indexOf(raw.state) >= 0 ? raw.state : 'offen',
+      cause: HV_CAUSES.indexOf(raw.cause) >= 0 ? raw.cause : 'abgabe',
+      reason: HV_REASONS.indexOf(raw.reason) >= 0 ? raw.reason : 'sonstiges', note: str(raw.note).slice(0, 300),
+      from: str(raw.from).slice(0, 60), fromName: str(raw.fromName).slice(0, 80), fromUid: str(raw.fromUid).slice(0, 128),
+      to: str(raw.to).slice(0, 60), toName: str(raw.toName).slice(0, 80), toUid: str(raw.toUid).slice(0, 128),
+      penalty: raw.penalty === true, bonus: raw.bonus === true, auto: raw.auto === true,
+      createdAt: ts(raw.createdAt) || 0, updatedAt: ts(raw.updatedAt) || 0, takenAt: ts(raw.takenAt), log: log
+    };
+  }
+
+  // ---------- Monatsbuch (abrechnung/<JJJJ-MM>) ----------
+  var ROW_SOURCES = ['status', 'liste', 'hand'];
+  function normTakeover(x) {
+    if (!x || typeof x !== 'object') return null;
+    return { from: str(x.from).slice(0, 60), fromName: str(x.fromName).slice(0, 80), cause: HV_CAUSES.indexOf(x.cause) >= 0 ? x.cause : 'abgabe', penalty: x.penalty === true, bonus: x.bonus === true };
+  }
+  function normLedgerRow(raw) {
+    raw = raw || {};
+    var title = str(raw.title).slice(0, 120);
+    return {
+      date: isISO(raw.date) ? raw.date : '', tourKey: str(raw.tourKey).slice(0, 80) || normKey(title).slice(0, 80), title: title,
+      driver: str(raw.driver).slice(0, 60), driverName: str(raw.driverName).slice(0, 80),
+      pieces: Math.max(0, toInt(raw.pieces, 0)), stops: Math.max(0, toInt(raw.stops, 0)), delivered: Math.max(0, toInt(raw.delivered, 0)), notDelivered: Math.max(0, toInt(raw.notDelivered, 0)),
+      source: ROW_SOURCES.indexOf(raw.source) >= 0 ? raw.source : 'hand', guess: raw.guess === true, edited: raw.edited === true, takeover: normTakeover(raw.takeover)
+    };
+  }
+  var REKL_CAUSES = ['fahrer', 'baeckerei', 'sonstiges'];
+  var REKL_STATES = ['klaerung', 'abziehen', 'kein_abzug'];
+  function normReklamation(raw) {
+    raw = raw || {};
+    var price = parseMoney(raw.price);
+    return {
+      id: str(raw.id).slice(0, 60) || uid('r'), date: isISO(raw.date) ? raw.date : '', tourKey: str(raw.tourKey).slice(0, 80), title: str(raw.title).slice(0, 120),
+      driver: str(raw.driver).slice(0, 60), stop: str(raw.stop).slice(0, 160), article: str(raw.article).slice(0, 120),
+      qty: Math.max(0, toInt(raw.qty, 0)), price: price == null ? 0 : cents(price),
+      cause: REKL_CAUSES.indexOf(raw.cause) >= 0 ? raw.cause : 'fahrer', state: REKL_STATES.indexOf(raw.state) >= 0 ? raw.state : 'klaerung',
+      note: str(raw.note).slice(0, 300), at: ts(raw.at) || 0, by: str(raw.by).slice(0, 80)
+    };
+  }
+  function normKorrektur(raw) {
+    raw = raw || {};
+    var a = parseSigned(raw.amount);
+    return { id: str(raw.id).slice(0, 60) || uid('k'), driver: str(raw.driver).slice(0, 60), amount: a == null ? 0 : a, note: str(raw.note).slice(0, 300), at: ts(raw.at) || 0, by: str(raw.by).slice(0, 80) };
+  }
+  function rowKey(r) { return r.date + '_' + r.tourKey; }
+  function mapOf(src, fn, max) {
+    var out = {}, n = 0;
+    if (!src || typeof src !== 'object') return out;
+    Object.keys(src).forEach(function (k) { if (n >= max) return; var v = fn(src[k], k); if (v) { out[k] = v; n += 1; } });
+    return out;
+  }
+  function normLedger(raw, ym) {
+    raw = raw || {};
+    var month = isMonth(raw.month) ? raw.month : (isMonth(ym) ? ym : '');
+    var out = {
+      month: month, closed: raw.closed === true, closedAt: ts(raw.closedAt), updatedAt: ts(raw.updatedAt) || 0, by: str(raw.by).slice(0, 80),
+      days: mapOf(raw.days, function (r) { var x = normLedgerRow(r); return x.date && x.tourKey ? x : null; }, 700),
+      reklamationen: mapOf(raw.reklamationen, function (r) { return normReklamation(r); }, 500),
+      korrekturen: mapOf(raw.korrekturen, function (r) { return normKorrektur(r); }, 300)
+    };
+    if (raw.closedTotals && typeof raw.closedTotals === 'object') out.closedTotals = clone(raw.closedTotals);
+    return out;
+  }
+  function emptyLedger(ym) { return normLedger({ month: ym }, ym); }
+
+  // ---------- Rechnung (PLAN 11.6), rein ----------
+  // ledger: Monatsbuch; ctx: { team, pay:{perPiece,minPerTour}, billing:{feeMonth,penalty,bonus}, tourList, today }
+  // Beträge sind positive Größen (pay, bonus, penalties, fee, reklamationen); korrekturen mit Vorzeichen;
+  // total = pay + bonus − penalties − fee − reklamationen + korrekturen, alles auf Cent gerundet.
+  function validMoney(v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? v : null; }
+  function billing(ledger, ctx) {
+    ledger = ledger || emptyLedger(''); ctx = ctx || {};
+    var pay = ctx.pay || {}, bl = ctx.billing || {}, team = ctx.team || null;
+    var perPiece = validMoney(pay.perPiece), minPerTour = validMoney(pay.minPerTour) || 0;
+    var feeMonth = validMoney(bl.feeMonth) || 0, penaltyAmt = validMoney(bl.penalty) || 0, bonusAmt = validMoney(bl.bonus) || 0;
+    var known = perPiece != null;
+    var groups = {}, order = [];
+    function grp(id, name) {
+      var key = id ? id : 'n:' + normKey(name || '');
+      if (!groups[key]) {
+        var f = fahrerById(team, id);
+        groups[key] = { fahrerId: id || '', name: f ? f.name : str(name), tours: 0, pieces: 0, pay: 0, bonus: 0, penalties: 0, fee: 0, reklamationen: 0, korrekturen: 0, total: 0, lines: [], _fee: !!(f && f.fee !== false) };
+        order.push(key);
+      }
+      if (!groups[key].name && name) groups[key].name = str(name);
+      return groups[key];
+    }
+    var rows = Object.keys(ledger.days || {}).map(function (k) { return ledger.days[k]; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.title < b.title ? -1 : a.title > b.title ? 1 : 0; });
+    rows.forEach(function (r) {
+      var g = grp(r.driver, r.driverName);
+      var amount = known ? Math.max(cents(r.pieces * perPiece), minPerTour) : 0;
+      g.tours += 1; g.pieces += r.pieces; g.pay = cents(g.pay + amount);
+      g.lines.push({ kind: 'tour', date: r.date, text: r.title + ' · ' + r.pieces + ' Stück' + (r.guess ? ' (Fahrer geschätzt)' : ''), amount: amount });
+      var tk = r.takeover;
+      if (tk && tk.bonus && bonusAmt > 0) {
+        g.bonus = cents(g.bonus + bonusAmt);
+        g.lines.push({ kind: 'bonus', date: r.date, text: 'Zuschlag Notdienst ' + r.title, amount: bonusAmt });
+      }
+      if (tk && tk.penalty && tk.from && penaltyAmt > 0) {
+        var pg = grp(tk.from, tk.fromName);
+        pg.penalties = cents(pg.penalties + penaltyAmt);
+        pg.lines.push({ kind: 'penalty', date: r.date, text: 'Pauschale nicht erschienen ' + r.title, amount: -penaltyAmt });
+      }
+    });
+    var klaerung = 0;
+    Object.keys(ledger.reklamationen || {}).forEach(function (id) {
+      var r = ledger.reklamationen[id];
+      if (r.state === 'klaerung') klaerung += 1;
+      if (r.cause !== 'fahrer' || r.state !== 'abziehen') return;
+      var amt = cents(r.qty * r.price), g = grp(r.driver, '');
+      g.reklamationen = cents(g.reklamationen + amt);
+      g.lines.push({ kind: 'reklamation', date: r.date, text: 'Reklamation ' + r.qty + ' × ' + (r.article || 'Artikel') + (r.stop ? ' (' + r.stop + ')' : ''), amount: -amt });
+    });
+    Object.keys(ledger.korrekturen || {}).forEach(function (id) {
+      var k = ledger.korrekturen[id], g = grp(k.driver, '');
+      g.korrekturen = cents(g.korrekturen + k.amount);
+      g.lines.push({ kind: 'korrektur', date: '', text: 'Korrektur' + (k.note ? ': ' + k.note : ''), amount: k.amount });
+    });
+    var drivers = order.map(function (k) {
+      var g = groups[k];
+      if (g._fee && g.tours > 0 && feeMonth > 0) {
+        g.fee = feeMonth;
+        g.lines.push({ kind: 'fee', date: '', text: 'Softwaregebühr', amount: -feeMonth });
+      }
+      delete g._fee;
+      g.total = cents(g.pay + g.bonus - g.penalties - g.fee - g.reklamationen + g.korrekturen);
+      return g;
+    });
+    var teamPos = {};
+    ((team && team.list) || []).forEach(function (f, i) { teamPos[f.id] = i; });
+    drivers.sort(function (a, b) {
+      var x = a.fahrerId in teamPos ? teamPos[a.fahrerId] : 1e6, y = b.fahrerId in teamPos ? teamPos[b.fahrerId] : 1e6;
+      return x - y || String(a.name).localeCompare(String(b.name), 'de');
+    });
+    var sums = { tours: 0, pieces: 0, pay: 0, bonus: 0, penalties: 0, fee: 0, reklamationen: 0, korrekturen: 0, total: 0 };
+    drivers.forEach(function (d) { Object.keys(sums).forEach(function (k) { sums[k] = k === 'tours' || k === 'pieces' ? sums[k] + d[k] : cents(sums[k] + d[k]); }); });
+    return { month: ledger.month, known: known, drivers: drivers, sums: sums, missing: missingDays(ledger, ctx), open: { klaerung: klaerung } };
+  }
+  // Tage des Monats bis heute, an denen eine Tour der Liste fährt, aber keine Zeile im Monatsbuch steht
+  function missingDays(ledger, ctx) {
+    var tl = ctx && ctx.tourList, today = (ctx && ctx.today) || todayISO(), out = [];
+    if (!tl || !isMonth(ledger && ledger.month)) return out;
+    var have = {};
+    Object.keys(ledger.days || {}).forEach(function (k) { var r = ledger.days[k]; have[r.date + '_' + r.tourKey] = true; });
+    daysOfMonth(ledger.month).forEach(function (d) {
+      if (d > today) return;
+      var wd = weekdayOf(d);
+      (tl.list || []).forEach(function (t) {
+        if (t.days.indexOf(wd) >= 0 && !have[d + '_' + t.key] && out.length < 100) out.push({ date: d, tourKey: t.key, name: t.name });
+      });
+    });
+    return out;
+  }
+
+  // ---------- Einsammeln: Tagesstände, Übergaben, Listen -> Zeilen des Monatsbuchs ----------
+  // c: { status:[normStatus+id], handovers:{ id: Übergabe }, lists:{ id: Liste }, team, tourList, einteilung:{ [Datum]: Einteilung } }
+  // -> { [Zeilenschlüssel]: Zeile }. Ohne Fahrer-Treffer bleibt die Zeile beim Soll-Fahrer (guess:true).
+  function harvestRows(c) {
+    c = c || {};
+    var rows = {}, team = c.team || null;
+    function resolveTo(h) {
+      var f = fahrerById(team, h.to) || fahrerByUid(team, h.toUid);
+      return { driver: f ? f.id : '', driverName: f ? f.name : h.toName };
+    }
+    function driverOf(date, tourKey, st, h) {
+      if (h && h.state === 'vergeben') {
+        var r = resolveTo(h);
+        return { driver: r.driver, driverName: r.driverName, guess: false, takeover: { from: h.from, fromName: h.fromName, cause: h.cause, penalty: h.penalty, bonus: h.bonus } };
+      }
+      if (st) {
+        var f = fahrerByUid(team, st.uid) || fahrerByName(team, st.by);
+        if (f) return { driver: f.id, driverName: f.name, guess: false, takeover: null };
+      }
+      var pl = plan(c.tourList, c.einteilung && c.einteilung[date], team, date)[tourKey];
+      if (pl && pl.fahrerId) return { driver: pl.fahrerId, driverName: pl.name, guess: true, takeover: null };
+      return { driver: '', driverName: st ? st.by : '', guess: false, takeover: null };
+    }
+    var seen = {};
+    (c.status || []).forEach(function (st) {
+      if (!st || !st.date || !st.tourKey) return;
+      var id = st.date + '_' + st.tourKey, h = c.handovers && c.handovers[id], l = c.lists && c.lists[id];
+      var who = driverOf(st.date, st.tourKey, st, h), fromList = !(st.pieces > 0) && !!l;
+      seen[id] = true;
+      rows[id] = normLedgerRow({
+        date: st.date, tourKey: st.tourKey, title: st.title, driver: who.driver, driverName: who.driverName,
+        pieces: st.pieces > 0 ? st.pieces : (l ? l.pieces : 0), stops: st.total, delivered: st.done, notDelivered: st.notDelivered,
+        source: fromList ? 'liste' : 'status', guess: who.guess, edited: false, takeover: who.takeover
+      });
+    });
+    Object.keys(c.handovers || {}).forEach(function (id) {
+      var h = c.handovers[id];
+      if (seen[id] || !h || h.state !== 'vergeben' || !h.date || !h.tourKey) return;
+      var l = c.lists && c.lists[id], who = driverOf(h.date, h.tourKey, null, h);
+      rows[id] = normLedgerRow({
+        date: h.date, tourKey: h.tourKey, title: h.title || (l && l.title), driver: who.driver, driverName: who.driverName,
+        pieces: l ? l.pieces : 0, stops: l ? l.stops : 0, delivered: 0, notDelivered: 0, source: l ? 'liste' : 'hand', guess: false, edited: false, takeover: who.takeover
+      });
+    });
+    return rows;
+  }
+  // bestehendes Monatsbuch (oder null) + neue Zeilen -> { ledger, changed, rows } ; eigene Änderungen (edited) und abgeschlossene Monate bleiben
+  function mergeRows(cur, ym, rows, by, now) {
+    var book = cur ? normLedger(cur, ym) : emptyLedger(ym);
+    if (book.closed) return { ledger: book, changed: false, rows: 0 };
+    var n = 0;
+    Object.keys(rows).forEach(function (id) {
+      var r = rows[id];
+      if (monthOf(r.date) !== ym) return;
+      var old = book.days[id];
+      if (old && old.edited) return;
+      if (old && JSON.stringify(old) === JSON.stringify(r)) return;
+      book.days[id] = r; n += 1;
+    });
+    if (n || !cur) { book.updatedAt = now || Date.now(); book.by = by || book.by; }
+    return { ledger: book, changed: n > 0, rows: n };
+  }
+
+  // ---------- Auszug (auszug/<uid>): abgeschlossene Abrechnungen eines Fahrers ----------
+  function normAuszugMonth(raw, ym) {
+    raw = raw || {};
+    return {
+      month: isMonth(raw.month) ? raw.month : (isMonth(ym) ? ym : ''),
+      total: cents(Number(raw.total) || 0), tours: Math.max(0, toInt(raw.tours, 0)), pieces: Math.max(0, toInt(raw.pieces, 0)),
+      pay: cents(Number(raw.pay) || 0), bonus: cents(Number(raw.bonus) || 0), penalties: cents(Number(raw.penalties) || 0),
+      fee: cents(Number(raw.fee) || 0), reklamationen: cents(Number(raw.reklamationen) || 0), korrekturen: cents(Number(raw.korrekturen) || 0),
+      lines: (Array.isArray(raw.lines) ? raw.lines : []).slice(0, 200).map(function (l) {
+        return { kind: str(l && l.kind).slice(0, 20), date: isISO(l && l.date) ? l.date : '', text: str(l && l.text).slice(0, 200), amount: cents(Number(l && l.amount) || 0) };
+      }),
+      closedAt: ts(raw.closedAt)
+    };
+  }
+  // raw -> { months:{ [JJJJ-MM]: Auszug } } (höchstens 24 Monate)
+  function normAuszug(raw) {
+    var src = raw && raw.months && typeof raw.months === 'object' ? raw.months : {}, months = {};
+    Object.keys(src).filter(isMonth).sort().reverse().slice(0, 24).forEach(function (ym) { months[ym] = normAuszugMonth(src[ym], ym); });
+    return { months: months };
+  }
+  // Rechnung eines Fahrers -> Auszug
+  function auszugFrom(driver, ym, closedAt) {
+    return normAuszugMonth({ month: ym, total: driver.total, tours: driver.tours, pieces: driver.pieces, pay: driver.pay, bonus: driver.bonus, penalties: driver.penalties, fee: driver.fee, reklamationen: driver.reklamationen, korrekturen: driver.korrekturen, lines: driver.lines, closedAt: closedAt }, ym);
+  }
+
+  // ---------- Ausgabe: Text und Tabelle ----------
+  function statementText(bill, fahrerId, ym) {
+    var d = null;
+    ((bill && bill.drivers) || []).forEach(function (x) { if (x.fahrerId === fahrerId && !d) d = x; });
+    if (!d) return '';
+    var out = ['Hallo ' + d.name + ',', '', 'hier deine Abrechnung für ' + monthLabel(ym || bill.month) + ':'];
+    var groups = [['Touren', ['tour']], ['Zuschläge', ['bonus']], ['Abzüge', ['penalty', 'fee', 'reklamation']], ['Korrekturen', ['korrektur']]];
+    groups.forEach(function (g) {
+      var ls = d.lines.filter(function (l) { return g[1].indexOf(l.kind) >= 0; });
+      if (!ls.length) return;
+      out.push('', g[0]);
+      ls.forEach(function (l) {
+        var dt = l.date ? dateDE(l.date).slice(0, 6) + ' ' : '';
+        out.push(dt + l.text + ' · ' + fmtMoney(l.amount));
+      });
+    });
+    out.push('', 'Summe: ' + fmtMoney(d.total));
+    return out.join('\n');
+  }
+  function csvNum(n) { return (Math.round(n * 100) / 100).toFixed(2).replace('.', ','); }
+  function csvText(v) {
+    var t = String(v == null ? '' : v).replace(/[\r\n]+/g, ' ');
+    if (/^[=+\-@\t]/.test(t)) t = "'" + t; // keine Formel einschleusen
+    return /[;"]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  }
+  // Strichpunkt getrennt, Dezimalkomma, UTF-8 mit BOM
+  function billingCsv(bill) {
+    var head = ['Fahrer', 'Touren', 'Stück', 'Vergütung', 'Zuschläge', 'Pauschalen', 'Softwaregebühr', 'Reklamationen', 'Korrekturen', 'Summe'];
+    var lines = [head.join(';')];
+    ((bill && bill.drivers) || []).forEach(function (d) {
+      lines.push([csvText(d.name), d.tours, d.pieces, csvNum(d.pay), csvNum(d.bonus), csvNum(-d.penalties), csvNum(-d.fee), csvNum(-d.reklamationen), csvNum(d.korrekturen), csvNum(d.total)].join(';'));
+    });
+    var s = (bill && bill.sums) || { tours: 0, pieces: 0, pay: 0, bonus: 0, penalties: 0, fee: 0, reklamationen: 0, korrekturen: 0, total: 0 };
+    lines.push(['Summe', s.tours, s.pieces, csvNum(s.pay), csvNum(s.bonus), csvNum(-s.penalties), csvNum(-s.fee), csvNum(-s.reklamationen), csvNum(s.korrekturen), csvNum(s.total)].join(';'));
+    return '﻿' + lines.join('\r\n') + '\r\n';
   }
 
   App.model = {
@@ -441,6 +912,13 @@
     normReport: normReport, sameReport: sameReport, reportText: reportText, cleanText: cleanText, newStop: newStop, normBags: normBags, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packNotes: packNotes, notPacked: notPacked, notPackedText: notPackedText, packSummary: packSummary,
     pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress,
     totalsCheck: totalsCheck, alignItemNames: alignItemNames, editDist: editDist, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps,
-    normTourList: normTourList, normStatus: normStatus, normAlarm: normAlarm, DEFAULT_ALARM: DEFAULT_ALARM
+    normTourList: normTourList, normStatus: normStatus, normAlarm: normAlarm, DEFAULT_ALARM: DEFAULT_ALARM,
+    // Admin 1
+    isISO: isISO, isMonth: isMonth, isoFromDE: isoFromDE, dateDE: dateDE, monthOf: monthOf, addDays: addDays, weekdayOf: weekdayOf, daysOfMonth: daysOfMonth, nextMonth: nextMonth, monthLabel: monthLabel, cents: cents, parseSigned: parseSigned,
+    normTeam: normTeam, normPhones: normPhones, normClaim: normClaim, normException: normException, normEinteilung: normEinteilung, normListe: normListe, normHandover: normHandover,
+    normLedgerRow: normLedgerRow, normReklamation: normReklamation, normKorrektur: normKorrektur, normLedger: normLedger, emptyLedger: emptyLedger, rowKey: rowKey,
+    normAuszug: normAuszug, normAuszugMonth: normAuszugMonth, auszugFrom: auszugFrom,
+    fahrerById: fahrerById, fahrerByUid: fahrerByUid, fahrerByName: fahrerByName, plan: plan, billing: billing, missingDays: missingDays,
+    harvestRows: harvestRows, mergeRows: mergeRows, statementText: statementText, billingCsv: billingCsv
   };
 })();

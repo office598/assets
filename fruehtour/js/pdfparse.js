@@ -268,7 +268,9 @@
     };
   }
 
-  function parse(pages) {
+  // opts.lenient: die Tour kommt auch bei Problemen zurück, solange Stopps gefunden wurden (ok bleibt dann false)
+  function parse(pages, opts) {
+    opts = opts || {};
     var problems = [];
     pages = Array.isArray(pages) ? pages : [];
     if (!pages.length) return { ok: false, tour: null, problems: [tr('Das PDF hat keine Seiten.')] };
@@ -361,8 +363,9 @@
       var merged = X.mergePages([X.mapAnswer(raw)]);
       tour = X.toTour(merged, { tier: 'default', readBy: 'pdf' });
     }
-    var ok = problems.length === 0 && !!tour && tour.stops.length > 0;
-    return { ok: ok, tour: ok ? tour : null, problems: problems };
+    var hasStops = !!tour && tour.stops.length > 0;
+    var ok = problems.length === 0 && hasStops;
+    return { ok: ok, tour: ok || (opts.lenient === true && hasStops) ? tour : null, problems: problems };
   }
 
   App.pdfparse = {

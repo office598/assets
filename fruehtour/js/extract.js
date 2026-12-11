@@ -300,7 +300,10 @@
     return out;
   }
   // PDF-Dateien -> { ok, tour, problems, noText }. Wirft nur, wenn das PDF nicht zu öffnen ist.
-  async function readPdfLocal(files, onPage) {
+  // opts: Funktion (onPage) wie bisher oder { onPage, lenient } – lenient geht an App.pdfparse.parse
+  async function readPdfLocal(files, opts) {
+    var onPage = typeof opts === 'function' ? opts : (opts && opts.onPage) || null;
+    var parseOpts = opts && typeof opts === 'object' && opts.lenient === true ? { lenient: true } : undefined;
     var lib = await ensurePdfJs();
     var pages = [], textCount = 0, rotated = false;
     for (var f = 0; f < files.length; f++) {
@@ -323,7 +326,7 @@
     }
     if (textCount < MIN_TEXT_ITEMS) return { ok: false, tour: null, noText: true, problems: [tr('Im PDF steht kein Text (gescannt oder Foto).')] };
     if (rotated) return { ok: false, tour: null, noText: false, problems: [tr('Das PDF ist gedreht gespeichert.')] };
-    var res = App.pdfparse.parse(pages);
+    var res = App.pdfparse.parse(pages, parseOpts);
     return { ok: res.ok, tour: res.tour, problems: res.problems, noText: false };
   }
 

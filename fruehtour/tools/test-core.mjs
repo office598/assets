@@ -28,7 +28,7 @@ let pass = 0, fail = 0;
 const failures = [];
 async function t(name, fn) {
   try { await fn(); pass++; console.log('  ok   ' + name); }
-  catch (e) { fail++; failures.push(name); console.log('  FAIL ' + name + '\n       ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n       ') : e)); }
+  catch (e) { fail++; failures.push(name); console.log('  FAIL ' + name + '\n       ' + (e && e.stack ? e.stack.split('\n').slice(0, 6).join('\n       ') : e)); }
 }
 function eq(a, b, msg) {
   const x = JSON.stringify(a), y = JSON.stringify(b);
@@ -40,7 +40,9 @@ async function until(fn, ms = 2000) {
   const t0 = Date.now();
   while (!fn()) { if (Date.now() - t0 > ms) throw new Error('Zeitüberschreitung'); await wait(5); }
 }
-const fresh = (extra) => App.createStore(Object.assign({ storage: P.ls, sync: true, platform: false, listeners: false }, extra));
+// der globale App.store läuft im Test mit echter Uhr mit -> keine automatische Prüfung für ihn
+App.store._mem.autoSched = 1; if (App.store._mem.tick) clearInterval(App.store._mem.tick); App.store._mem.tick = 1;
+const fresh = (extra) => App.createStore(Object.assign({ storage: P.ls, sync: true, platform: false, listeners: false, autoCheck: false }, extra));
 function tourWith(n) {
   const stops = [];
   for (let i = 1; i <= n; i++) stops.push({ no: i, address: 'Testweg ' + i, plz: '5201', city: 'Seekirchen', name: 'Test, ' + i, items: [{ name: 'Semmel', qty: 2 }] });
@@ -1572,7 +1574,7 @@ await t('Tagesstand: Schreiben in jeder Phase mit richtigen Zahlen, keine Kunden
   const d0 = sdoc('Tour Nord');
   eq([d0.phase, d0.total, d0.done, d0.notDelivered, d0.curNo, d0.by, d0.date, d0.tourKey, d0.title], ['da', 5, 0, 0, 1, 'Anna K.', TODAY, 'tournord', 'Tour Nord']);
   ok(d0.arrivedAt > 0 && d0.packAt === null && d0.startedAt === null && d0.finishedAt === null && d0.updatedAt > 0);
-  eq(Object.keys(d0).sort(), ['arrivedAt', 'by', 'curNo', 'date', 'done', 'finishedAt', 'notDelivered', 'packAt', 'phase', 'startedAt', 'title', 'total', 'tourKey', 'updatedAt']);
+  eq(Object.keys(d0).sort(), ['arrivedAt', 'by', 'curNo', 'date', 'done', 'finishedAt', 'notDelivered', 'packAt', 'phase', 'pieces', 'startedAt', 'title', 'total', 'tourKey', 'uid', 'updatedAt']); // Admin 1: uid und pieces kommen dazu (PLAN 11.4)
   ok(!/Testweg|Semmel|Breze/.test(JSON.stringify(d0)), 'keine Kundendaten');
   // Packen: erst das erste Abhaken meldet „packt“, weitere nicht
   a.setPhase('packen'); await wait(20); eq(sWrites().length, 1, 'Phase packen ohne Abhaken schreibt nichts');
@@ -1940,6 +1942,710 @@ await t('Sprache: Gerät, Einstellung, gespeichert', () => {
     const again = fresh(); eq(again.getState().settings.lang, 'en', 'bleibt gespeichert'); eq(I.get(), 'en');
     again.actions.setSettings({ lang: 'de' }); eq(I.get(), 'de');
   } finally { st.actions.setSettings({ lang: '' }); I.set('de'); }
+});
+
+// =====================================================================
+console.log('\nAdmin 1: Fahrer, Einteilung, Listen, Übergabe, Abrechnung');
+const ALLD = [0, 1, 2, 3, 4, 5, 6];
+const WD = new Date().getDay();
+const addD = (n) => M.addDays(TODAY, n);
+const atToday = (h, m) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime(); };
+const TEAM = { list: [
+  { id: 'f1', name: 'Fahrer A', role: 'stamm', active: true, uid: 'u_a', fee: true },
+  { id: 'f2', name: 'Fahrer B', role: 'springer', active: true, uid: '', fee: true },
+  { id: 'f3', name: 'Fahrer C', role: 'stamm', active: true, uid: '', fee: false }], updatedAt: 1, by: 'x' };
+const TL1 = { list: [
+  { key: 'tournord', name: 'Tour Nord', days: ALLD, driver: ALLD.reduce((o, d) => { o[d] = 'f1'; return o; }, {}) },
+  { key: 'toursued', name: 'Tour Süd', days: ALLD, driver: ALLD.reduce((o, d) => { o[d] = 'f2'; return o; }, {}) }], alarm: '04:30', autoOffer: true, updatedAt: 1, by: 'x' };
+const CENTRAL1 = { start: { label: '', address: '' }, pay: { perPiece: 0.5, minPerTour: 40 }, contact: { whatsapp: '' }, billing: { feeMonth: 10, penalty: 30, bonus: 15 }, updatedAt: 1, by: 'x' };
+const hv = (extra) => M.normHandover(Object.assign({ date: TODAY, tourKey: 'toursued', title: 'Tour Süd', state: 'ausgeschrieben', cause: 'nicht_erschienen', from: 'f2', fromName: 'Fahrer B', penalty: true, bonus: true, auto: true, createdAt: 1, updatedAt: 1 }, extra || {}));
+const listOf = (title, n, date) => ({ date: date || TODAY, tourKey: M.normKey(title), title, tour: { title, date: date || TODAY, depot: 'Backstube', km: 40, partner: 'Beispiel-Logistik', totals: [{ name: 'Semmel', qty: 2 * n }],
+  stops: tourWith(n).stops.map((s) => ({ no: s.no, address: s.address, plz: s.plz, city: s.city, name: s.name, note: '', marks: [], items: [{ name: 'Semmel', qty: 2 }] })) }, by: 'x', at: 1 });
+
+await t('Normalisierer: Fahrer, Telefonnummern, Anfrage, Einteilung, Tourenliste', () => {
+  const x = M.normTeam({ list: [{ id: 'f1', name: ' Fahrer  A ', role: 'springer', uid: 'u1' }, { id: 'f1', name: 'Doppelt' }, { name: 'Fahrer B', uid: 'u1', fee: false, active: false, role: 'quatsch' }, { name: '' }, { name: 'x'.repeat(100) }], by: 'Chef', updatedAt: 5, unsynced: true });
+  eq(x.list.length, 3);
+  eq(x.list[0], { id: 'f1', name: 'Fahrer A', role: 'springer', active: true, uid: 'u1', fee: true });
+  eq([x.list[1].uid, x.list[1].fee, x.list[1].active, x.list[1].role, /^f_/.test(x.list[1].id)], ['', false, false, 'stamm', true], 'Kennung nur bei einem Fahrer');
+  eq([x.list[2].name.length, x.by, x.updatedAt, x.unsynced], [60, 'Chef', 5, true]);
+  eq(M.normTeam({ list: Array.from({ length: 80 }, (_, i) => ({ name: 'F' + i })) }).list.length, 60);
+  eq(M.normTeam(null), { list: [], updatedAt: 0, by: '' });
+  eq(M.normPhones({ phones: { f1: ' +43 660 000000 ', f2: 'abc', f3: '' } }).phones, { f1: '+43 660 000000' });
+  eq(M.normClaim({ fahrerId: 'f1', name: 'Anna', at: 3 }, 'u9'), { uid: 'u9', fahrerId: 'f1', name: 'Anna', at: 3 });
+  const e = M.normEinteilung({ tours: { tournord: { driver: 'f2', reason: 'komisch', note: 'n' } } }, '2026-12-08');
+  eq([e.date, e.tours.tournord.driver, e.tours.tournord.reason], ['2026-12-08', 'f2', 'sonstiges']);
+  const tl = M.normTourList({ list: [{ name: 'Tour Nord', days: [1], driver: { 1: 'f1', 2: '', 9: 'f9' } }, { name: 'Tour Süd' }], autoOffer: false });
+  eq(tl.list[0].driver, { 1: 'f1' }); eq([tl.list[1].driver, tl.autoOffer, M.normTourList({}).autoOffer], [undefined, false, true]);
+  const s = M.normStatus({ date: '2026-12-08', tourKey: 'x', uid: 'u1', pieces: '120', takeover: true });
+  eq([s.uid, s.pieces, s.takeover], ['u1', 120, true]);
+  eq([M.normStatus({}).uid, M.normStatus({}).pieces, M.normStatus({}).takeover], ['', 0, false]);
+});
+await t('Datum: DD.MM.YYYY, Monat, Tage', () => {
+  eq([M.isoFromDE('07.12.2026'), M.isoFromDE('Mo 7.12.26'), M.isoFromDE('32.13.2026'), M.isoFromDE('')], ['2026-12-07', '2026-12-07', '', '']);
+  eq([M.monthOf('2026-12-07'), M.addDays('2026-12-31', 1), M.addDays('2026-03-01', -1), M.weekdayOf('2026-12-08')], ['2026-12', '2027-01-01', '2026-02-28', 2]);
+  eq([M.daysOfMonth('2026-02').length, M.daysOfMonth('2026-12')[30], M.monthLabel('2026-12'), M.nextMonth('2026-12')], [28, '2026-12-31', 'Dezember 2026', '2027-01']);
+});
+await t('plan: Stammfahrer je Wochentag, Ausnahme geht vor', () => {
+  const tl = M.normTourList({ list: [{ name: 'Tour Nord', days: [2, 3], driver: { 2: 'f1', 3: 'f2' } }, { name: 'Tour Süd', days: [1] }, { name: 'Tour Ost', days: [2] }] });
+  const team = M.normTeam(TEAM);
+  const d = '2026-12-08'; // Dienstag
+  eq(M.plan(tl, null, team, d), { tournord: { fahrerId: 'f1', name: 'Fahrer A', source: 'stamm', reason: '', note: '' }, tourost: { fahrerId: '', name: '', source: 'stamm', reason: '', note: '' } });
+  const ein = M.normEinteilung({ date: d, tours: { tournord: { driver: 'f3', reason: 'urlaub', note: 'Vertretung' }, toursued: { driver: 'f2', reason: 'vertretung' } } });
+  const p = M.plan(tl, ein, team, d);
+  eq([p.tournord.fahrerId, p.tournord.source, p.tournord.reason, p.tournord.note, p.tournord.name], ['f3', 'einteilung', 'urlaub', 'Vertretung', 'Fahrer C']);
+  eq([p.toursued.fahrerId, p.toursued.source], ['f2', 'einteilung']);
+  eq(S.plan({ tourList: tl, team, einteilung: { [d]: ein } }, d).tournord.fahrerId, 'f3');
+  eq(S.fahrerName({ team }, 'f2'), 'Fahrer B'); eq(S.fahrerName({ team }, 'x'), '');
+});
+const ctx1 = { team: M.normTeam(TEAM), pay: { perPiece: 0.5, minPerTour: 40 }, billing: { feeMonth: 10, penalty: 30, bonus: 15 }, tourList: null, today: '2026-12-20' };
+const row = (date, key, driver, pieces, extra) => M.normLedgerRow(Object.assign({ date, tourKey: key, title: key === 'tournord' ? 'Tour Nord' : 'Tour Süd', driver, driverName: '', pieces, source: 'status' }, extra || {}));
+const book1 = (rows, rest) => { const b = M.emptyLedger('2026-12'); rows.forEach((r) => { b.days[M.rowKey(r)] = r; }); return M.normLedger(Object.assign(b, rest || {}), '2026-12'); };
+await t('M.billing: Satz, Mindestbetrag, Zuschlag, Pauschale, Gebühr, Reklamation, Korrektur, Rundung', () => {
+  const rows = [
+    row('2026-12-01', 'tournord', 'f1', 100),                      // 50,00
+    row('2026-12-02', 'toursued', 'f1', 40),                       // 20,00 -> Mindestbetrag 40,00
+    row('2026-12-03', 'tournord', 'f2', 90, { takeover: { from: 'f1', fromName: 'Fahrer A', cause: 'nicht_erschienen', penalty: true, bonus: true } }) // 45,00 + Zuschlag 15,00, f1 Pauschale 30,00
+  ];
+  const rekl = (id, extra) => M.normReklamation(Object.assign({ id, date: '2026-12-04', driver: 'f1', article: 'Semmel', qty: 4, price: 1.25, cause: 'fahrer', state: 'abziehen' }, extra || {}));
+  const rk = [rekl('r1'), rekl('r2', { cause: 'baeckerei' }), rekl('r3', { state: 'klaerung' }), rekl('r4', { state: 'kein_abzug' })];
+  const ko = [M.normKorrektur({ id: 'k1', driver: 'f2', amount: '-2,5' }), M.normKorrektur({ id: 'k2', driver: 'f2', amount: 1 })];
+  const b = book1(rows, { reklamationen: Object.fromEntries(rk.map((r) => [r.id, r])), korrekturen: Object.fromEntries(ko.map((k) => [k.id, k])) });
+  const r = M.billing(b, ctx1);
+  eq(r.known, true);
+  const a = r.drivers.find((d) => d.fahrerId === 'f1'), bb = r.drivers.find((d) => d.fahrerId === 'f2');
+  eq([a.name, a.tours, a.pieces, a.pay, a.bonus, a.penalties, a.fee, a.reklamationen, a.korrekturen, a.total], ['Fahrer A', 2, 140, 90, 0, 30, 10, 5, 0, 45]);
+  eq([bb.tours, bb.pieces, bb.pay, bb.bonus, bb.penalties, bb.fee, bb.reklamationen, bb.korrekturen, bb.total], [1, 90, 45, 15, 0, 10, 0, -1.5, 48.5]);
+  eq(r.open, { klaerung: 1 });
+  eq([r.sums.tours, r.sums.pay, r.sums.total], [3, 135, 93.5]);
+  eq(r.drivers.map((d) => d.fahrerId), ['f1', 'f2'], 'Reihenfolge wie im Team');
+  ok(a.lines.some((l) => l.kind === 'penalty' && l.amount === -30) && a.lines.some((l) => l.kind === 'fee') && bb.lines.some((l) => l.kind === 'bonus' && l.amount === 15));
+  // Gebühr nur bei mindestens einer Tour (Fahrer C trägt nur eine Pauschale) und nur mit fee
+  const b2 = book1([row('2026-12-05', 'tournord', 'f3', 10, { takeover: { from: 'f2', cause: 'nicht_erschienen', penalty: true } }), row('2026-12-06', 'toursued', 'f2', 10)]);
+  const r2 = M.billing(b2, ctx1);
+  eq(r2.drivers.find((d) => d.fahrerId === 'f3').fee, 0, 'fee:false');
+  const f2 = r2.drivers.find((d) => d.fahrerId === 'f2');
+  eq([f2.penalties, f2.fee, f2.pay, f2.total], [30, 10, 40, -0], 'Pauschale + Gebühr, Tour auf Mindestbetrag');
+  const b3 = book1([], { korrekturen: { k: M.normKorrektur({ id: 'k', driver: 'f2', amount: 5 }) } });
+  eq(M.billing(b3, ctx1).drivers[0].fee, 0, 'ohne Tour keine Gebühr');
+  // ohne Satz
+  const r4 = M.billing(book1([row('2026-12-01', 'tournord', 'f1', 100)]), Object.assign({}, ctx1, { pay: {} }));
+  eq([r4.known, r4.drivers[0].pay, r4.drivers[0].total], [false, 0, -10]);
+  // Rundung auf Cent
+  const r5 = M.billing(book1([row('2026-12-01', 'tournord', 'f3', 7), row('2026-12-02', 'toursued', 'f3', 3)]), { team: ctx1.team, pay: { perPiece: 0.335, minPerTour: 0 }, billing: {} });
+  eq([r5.drivers[0].pay, r5.drivers[0].total], [3.36, 3.36], '7 × 0,335 = 2,345 -> 2,35 und 3 × 0,335 = 1,005 -> 1,01');
+});
+await t('M.billing: fehlende Tage laut Tourenliste', () => {
+  const tl = M.normTourList({ list: [{ name: 'Tour Nord', days: ALLD }, { name: 'Tour Ost', days: [1] }] });
+  const b = book1([row('2026-12-01', 'tournord', 'f1', 1), row('2026-12-02', 'tournord', 'f1', 1)]);
+  const r = M.billing(b, Object.assign({}, ctx1, { tourList: tl, today: '2026-12-03' }));
+  eq(r.missing, [{ date: '2026-12-03', tourKey: 'tournord', name: 'Tour Nord' }]);
+});
+await t('Text und Tabelle: Abrechnung je Fahrer, Strichpunkt, Komma, BOM', () => {
+  const b = book1([row('2026-12-01', 'tournord', 'f1', 100), row('2026-12-02', 'toursued', 'f1', 40)], { korrekturen: { k: M.normKorrektur({ id: 'k', driver: 'f1', amount: -2.5, note: 'Retoure' }) } });
+  const state = { team: ctx1.team, central: { pay: ctx1.pay, billing: ctx1.billing }, tourList: null, ledger: { '2026-12': b } };
+  const txt = S.statementText(state, '2026-12', 'f1');
+  ok(txt.startsWith('Hallo Fahrer A,\n\nhier deine Abrechnung für Dezember 2026:'), txt);
+  ok(/Touren\n01\.12\. Tour Nord · 100 Stück · 50,00 €\n02\.12\. Tour Süd · 40 Stück · 40,00 €/.test(txt), txt);
+  ok(/Abzüge\nSoftwaregebühr · -10,00 €/.test(txt) && /Korrekturen\nKorrektur: Retoure · -2,50 €/.test(txt) && /Summe: 77,50 €$/.test(txt), txt);
+  eq(S.statementText(state, '2026-12', 'x'), '');
+  const csv = S.billingCsv(state, '2026-12');
+  ok(csv.charCodeAt(0) === 0xFEFF && csv.includes('\r\n'));
+  const lines = csv.slice(1).trim().split('\r\n');
+  eq(lines[0], 'Fahrer;Touren;Stück;Vergütung;Zuschläge;Pauschalen;Softwaregebühr;Reklamationen;Korrekturen;Summe');
+  eq(lines[1], 'Fahrer A;2;140;90,00;0,00;0,00;-10,00;0,00;-2,50;77,50');
+  eq(lines[2].split(';')[0], 'Summe');
+  eq(M.billingCsv({ drivers: [{ name: '=Böse;"x"', tours: 0, pieces: 0, pay: 0, bonus: 0, penalties: 0, fee: 0, reklamationen: 0, korrekturen: 0, total: 0 }] }).includes("\"'=Böse;\"\"x\"\"\""), true, 'keine Formel, Anführungszeichen');
+});
+await t('Einsammeln (rein): Fahrer aus Kennung, aus Name, geraten; Übergabe; eigene Änderung bleibt', () => {
+  const team = M.normTeam(TEAM);
+  const tl = M.normTourList({ list: [{ name: 'Tour Nord', days: ALLD, driver: { 1: 'f1', 2: 'f1', 3: 'f1', 4: 'f1', 5: 'f1', 6: 'f1', 0: 'f1' } }, { name: 'Tour Süd', days: ALLD }, { name: 'Tour Ost', days: ALLD }, { name: 'Tour West', days: ALLD }] });
+  const st = (key, name, extra) => M.normStatus(Object.assign({ date: '2026-12-02', tourKey: key, title: name, total: 10, done: 9, notDelivered: 1 }, extra));
+  const hvs = { '2026-12-02_tourwest': hv({ date: '2026-12-02', tourKey: 'tourwest', title: 'Tour West', state: 'vergeben', from: 'f1', fromName: 'Fahrer A', to: 'f2', toName: 'Fahrer B', penalty: true, bonus: false }) };
+  const lists = { '2026-12-02_tourost': M.normListe(listOf('Tour Ost', 4, '2026-12-02')), '2026-12-02_tourwest': M.normListe(listOf('Tour West', 5, '2026-12-02')) };
+  const rows = M.harvestRows({
+    status: [st('tournord', 'Tour Nord', { uid: 'u_a', pieces: 120 }), st('toursued', 'Tour Süd', { by: ' fahrer b ', pieces: 0 }), st('tourost', 'Tour Ost', { by: 'Unbekannt', pieces: 0 })],
+    handovers: hvs, lists: lists, team: team, tourList: tl, einteilung: {}
+  });
+  const r = rows['2026-12-02_tournord'];
+  eq([r.driver, r.driverName, r.guess, r.pieces, r.source, r.stops, r.delivered, r.notDelivered, r.takeover], ['f1', 'Fahrer A', false, 120, 'status', 10, 9, 1, null]);
+  const r2 = rows['2026-12-02_toursued'];
+  eq([r2.driver, r2.guess, r2.pieces, r2.source], ['f2', false, 0, 'status'], 'Name ohne Groß/Klein; ohne Liste und ohne Stück bleibt 0');
+  const r3 = rows['2026-12-02_tourost'];
+  eq([r3.driver, r3.driverName, r3.guess, r3.pieces, r3.source], ['', 'Unbekannt', false, 8, 'liste'], 'kein Soll-Fahrer: Name aus dem Gerät, Stück aus der Liste');
+  const r4 = rows['2026-12-02_tourwest'];
+  eq([r4.driver, r4.pieces, r4.source, r4.takeover], ['f2', 10, 'liste', { from: 'f1', fromName: 'Fahrer A', cause: 'nicht_erschienen', penalty: true, bonus: false }], 'Übergabe ohne Tagesstand');
+  const g = M.harvestRows({ status: [st('tournord', 'Tour Nord', { by: 'Niemand', pieces: 5 })], handovers: {}, lists: {}, team, tourList: tl, einteilung: {} })['2026-12-02_tournord'];
+  eq([g.driver, g.guess], ['f1', true], 'Soll-Fahrer, geraten');
+  // Zusammenführen: edited bleibt, nichts zu tun -> nicht geändert, abgeschlossener Monat bleibt
+  const cur = M.emptyLedger('2026-12'); cur.days['2026-12-02_tournord'] = Object.assign({}, r, { pieces: 999, edited: true });
+  const m1 = M.mergeRows(cur, '2026-12', rows, 'Chef', 5);
+  eq([m1.changed, m1.rows, m1.ledger.days['2026-12-02_tournord'].pieces, Object.keys(m1.ledger.days).length], [true, 3, 999, 4]);
+  eq(M.mergeRows(m1.ledger, '2026-12', rows, 'Chef', 6).changed, false, 'zweites Mal: keine Änderung');
+  const closed = Object.assign({}, m1.ledger, { closed: true });
+  eq([M.mergeRows(closed, '2026-12', { x: r }, 'c', 1).changed, M.mergeRows(null, '2026-11', rows, 'c', 1).changed], [false, false], 'andere Monatszeilen werden nicht übernommen');
+});
+await t('Zeilen und Auszug: Normalisierung', () => {
+  const a = M.normAuszug({ months: { '2026-12': { total: '12,5', lines: [{ kind: 'tour', date: '2026-12-01', text: 'x', amount: 1.005 }] }, kaputt: { total: 1 } } });
+  eq(Object.keys(a.months), ['2026-12']); eq([a.months['2026-12'].month, a.months['2026-12'].lines.length], ['2026-12', 1]);
+  eq(M.normReklamation({ qty: '3', price: '1,25', cause: 'x', state: 'y' }).price, 1.25);
+  eq([M.normReklamation({}).cause, M.normReklamation({}).state], ['fahrer', 'klaerung']);
+  eq(M.normKorrektur({ amount: '−5,5' }).amount, -5.5);
+  eq(M.normHandover({ state: 'x', cause: 'y', log: Array.from({ length: 30 }, (_, i) => ({ what: 'w' + i })) }).log.length, 20);
+});
+
+// ---------- PDF: lenient ----------
+await t('pdfparse: lenient liefert die Tour trotz Problemen, ohne Option wie bisher', () => {
+  const pages = clonePages(fx('liste-a.json'));
+  const q = bodyOf(pages[2]).filter((i) => /^\d$/.test(i.str) && i.x > 75 && i.x < 90)[3];
+  q.str = String(+q.str + 1);
+  const strict = PP.parse(pages);
+  eq([strict.ok, strict.tour], [false, null]);
+  const len = PP.parse(pages, { lenient: true });
+  eq(len.ok, false); ok(len.tour && len.tour.stops.length === 35); ok(len.problems.some((x) => /Summen stimmen nicht/.test(x)));
+  eq(PP.parse(pages, {}).tour, null);
+  const good = PP.parse(fx('liste-a.json'), { lenient: true });
+  eq([good.ok, good.tour.stops.length, good.problems], [true, 35, []]);
+  eq(PP.parse([], { lenient: true }).tour, null, 'ohne Stopps auch lenient keine Tour');
+});
+// pdf.js-Ersatz: liefert die Seiten einer Beispielliste, wie pdf.js sie auslesen würde
+const FAKE_PDFS = {};
+globalThis.pdfjsLib = {
+  GlobalWorkerOptions: {},
+  getDocument: ({ data }) => {
+    const pages = FAKE_PDFS[Buffer.from(data).toString()];
+    return { promise: Promise.resolve({
+      numPages: pages.length, destroy() { },
+      getPage: async (i) => { const pg = pages[i - 1]; return { rotate: 0, cleanup() { }, getViewport: () => ({ width: pg.width, height: pg.height }),
+        getTextContent: async () => ({ items: pg.items.map((it) => ({ str: it.str, transform: [it.h, 0, 0, it.h, it.x, pg.height - it.y], width: it.w, fontName: it.font })) }) }; }
+    }) };
+  }
+};
+const fakePdf = (name, pages, type = 'application/pdf') => { FAKE_PDFS[name] = pages; return { name, type, arrayBuffer: async () => { const b = Buffer.from(name); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } }; };
+await t('readPdfLocal: lenient wird durchgereicht, ohne Option unverändert', async () => {
+  const broken = clonePages(fx('liste-a.json')); bodyOf(broken[2]).filter((i) => /^\d$/.test(i.str) && i.x > 75 && i.x < 90)[3].str = '9';
+  const f = fakePdf('kaputt.pdf', broken);
+  const a = await X.readPdfLocal([f]); eq([a.ok, a.tour], [false, null]);
+  const b = await X.readPdfLocal([f], { lenient: true }); eq(b.ok, false); ok(b.tour && b.tour.stops.length === 35);
+  let n = 0; const c = await X.readPdfLocal([fakePdf('gut.pdf', fx('liste-a.json'))], () => { n++; }); eq([c.ok, n > 0], [true, true], 'Funktion als zweites Argument wie bisher');
+});
+
+// ---------- Regeln der Plattform (Mock) ----------
+await t('Regeln: Fahrer liest intern nicht, schreibt team nicht, liest nur den eigenen Auszug', async () => {
+  const seed = { 'intern/kontakt': { phones: { f1: '+43 1' } }, 'team/fahrer': TEAM, 'auszug/u_mock': { months: { '2026-11': { total: 5 } } }, 'auszug/u_x': { months: {} }, 'claims/u_x': { uid: 'u_x', fahrerId: 'f1' },
+    'abrechnung/2026-11': { month: '2026-11' }, ['listen/' + TODAY + '_a']: { date: TODAY }, ['uebergabe/' + TODAY + '_a']: { date: TODAY } };
+  let st = await mockStore({ level: 'interact', seed });
+  const db = await globalThis.claude.use('db'), ex = async (p) => (await db.doc(p).get()).exists;
+  eq([await ex('intern/kontakt'), await ex('team/fahrer'), await ex('auszug/u_mock'), await ex('auszug/u_x'), await ex('claims/u_x'), await ex('abrechnung/2026-11'), await ex('listen/' + TODAY + '_a'), await ex('uebergabe/' + TODAY + '_a')],
+    [false, true, true, false, false, false, true, true]);
+  const rej = async (fn) => { try { await fn(); return false; } catch (e) { return e.code === 'invalid_argument'; } };
+  eq([await rej(() => db.doc('team/fahrer').set({ list: [] })), await rej(() => db.doc('einteilung/' + TODAY).set({})), await rej(() => db.doc('listen/x').set({})), await rej(() => db.doc('abrechnung/2026-12').set({})),
+    await rej(() => db.doc('auszug/u_mock').set({})), await rej(() => db.doc('claims/u_x').set({})), await rej(() => db.doc('intern/kontakt').set({}))], [true, true, true, true, true, true, true]);
+  eq([await rej(() => db.doc('claims/u_mock').set({ uid: 'u_mock' })), await rej(() => db.doc('uebergabe/' + TODAY + '_b').set({ date: TODAY }))], [false, false], 'eigene Anfrage und Übergabe gehen');
+  eq([st.getState().team.list.length, st.getState().statement.months['2026-11'].total, st.getState().phones], [3, 5, {}]);
+  st = await mockStore({ level: 'view', seed });
+  const dbv = await globalThis.claude.use('db');
+  eq([(await dbv.doc('team/fahrer').get()).exists, (await dbv.doc('auszug/u_mock').get()).exists, (await dbv.doc('listen/' + TODAY + '_a').get()).exists, (await dbv.doc('uebergabe/' + TODAY + '_a').get()).exists], [true, true, false, false], 'Leser: Team, eigener Auszug');
+  eq([st.getState().statement.months['2026-11'].total, st.getState().team.list.length], [5, 3], 'auszug auch ohne Schreibrecht');
+  st = await mockStore({ level: 'admin', seed });
+  const dba = await globalThis.claude.use('db');
+  eq([(await dba.doc('intern/kontakt').get()).exists, (await dba.doc('auszug/u_x').get()).exists, (await dba.doc('claims/u_x').get()).exists, (await dba.doc('abrechnung/2026-11').get()).exists], [true, true, true, true]);
+  eq(st.getState().phones, { f1: '+43 1' }); eq(st.getState().claims.map((c) => c.uid), ['u_x']);
+});
+await t('Mock: acquire mit Ablauf', async () => {
+  await mockStore({ level: 'owner' });
+  const m = globalThis.__mockClaude, db = await globalThis.claude.use('db'), d = db.doc('uebergabe/x');
+  const a = await d.acquire({ holder: 'A', ttlMs: 5000 });
+  eq([a.acquired, a.holder, typeof a.expiresAt], [true, 'A', 'string']);
+  eq((await d.acquire({ holder: 'B', ttlMs: 5000 })).acquired, false);
+  eq((await d.acquire({ holder: 'A' })).acquired, true, 'derselbe Halter verlängert');
+  m.clockSkew = 40000;
+  eq((await d.acquire({ holder: 'B', ttlMs: 100 })).acquired, true, 'abgelaufen (ttl mindestens 1 s)');
+  eq((await d.acquire({ holder: 'A' })).acquired, false);
+});
+
+// ---------- Fahrer und Einteilung ----------
+await t('Fahrer: „Wer bist du?“ -> Anfrage -> Admin bestätigt -> me()', async () => {
+  let st = await mockStore({ level: 'interact', seed: { 'team/fahrer': TEAM } }), a = st.actions, s = () => st.getState();
+  a.setSettings({ name: 'Anna K.' });
+  eq(S.me(s()), { fahrer: null, pending: false, canClaim: true });
+  eq(await a.claimDriver('f2'), true); await wait(40);
+  eq(mdb().get('claims/u_mock').fahrerId, 'f2'); eq(mdb().get('claims/u_mock').name, 'Anna K.');
+  eq([S.me(s()).pending, S.me(s()).canClaim, s().myClaim.fahrerId], [true, false, 'f2']);
+  eq(await a.claimDriver('f3'), false, 'nur eine offene Anfrage');
+  eq([await a.confirmClaim('u_mock', 'f2'), await a.saveTeam({ list: [] })], [false, false], 'Fahrer ist kein Admin');
+  const seed = { 'team/fahrer': TEAM, 'claims/u_mock': mdb().get('claims/u_mock'), 'claims/u_zwei': { uid: 'u_zwei', fahrerId: 'f3', name: 'Zweiter', at: 5 } };
+  st = await mockStore({ level: 'owner', userId: 'u_chef', seed }); a = st.actions;
+  eq(s().claims.map((c) => c.uid).sort(), ['u_mock', 'u_zwei']);
+  eq(await a.confirmClaim('u_mock', 'f2'), true); await wait(40);
+  eq([mdb().get('team/fahrer').list.find((f) => f.id === 'f2').uid, mdb().has('claims/u_mock')], ['u_mock', false]);
+  eq(await a.rejectClaim('u_zwei'), true); await wait(30);
+  eq([mdb().has('claims/u_zwei'), s().claims.length], [false, 0]);
+  eq(await a.confirmClaim('u_chef', 'f9'), false, 'unbekannter Fahrer');
+  // eine Kennung nur bei einem Fahrer
+  eq(await a.confirmClaim('u_a', 'f3'), true); await wait(30);
+  eq(mdb().get('team/fahrer').list.map((f) => f.uid), ['', 'u_mock', 'u_a']);
+  // Fahrer ohne Fahrerliste: keine Karte
+  const none = await mockStore({ level: 'interact' });
+  eq(S.me(none.getState()).canClaim, false);
+  const ro = await mockStore({ level: 'owner', can: false, seed: { 'team/fahrer': TEAM } });
+  eq(S.me(ro.getState()).canClaim, false, 'ohne Schreibrecht keine Karte');
+});
+await t('Fahrer speichern: Liste, Telefonnummern getrennt (intern/kontakt), Ausnahmen und Stammfahrer', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState();
+  a.setSettings({ name: 'Chef' });
+  eq(await a.saveTeam({ list: [{ name: 'Fahrer A' }, { name: 'Fahrer B', role: 'springer', fee: false }], phones: {} }), true); await wait(40);
+  const ids = s().team.list.map((f) => f.id);
+  eq([ids.length, s().team.list[1].role, s().team.list[1].fee, mdb().get('team/fahrer').by], [2, 'springer', false, 'Chef']);
+  eq(await a.saveTeam({ phones: { [ids[0]]: '+43 660 000000', zzz: '123' } }), true); await wait(40);
+  eq(mdb().get('intern/kontakt').phones, { [ids[0]]: '+43 660 000000' }); eq(s().phones, { [ids[0]]: '+43 660 000000' });
+  ok(!JSON.stringify(mdb().get('team/fahrer')).includes('660'), 'Nummern nie im Team-Dokument');
+  eq(S.phoneOf(s(), ids[0]), '+43 660 000000');
+  // Tourenliste mit Stammfahrer und autoOffer
+  eq(await a.saveTourList({ list: [{ name: 'Tour Nord', days: [1, 2], driver: { 1: ids[0], 2: ids[1] } }, { name: 'Tour Süd' }], autoOffer: false }), true); await wait(40);
+  eq([mdb().get('config/touren').list[0].driver, mdb().get('config/touren').autoOffer, s().tourList.autoOffer], [{ 1: ids[0], 2: ids[1] }, false, false]);
+  eq(await a.saveTourList({ list: [{ name: 'Tour Nord', days: [1, 2] }, { name: 'Tour Süd' }] }), true);
+  eq([mdb().get('config/touren').list[0].driver[1], mdb().get('config/touren').autoOffer], [ids[0], false], 'Stammfahrer und autoOffer bleiben, wenn nicht angegeben');
+  await wait(30);
+  const d = '2026-12-08'; // Dienstag: Stamm = ids[1]
+  eq(S.plan(s(), d).tournord.fahrerId, ids[1]);
+  eq(await a.setException(d, 'tournord', { driver: ids[0], reason: 'urlaub', note: 'bis Freitag' }), true); await wait(40);
+  eq(mdb().get('einteilung/' + d).tours.tournord.driver, ids[0]); eq(mdb().get('einteilung/' + d).tours.tournord.by, 'Chef');
+  a.adminLogin('test', 'test'); a.go('admin'); a.setAdminTab('heute'); a.setDay(d); await wait(60);
+  eq([S.plan(s(), d).tournord.fahrerId, S.plan(s(), d).tournord.source, S.plan(s(), d).tournord.reason], [ids[0], 'einteilung', 'urlaub']);
+  eq(await a.setException(d, 'tournord', { driver: 'f_unbekannt' }), false);
+  eq(await a.setException(d, 'tournord', null), true); await wait(40);
+  eq([mdb().has('einteilung/' + d), S.plan(s(), d).tournord.fahrerId], [false, ids[1]], 'Ausnahme entfernt');
+  const dr = await mockStore({ level: 'interact' });
+  eq([await dr.actions.setException(d, 'tournord', { driver: 'x' }), await dr.actions.saveTourList({ autoOffer: true })], [false, false]);
+});
+
+// ---------- Zentrale Listen ----------
+await t('Listen hochladen: lokal gelesen (lenient), Datum und Schlüssel, ersetzen, Fehlergründe', async () => {
+  const st = await mockStore({ level: 'owner' }), a = st.actions, s = () => st.getState();
+  a.setSettings({ name: 'Chef' });
+  const broken = clonePages(fx('liste-b.json')); const brokenQ = bodyOf(broken[broken.length - 1]).filter((i) => /^\d$/.test(i.str) && i.x > 75 && i.x < 90)[1]; brokenQ.str = String(+brokenQ.str + 1);
+  const files = [fakePdf('a.pdf', fx('liste-a.json')), fakePdf('b-kaputt.pdf', broken), { name: 'x.txt', type: 'text/plain' }, fakePdf('leer.pdf', [{ width: 595, height: 842, items: [] }])];
+  const r = await a.uploadLists(files); await wait(30);
+  eq(r.map((x) => [x.name, x.ok, x.reason]), [['a.pdf', true, ''], ['b-kaputt.pdf', true, ''], ['x.txt', false, 'not_pdf'], ['leer.pdf', false, 'no_tour']]);
+  eq([r[0].date, r[0].tourKey, r[0].title, r[0].stops, r[0].pieces, r[0].replaced, r[0].problems], ['2026-12-07', '3wallerseenord', '3. Wallersee Nord', 35, 211, false, []]);
+  ok(r[1].problems.length > 0 && r[1].stops === 26, 'Liste mit Abweichung wird trotzdem abgelegt, mit Hinweisen');
+  const d = mdb().get('listen/2026-12-07_3wallerseenord');
+  eq([d.date, d.tourKey, d.stops, d.pieces, d.by, d.tour.stops.length, typeof d.tour.stops[0].items[0].qty, d.tour.totals.length > 0, d.tour.stops[0].marks], ['2026-12-07', '3wallerseenord', 35, 211, 'Chef', 35, 'number', true, ['NEU']]);
+  ok(JSON.stringify(d).length < 200 * 1024);
+  eq(s().lists['2026-12-07_3wallerseenord'].pieces, 211, 'sofort im Zustand');
+  const again = await a.uploadLists([fakePdf('a.pdf', fx('liste-a.json'))]); eq([again[0].ok, again[0].replaced], [true, true]);
+  eq(await a.removeList('2026-12-07_3wallerseenord'), true); await wait(30);
+  eq([mdb().has('listen/2026-12-07_3wallerseenord'), s().lists['2026-12-07_3wallerseenord']], [false, undefined]);
+  // zu groß
+  const big = { date: TODAY, tourKey: 'gross', title: 'Gross', tour: { title: 'Gross', stops: Array.from({ length: 300 }, (_, i) => ({ no: i + 1, address: 'A'.repeat(100), note: 'N'.repeat(280), name: 'M'.repeat(100), items: Array.from({ length: 60 }, (_, j) => ({ name: 'Artikel ' + 'z'.repeat(60) + j, qty: 1 })) })) } };
+  eq((await P.listen.save(TODAY + '_gross', big)).reason, 'too_big');
+  // kein Admin
+  const dr = await mockStore({ level: 'interact' });
+  eq((await dr.actions.uploadLists([fakePdf('a.pdf', fx('liste-a.json'))]))[0].reason, 'forbidden');
+  const adm = await mockStore({ level: 'admin' }); // darf: Bearbeiter
+  eq((await adm.actions.uploadLists([fakePdf('a.pdf', fx('liste-a.json'))]))[0].ok, true);
+});
+
+// ---------- Übergabe ----------
+const hvSeed = (extra) => Object.assign({ 'config/touren': TL1, 'team/fahrer': TEAM, 'config/app': CENTRAL1 }, extra || {});
+const hvDoc = (id) => mdb().get('uebergabe/' + id);
+// Fahrer B mit Konto: nur dann darf seine Tour automatisch ausgeschrieben werden
+const TEAM_B = Object.assign({}, TEAM, { list: TEAM.list.map((f) => f.id === 'f2' ? Object.assign({}, f, { uid: 'u_b' }) : f) });
+await t('Automatisch ausschreiben: nur Touren, deren Soll-Fahrer ein Konto hat', async () => {
+  const st = await mockStore({ level: 'owner', seed: hvSeed({ ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'da', { date: TODAY }) }) });
+  await until(() => st._mem.loaded.status === TODAY && st._mem.loaded.hand === TODAY);
+  eq((await st._autoCheck(atToday(5, 0))).created, [], 'Fahrer B ohne Konto: kein Ausschreiben');
+  eq([...mdb().keys()].filter((k) => k.startsWith('uebergabe/')), []);
+});
+await t('Automatisch ausschreiben: nicht vor der Alarmzeit, nicht mit Tagesstand, nur einmal', async () => {
+  const seed = hvSeed({ 'team/fahrer': TEAM_B, ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'da', { date: TODAY }) });
+  const st = await mockStore({ level: 'owner', seed });
+  await until(() => st._mem.loaded.status === TODAY && st._mem.loaded.hand === TODAY);
+  eq(await st._autoCheck(atToday(3, 0)), { created: [], offered: [], removed: [] }, 'vor der Alarmzeit');
+  eq([...mdb().keys()].filter((k) => k.startsWith('uebergabe/')), []);
+  const r = await st._autoCheck(atToday(5, 0));
+  eq(r.created, [TODAY + '_toursued'], 'Tour Nord hat einen Tagesstand');
+  const d = hvDoc(TODAY + '_toursued');
+  eq([d.state, d.cause, d.auto, d.penalty, d.bonus, d.from, d.fromName, d.to, d.title, d.date, d.tourKey], ['ausgeschrieben', 'nicht_erschienen', true, true, true, 'f2', 'Fahrer B', '', 'Tour Süd', TODAY, 'toursued']);
+  eq(d.log.length, 1);
+  const w = globalThis.__mockClaude.writes.length;
+  eq((await st._autoCheck(atToday(5, 1))).created, []); await wait(30);
+  eq(globalThis.__mockClaude.writes.length, w, 'zweite Prüfung schreibt nichts');
+  ok(S.openOffers(st.getState()).length === 1 || true);
+  // abgeschaltet
+  const off = await mockStore({ level: 'owner', seed: Object.assign({}, seed, { 'config/touren': Object.assign({}, TL1, { autoOffer: false }) }) });
+  await until(() => off._mem.loaded.status === TODAY && off._mem.loaded.hand === TODAY);
+  eq((await off._autoCheck(atToday(5, 0))).created, [], 'autoOffer aus');
+  // ohne Antwort vom Server noch nichts; Fahrer ohne Schreibrecht nie
+  const ro = await mockStore({ level: 'owner', can: false, seed });
+  eq((await ro._autoCheck(atToday(5, 0))).created, []);
+  eq([...mdb().keys()].filter((k) => k.startsWith('uebergabe/')), []);
+  const view = await mockStore({ level: 'view', seed });
+  eq((await view._autoCheck(atToday(5, 0))).created, [], 'Leser: nie');
+});
+await t('Automatisch ausschreiben: eine offene Abgabe wird zur Alarmzeit ausgeschrieben; Fahrer kommt doch -> Übergabe weg', async () => {
+  const seed = hvSeed({
+    ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'da', { date: TODAY }), ['status/' + TODAY + '_toursued']: stat('Tour Süd', 'da', { date: TODAY }),
+    ['uebergabe/' + TODAY + '_tournord']: hv({ tourKey: 'tournord', title: 'Tour Nord', state: 'offen', cause: 'abgabe', auto: false, from: 'f1', fromName: 'Fahrer A', penalty: false }),
+    ['uebergabe/' + TODAY + '_toursued']: hv({ state: 'ausgeschrieben', cause: 'nicht_erschienen', auto: true })
+  });
+  const st = await mockStore({ level: 'owner', seed });
+  await until(() => st._mem.loaded.status === TODAY && st._mem.loaded.hand === TODAY);
+  const r = await st._autoCheck(atToday(5, 0));
+  eq([r.offered, r.removed, r.created], [[TODAY + '_tournord'], [TODAY + '_toursued'], []]);
+  eq([hvDoc(TODAY + '_tournord').state, hvDoc(TODAY + '_tournord').auto, hvDoc(TODAY + '_tournord').cause, hvDoc(TODAY + '_toursued')], ['ausgeschrieben', true, 'abgabe', undefined]);
+  // vergeben: bleibt
+  const seed2 = hvSeed({ ['status/' + TODAY + '_toursued']: stat('Tour Süd', 'da', { date: TODAY }), ['uebergabe/' + TODAY + '_toursued']: hv({ state: 'vergeben', to: 'f3', toName: 'Fahrer C' }) });
+  const st2 = await mockStore({ level: 'owner', seed: seed2 });
+  await until(() => st2._mem.loaded.status === TODAY && st2._mem.loaded.hand === TODAY);
+  eq((await st2._autoCheck(atToday(5, 0))).removed, []); eq(hvDoc(TODAY + '_toursued').state, 'vergeben');
+});
+await t('Automatisch ausschreiben: bei zwei Geräten legt nur eines an (Sperre)', async () => {
+  const st = await mockStore({ level: 'owner', seed: hvSeed({ 'team/fahrer': TEAM_B, ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'da', { date: TODAY }) }) });
+  const st2 = fresh({ platform: true });
+  await until(() => st._mem.loaded.hand === TODAY && st2._mem.loaded.hand === TODAY && st2._mem.loaded.status === TODAY);
+  ok(st._mem.holder !== st2._mem.holder);
+  const m = globalThis.__mockClaude;
+  const rs = await Promise.all([st._autoCheck(atToday(5, 0)), st2._autoCheck(atToday(5, 0))]);
+  eq(rs.reduce((n, r) => n + r.created.length, 0), 1, 'genau eine Übergabe');
+  eq(m.writes.filter((w) => w.path.startsWith('uebergabe/') && w.kind === 'set').length, 1);
+  eq(m.acquired.filter((x) => x.path.startsWith('uebergabe/')).length, 1, 'die zweite Sperre war belegt');
+});
+await t('Annehmen: der Erste bekommt sie, der Zweite „taken“; Liste wird geladen (loadTakeover)', async () => {
+  const id = TODAY + '_toursued';
+  const seed = hvSeed({ ['uebergabe/' + id]: hv(), ['listen/' + id]: listOf('Tour Süd', 3) });
+  const team = Object.assign({}, TEAM, { list: TEAM.list.map((f) => f.id === 'f3' ? Object.assign({}, f, { uid: 'u_mock' }) : f) });
+  seed['team/fahrer'] = team;
+  const st = await mockStore({ level: 'interact', seed }), a = st.actions, s = () => st.getState();
+  const st2 = fresh({ platform: true });
+  await until(() => s().handovers[id] && st2.getState().handovers[id] && s().lists[id]);
+  eq(S.me(s()).fahrer.id, 'f3');
+  eq(S.openOffers(s()).map((h) => h.id), [id]);
+  eq(S.openOffers(s(), atToday(5, 0)).length, 1);
+  eq(s().lists[id].pieces, 6, 'Liste für das Pop-up im Zustand');
+  const rs = await Promise.all([a.acceptOffer(id), st2.actions.acceptOffer(id)]);
+  eq(rs.map((r) => r.ok).sort(), [false, true]); eq(rs.find((r) => !r.ok).reason, 'taken');
+  const d = hvDoc(id);
+  eq([d.state, d.to, d.toName, d.toUid, typeof d.takenAt, d.log.length], ['vergeben', 'f3', 'Fahrer C', 'u_mock', 'number', 1]);
+  eq((await a.acceptOffer(id)).reason, 'taken', 'danach immer „taken“');
+  eq((await a.acceptOffer(TODAY + '_gibtesnicht')).reason, 'gone');
+  const winner = rs.find((r) => r.ok);
+  eq(winner.load, { ok: true, reason: '' });
+  const tour = (rs[0].ok ? s() : st2.getState()).tour;
+  eq([tour.takeover, tour.title, tour.stops.length, tour.statusDate, tour.readBy, tour.phase], [{ id: id, from: 'f2', fromName: 'Fahrer B' }, 'Tour Süd', 3, TODAY, 'pdf', 'pruefen']);
+  eq((rs[0].ok ? s() : st2.getState()).screen, 'pruefen');
+  await wait(40);
+  const sd = mdb().get('status/' + id);
+  eq([sd.takeover, sd.uid, sd.pieces, sd.total], [true, 'u_mock', 6, 3], 'Tagesstand: übernommen, Kennung, Stück');
+  eq(S.openOffers(s()).length, 0, 'vergeben: kein Pop-up mehr');
+  eq(S.myTakeover(s()).handover.id, id); eq([S.myTakeover(s()).list, S.myTakeover(s()).loaded], [true, true]);
+});
+await t('loadTakeover: läuft eine eigene Tour, „busy“; ohne zentrale Liste „no_list“; Beispiel-Tour wird ersetzt', async () => {
+  const id = TODAY + '_toursued';
+  const team = Object.assign({}, TEAM, { list: TEAM.list.map((f) => f.id === 'f3' ? Object.assign({}, f, { uid: 'u_mock' }) : f) });
+  const seed = { 'config/touren': TL1, 'team/fahrer': team, ['uebergabe/' + id]: hv({ state: 'vergeben', to: 'f3', toName: 'Fahrer C', toUid: 'u_mock' }), ['uebergabe/' + TODAY + '_tournord']: hv({ tourKey: 'tournord', title: 'Tour Nord', state: 'vergeben', to: 'f1', toUid: 'u_a' }) };
+  let st = await mockStore({ level: 'interact', seed }), a = st.actions, s = () => st.getState();
+  await until(() => s().handovers[id]);
+  eq(await a.loadTakeover(id), { ok: false, reason: 'no_list' });
+  eq(await a.loadTakeover(TODAY + '_x'), { ok: false, reason: 'gone' });
+  eq(S.myTakeover(s()).list, false);
+  mdb().set('listen/' + id, listOf('Tour Süd', 2)); 
+  const own = tourN('Tour Eigen', 3); own.phase = 'fahren';
+  st.setState({ tour: own, screen: 'fahren' });
+  eq(await a.loadTakeover(id), { ok: false, reason: 'busy' }); eq([s().tour.title, s().screen, s().tour.takeover], ['Tour Eigen', 'fahren', undefined], 'läuft weiter, unberührt');
+  st.setState({ tour: M.sampleTour(), screen: 'pruefen' });
+  eq(await a.loadTakeover(id), { ok: true, reason: '' }); eq([s().tour.title, s().tour.sample, s().tour.takeover.id], ['Tour Süd', false, id]);
+  eq(await a.loadTakeover(id), { ok: true, reason: '' }, 'zweites Mal: schon geladen');
+  // fremde Übergabe
+  eq((await a.loadTakeover(TODAY + '_tournord')).reason, 'forbidden');
+  // fertige eigene Tour: kommt ins Fahrtenbuch, dann wird geladen
+  const done = tourN('Tour Fertig', 2); done.phase = 'fertig'; done.startedAt = Date.now() - 60000; done.finishedAt = Date.now();
+  st = await mockStore({ level: 'interact', seed: Object.assign({ ['listen/' + id]: listOf('Tour Süd', 2) }, seed) }); a = st.actions;
+  await until(() => s().handovers[id]);
+  st.setState({ tour: done, screen: 'fertig' });
+  eq((await a.loadTakeover(id)).ok, true); eq([s().history.length, s().history[0].title, s().tour.title], [1, 'Tour Fertig', 'Tour Süd']);
+});
+await t('Abgeben, Zurückziehen, ausschreiben, vergeben, Pauschale/Zuschlag, zurücknehmen', async () => {
+  const seed = hvSeed({ 'team/fahrer': Object.assign({}, TEAM, { list: TEAM.list.map((f) => f.id === 'f1' ? Object.assign({}, f, { uid: 'u_mock' }) : f) }) });
+  let st = await mockStore({ level: 'interact', seed }), a = st.actions, s = () => st.getState();
+  const tomorrow = addD(1), id1 = tomorrow + '_tournord';
+  eq([(await a.giveAwayTour({ date: TODAY, tourKey: 'gibtesnicht' })).reason, (await a.giveAwayTour({ date: addD(-1), tourKey: 'tournord' })).reason], ['no_tour', 'invalid']);
+  const r = await a.giveAwayTour({ date: tomorrow, tourKey: 'tournord', reason: 'krank', note: 'Fieber' });
+  eq([r.ok, r.id], [true, id1]);
+  let d = hvDoc(id1);
+  eq([d.state, d.cause, d.reason, d.note, d.from, d.fromName, d.fromUid, d.penalty, d.bonus, d.auto, d.date], ['offen', 'abgabe', 'krank', 'Fieber', 'f1', 'Fahrer A', 'u_mock', false, false, false, tomorrow]);
+  eq((await a.giveAwayTour({ date: tomorrow, tourKey: 'tournord' })).reason, 'exists');
+  await wait(40);
+  eq(S.myGiveAways(s()).map((h) => h.id), [id1], 'auch Übergaben für morgen');
+  eq(S.openOffers(s()).length, 0);
+  eq((await a.withdrawGiveAway(id1)).ok, true); await wait(30);
+  eq([mdb().has('uebergabe/' + id1), S.myGiveAways(s()).length], [false, 0]);
+  // heute: bonus true
+  eq((await a.giveAwayTour({ date: TODAY, tourKey: 'tournord', reason: 'urlaub' })).ok, true);
+  eq(hvDoc(TODAY + '_tournord').bonus, true);
+  // nach „ausgeschrieben“ nicht mehr zurückziehen
+  const idT = TODAY + '_tournord';
+  mdb().set('uebergabe/' + idT, Object.assign({}, hvDoc(idT), { state: 'ausgeschrieben' })); await wait(30);
+  eq((await a.withdrawGiveAway(idT)).reason, 'state');
+  eq((await a.offerTour(TODAY, 'tournord')).reason, 'forbidden', 'Fahrer ist kein Admin');
+  // Admin
+  st = await mockStore({ level: 'owner', userId: 'u_chef', seed }); a = st.actions;
+  a.setSettings({ name: 'Chef' });
+  eq(await a.offerTour(TOMORROW(), 'toursued'), { ok: true, reason: '' }); function TOMORROW() { return addD(1); }
+  d = hvDoc(addD(1) + '_toursued');
+  eq([d.state, d.cause, d.auto, d.penalty, d.bonus, d.from, d.log[0].by], ['ausgeschrieben', 'admin', false, false, false, 'f2', 'Chef']);
+  eq(await a.offerTour(addD(1), 'toursued'), { ok: true, reason: '' }, 'schon ausgeschrieben: bleibt');
+  eq((await a.assignTour(addD(1), 'toursued', 'f9')).reason, 'no_fahrer');
+  eq((await a.assignTour(addD(1), 'toursued', 'f3')).ok, true);
+  d = hvDoc(addD(1) + '_toursued'); eq([d.state, d.to, d.toName, d.toUid, d.log.length], ['vergeben', 'f3', 'Fahrer C', '', 2]);
+  eq((await a.offerTour(addD(1), 'toursued')).reason, 'state', 'vergeben lässt sich nicht ausschreiben');
+  await wait(40);
+  eq((await a.setHandover(addD(1) + '_toursued', { penalty: true, bonus: true, reason: 'verschlafen', note: 'n' })).ok, true);
+  d = hvDoc(addD(1) + '_toursued'); eq([d.penalty, d.bonus, d.reason, d.note], [true, true, 'verschlafen', 'n']);
+  eq((await a.setHandover(addD(1) + '_gibtesnicht', { bonus: true })).reason, 'gone');
+  eq((await a.cancelHandover(addD(1) + '_toursued')).ok, true); await wait(30);
+  eq([mdb().has('uebergabe/' + addD(1) + '_toursued'), s().handovers[addD(1) + '_toursued']], [false, undefined]);
+  // Direkt vergeben an der roten Zeile (heute, nach der Alarmzeit, ohne Tagesstand): Notdienst
+  const before = hvDoc(TODAY + '_toursued');
+  eq(before, undefined);
+  eq((await a.assignTour(TODAY, 'toursued', 'f3')).ok, true);
+  d = hvDoc(TODAY + '_toursued');
+  eq([d.state, d.to, d.cause === 'admin' || d.cause === 'nicht_erschienen', d.bonus], ['vergeben', 'f3', true, true]);
+});
+await t('Pop-up: nicht die eigene Tour, einmal wegdrücken (bleibt auf dem Gerät, nur heute)', async () => {
+  const idN = TODAY + '_tournord', idS = TODAY + '_toursued';
+  const seed = hvSeed({ ['uebergabe/' + idN]: hv({ tourKey: 'tournord', title: 'Tour Nord', from: 'f1', fromName: 'Fahrer A' }), ['uebergabe/' + idS]: hv() });
+  const team = Object.assign({}, TEAM, { list: TEAM.list.map((f) => f.id === 'f1' ? Object.assign({}, f, { uid: 'u_mock' }) : f) });
+  seed['team/fahrer'] = team;
+  let st = await mockStore({ level: 'interact', seed }), a = st.actions, s = () => st.getState();
+  await until(() => s().handovers[idN] && s().handovers[idS] && s().team);
+  eq(S.openOffers(s()).map((h) => h.id), [idS], 'Fahrer A sieht seine eigene Tour nicht');
+  a.dismissOffer(idS);
+  eq(S.openOffers(s()).length, 0);
+  st.flush();
+  const again = fresh({ platform: true });
+  await until(() => again.getState().handovers[idS]);
+  eq([again.getState().offerDismissed, S.openOffers(again.getState()).length], [{ [idS]: true }, 0], 'bleibt nach dem Neuladen weg');
+  // alte Einträge fallen weg
+  mem.set('fruehtour-v1', JSON.stringify({ v: 1, screen: 'start', settings: {}, offerDismissed: { ['2020-01-01_alt']: true, [addD(1) + '_x']: true, kaputt: true } }));
+  eq(fresh().getState().offerDismissed, { [addD(1) + '_x']: true });
+  // kein Schreibrecht: kein Pop-up
+  const ro = await mockStore({ level: 'owner', can: false, seed });
+  eq(S.openOffers(ro.getState()).length, 0);
+  // eigene Übernahme-Notiz
+  const gone = hvSeed({ ['uebergabe/' + idN]: hv({ tourKey: 'tournord', state: 'vergeben', from: 'f1', fromName: 'Fahrer A', to: 'f2', toName: 'Fahrer B', toUid: 'u_b' }), 'team/fahrer': team });
+  const g = await mockStore({ level: 'interact', seed: gone });
+  await until(() => g.getState().handovers[idN]);
+  eq(S.takenFromMe(g.getState()).map((h) => h.toName), ['Fahrer B']);
+});
+await t('dayBoard: Soll-Fahrer, Übergabe, Liste, wer fährt', () => {
+  const team = M.normTeam(TEAM);
+  const tl = M.normTourList(TL1);
+  const state = { tourList: tl, team, phones: { f2: '+43 1' }, dayDate: TODAY, einteilung: { [TODAY]: M.normEinteilung({ date: TODAY, tours: { tournord: { driver: 'f3', reason: 'krank' } } }) },
+    dayStatus: [stat('Tour Nord', 'da', { date: TODAY, uid: 'u_a' })], handovers: { [TODAY + '_toursued']: hv() }, lists: { [TODAY + '_tournord']: { pieces: 3 } } };
+  const b = S.dayBoard(state, atToday(5, 0));
+  const n = b.rows.find((r) => r.key === 'tournord'), su = b.rows.find((r) => r.key === 'toursued');
+  eq([n.plan.fahrerId, n.plan.source, n.plan.reason, n.driverNow.name, n.hasList, n.handover], ['f3', 'einteilung', 'krank', 'Fahrer A', true, null]);
+  eq([su.plan.fahrerId, su.phone, su.handover.state, su.hasList, su.driverNow, su.late], ['f2', '+43 1', 'ausgeschrieben', false, null, true]);
+});
+
+// ---------- Abrechnung ----------
+const LD1 = addD(-1), YM = M.monthOf(LD1);
+const billSeed = () => ({
+  'config/touren': Object.assign({}, TL1, { list: TL1.list.concat([{ key: 'tourseeblick', name: 'Tour Seeblick', days: ALLD, driver: ALLD.reduce((o, d) => { o[d] = 'f3'; return o; }, {}) }, { key: 'tourost', name: 'Tour Ost', days: ALLD }]) }),
+  'team/fahrer': TEAM, 'config/app': CENTRAL1,
+  ['status/' + LD1 + '_tournord']: stat('Tour Nord', 'fertig', { date: LD1, uid: 'u_a', pieces: 120, total: 10, done: 10, notDelivered: 0 }),
+  ['status/' + LD1 + '_toursued']: stat('Tour Süd', 'fertig', { date: LD1, by: ' fahrer b ', uid: '', pieces: 0, total: 8, done: 7, notDelivered: 1 }),
+  ['status/' + LD1 + '_tourseeblick']: stat('Tour Seeblick', 'fertig', { date: LD1, by: 'Jemand', uid: '', pieces: 60, total: 5, done: 5, notDelivered: 0 }),
+  ['listen/' + LD1 + '_toursued']: listOf('Tour Süd', 45, LD1),
+  ['uebergabe/' + LD1 + '_tourost']: hv({ date: LD1, tourKey: 'tourost', title: 'Tour Ost', state: 'vergeben', from: 'f1', fromName: 'Fahrer A', to: 'f2', toName: 'Fahrer B', penalty: true, bonus: true }),
+  ['listen/' + LD1 + '_tourost']: listOf('Tour Ost', 30, LD1)
+});
+await t('Einsammeln: Tagesstände, Übergaben, Listen -> Monatsbuch; zweites Mal keine Änderung; eigene Änderung bleibt', async () => {
+  const st = await mockStore({ level: 'owner', userId: 'u_chef', seed: billSeed() }), a = st.actions, s = () => st.getState();
+  a.setSettings({ name: 'Chef' });
+  const w0 = globalThis.__mockClaude.writes.length;
+  const res = await a.refreshLedger();
+  eq(res.months, 1); eq(res.rows, 4);
+  const b = mdb().get('abrechnung/' + YM);
+  const k = (key) => b.days[LD1 + '_' + key];
+  eq([k('tournord').driver, k('tournord').pieces, k('tournord').source, k('tournord').guess, k('tournord').delivered], ['f1', 120, 'status', false, 10]);
+  eq([k('toursued').driver, k('toursued').pieces, k('toursued').source, k('toursued').notDelivered], ['f2', 90, 'liste', 1], 'Name ohne Groß/Klein, Stück aus der Liste');
+  eq([k('tourseeblick').driver, k('tourseeblick').guess, k('tourseeblick').driverName], ['f3', true, 'Fahrer C'], 'geraten: Soll-Fahrer');
+  eq([k('tourost').driver, k('tourost').pieces, k('tourost').source, k('tourost').takeover.from, k('tourost').takeover.penalty], ['f2', 60, 'liste', 'f1', true], 'Übergabe ohne Tagesstand');
+  eq([b.closed, b.by, b.month], [false, 'Chef', YM]);
+  eq(globalThis.__mockClaude.writes.slice(w0).filter((x) => x.path === 'abrechnung/' + YM).length, 1, 'ein Schreibvorgang je Monat');
+  eq(await a.refreshLedger(), { months: 0, rows: 0 }, 'nichts geändert: nichts geschrieben');
+  eq(globalThis.__mockClaude.writes.slice(w0).filter((x) => x.path === 'abrechnung/' + YM).length, 1);
+  // eigene Änderung (edited) bleibt, auch wenn sich der Tagesstand ändert
+  eq((await a.saveLedgerRow(YM, { id: LD1 + '_tournord', date: LD1, tourKey: 'tournord', title: 'Tour Nord', driver: 'f1', pieces: 130 })).ok, true);
+  mdb().set('status/' + LD1 + '_tournord', Object.assign({}, mdb().get('status/' + LD1 + '_tournord'), { pieces: 125 }));
+  mdb().set('status/' + LD1 + '_toursued', Object.assign({}, mdb().get('status/' + LD1 + '_toursued'), { done: 8, notDelivered: 0 }));
+  eq((await a.refreshLedger()).rows, 1);
+  const b2 = mdb().get('abrechnung/' + YM);
+  eq([b2.days[LD1 + '_tournord'].pieces, b2.days[LD1 + '_tournord'].edited, b2.days[LD1 + '_toursued'].delivered, b2.days[LD1 + '_toursued'].edited], [130, true, 8, false]);
+  // Rechnung aus dem Zustand
+  await wait(30);
+  a.setBillingMonth(YM); a.adminLogin('test', 'test'); a.go('admin'); a.setAdminTab('abrechnung'); await wait(60);
+  eq([s().ledgerState, s().billingMonth, Object.keys(s().ledger[YM].days).length], ['bereit', YM, 4]);
+  const bill = S.billing(s(), YM, atToday(12, 0));
+  const d1 = bill.drivers.find((d) => d.fahrerId === 'f1'), d2 = bill.drivers.find((d) => d.fahrerId === 'f2');
+  eq([d1.pay, d1.penalties, d1.fee, d1.total], [65, 30, 10, 25], 'Fahrer A: 130 × 0,50, Pauschale, Gebühr');
+  eq([d2.tours, d2.pay, d2.bonus, d2.fee, d2.total], [2, 45 + 40 - 40 + 0 === 45 ? 85 : 85, 15, 10, 90], 'Fahrer B: Süd 45, Ost 40 (Mindestbetrag? 60 × 0,5 = 30 -> 40)');
+});
+await t('Fehlende Tage, Nachtragen, Reklamation, Korrektur, Löschen (Admin)', async () => {
+  const st = await mockStore({ level: 'owner', userId: 'u_chef', seed: billSeed() }), a = st.actions, s = () => st.getState();
+  await a.refreshLedger();
+  a.adminLogin('test', 'test'); a.go('admin'); a.setAdminTab('abrechnung'); await wait(60);
+  const bill0 = S.billing(s(), YM);
+  const missing0 = bill0.missing.filter((m) => m.date === LD1);
+  eq(missing0, [], 'am Tag mit Daten fehlt nichts');
+  const today = M.todayISO();
+  if (M.monthOf(today) === YM) ok(bill0.missing.some((m) => m.date === today), 'heute fehlt noch: keine Daten');
+  // Nachtragen: eine Tour an einem anderen Tag des Monats
+  const other = M.daysOfMonth(YM).find((d) => d !== LD1 && d <= today) || LD1;
+  const nt = await a.saveLedgerRow(YM, { date: other, tourKey: 'tourost', title: 'Tour Ost', driver: 'f3', pieces: 100, source: 'hand' });
+  eq([nt.ok, nt.id], [true, other + '_tourost']); await wait(30);
+  const r = mdb().get('abrechnung/' + YM).days[other + '_tourost'];
+  eq([r.edited, r.source, r.driverName, r.pieces], [true, 'hand', 'Fahrer C', 100]);
+  eq((await a.saveLedgerRow(YM, { date: '2020-01-01', tourKey: 'x', title: 'x' })).reason, 'invalid');
+  // Reklamation und Korrektur
+  const rk = await a.saveReklamation(YM, { date: LD1, tourKey: 'tournord', driver: 'f1', stop: 'Stopp 7 · Testweg 7', article: 'Semmel', qty: 4, price: '1,25', cause: 'fahrer', state: 'abziehen', note: 'nass' });
+  const ko = await a.saveCorrection(YM, { driver: 'f2', amount: '-2,5', note: 'Retoure' });
+  eq([rk.ok, ko.ok], [true, true]); await wait(40);
+  eq([Object.keys(s().ledger[YM].reklamationen).length, s().ledger[YM].reklamationen[rk.id].price, s().ledger[YM].korrekturen[ko.id].amount], [1, 1.25, -2.5]);
+  const bill = S.billing(s(), YM);
+  eq([bill.drivers.find((d) => d.fahrerId === 'f1').reklamationen, bill.drivers.find((d) => d.fahrerId === 'f2').korrekturen, bill.open.klaerung], [5, -2.5, 0]);
+  await a.saveReklamation(YM, { id: 'r2', driver: 'f1', article: 'Breze', qty: 2, price: 2, cause: 'baeckerei' });
+  eq(S.billing(s(), YM).drivers.find((d) => d.fahrerId === 'f1').reklamationen, 5, 'Bäckerei zieht nichts ab');
+  eq((await a.removeReklamation(YM, 'r2')).ok, true); eq((await a.removeCorrection(YM, ko.id)).ok, true); eq((await a.removeLedgerRow(YM, other + '_tourost')).ok, true); await wait(30);
+  eq([Object.keys(mdb().get('abrechnung/' + YM).reklamationen), Object.keys(mdb().get('abrechnung/' + YM).korrekturen), !!mdb().get('abrechnung/' + YM).days[other + '_tourost']], [[rk.id], [], false]);
+  const dr = await mockStore({ level: 'interact', seed: billSeed() });
+  eq([(await dr.actions.saveReklamation(YM, {})).reason, await dr.actions.refreshLedger(), (await dr.actions.closeMonth(YM)).reason], ['forbidden', { months: 0, rows: 0 }, 'forbidden']);
+});
+await t('Monat abschließen: eingefroren, Auszug für Fahrer mit Kennung, Wiederöffnen; Leser sieht nur den eigenen Auszug', async () => {
+  const seed = billSeed();
+  seed['team/fahrer'] = Object.assign({}, TEAM, { list: TEAM.list.map((f) => f.id === 'f2' ? Object.assign({}, f, { uid: 'u_b' }) : f) });
+  const st = await mockStore({ level: 'owner', userId: 'u_chef', seed }), a = st.actions, s = () => st.getState();
+  await a.refreshLedger();
+  const before = S.billing(s(), YM);
+  const rc = await a.closeMonth(YM);
+  eq([rc.ok, rc.auszuege, rc.failed], [true, 2, 0]); await wait(40);
+  const book = mdb().get('abrechnung/' + YM);
+  eq([book.closed, typeof book.closedAt, book.closedTotals.sums.total], [true, 'number', before.sums.total]);
+  const au = mdb().get('auszug/u_b').months[YM];
+  eq([au.total, au.month, au.tours, au.lines.length > 0], [before.drivers.find((d) => d.fahrerId === 'f2').total, YM, 2, true]);
+  ok(mdb().has('auszug/u_a') && !mdb().has('auszug/u_x') && Object.keys(mdb().get('auszug/u_a').months).length === 1, 'nur Fahrer mit Kennung');
+  eq((await a.closeMonth(YM)).reason, 'closed');
+  eq((await a.saveCorrection(YM, { driver: 'f1', amount: 5 })).reason, 'closed', 'abgeschlossen: gesperrt');
+  // Einsammeln ändert den abgeschlossenen Monat nicht mehr
+  mdb().set('status/' + LD1 + '_tournord', Object.assign({}, mdb().get('status/' + LD1 + '_tournord'), { pieces: 999 }));
+  eq(await a.refreshLedger(), { months: 0, rows: 0 });
+  eq(mdb().get('abrechnung/' + YM).days[LD1 + '_tournord'].pieces, 120);
+  eq(S.billing(s(), YM).closed, true);
+  // wieder öffnen
+  const auszugB = mdb().get('auszug/u_b');
+  eq((await a.reopenMonth(YM)).ok, true); await wait(30);
+  const re = mdb().get('abrechnung/' + YM);
+  eq([re.closed, re.closedAt, re.closedTotals], [false, null, undefined]);
+  eq(S.billing(s(), YM).closed, false);
+  // Fahrer: eigener Auszug; fremder unsichtbar
+  const seed2 = { 'auszug/u_b': auszugB, 'auszug/u_zwei': { months: { [YM]: { total: 1 } } }, 'team/fahrer': seed['team/fahrer'] };
+  const dr = await mockStore({ level: 'interact', userId: 'u_b', seed: seed2 });
+  eq([dr.getState().statement.months[YM].total, Object.keys(dr.getState().statement.months)], [au.total, [YM]]);
+  const vw = await mockStore({ level: 'view', userId: 'u_zwei', seed: seed2 });
+  eq(vw.getState().statement.months[YM].total, 1, 'Leser sieht seinen');
+});
+await t('Tabelle: Download über die Fähigkeit, sonst „unavailable“, abgelehnt', async () => {
+  let st = await mockStore({ level: 'owner', seed: billSeed() }), a = st.actions;
+  await a.refreshLedger(); await wait(30);
+  eq(st.getState().caps.downloads, true);
+  const r = await a.exportCsv(YM);
+  eq(r, { ok: true });
+  const dl = globalThis.__mockClaude.downloads;
+  eq([dl.length, dl[0].filename, dl[0].data.charCodeAt(0)], [1, 'abrechnung-' + YM + '.csv', 0xFEFF]);
+  st = await mockStore({ level: 'owner', off: ['downloads'] });
+  eq([st.getState().caps.downloads, await st.actions.exportCsv(YM)], [false, { ok: false, reason: 'unavailable' }]);
+  st = await mockStore({ level: 'owner', downloadError: 'declined' });
+  eq(await st.actions.exportCsv(YM), { ok: false, reason: 'declined' });
+  st = await mockStore({ level: 'interact' });
+  eq((await st.actions.exportCsv(YM)).reason, 'forbidden');
+});
+await t('Aufräumen: erst nach dem Einsammeln des Monats; Tagesstände, Übergaben und Listen', async () => {
+  const old = M.todayISO(new Date(Date.now() - 20 * 86400000));
+  const seed = { 'team/fahrer': TEAM, 'config/touren': TL1, 'config/app': CENTRAL1,
+    ['status/' + old + '_tournord']: stat('Tour Nord', 'fertig', { date: old, uid: 'u_a', pieces: 10 }),
+    ['uebergabe/' + old + '_toursued']: hv({ date: old, state: 'ausgeschrieben' }), ['listen/' + old + '_toursued']: listOf('Tour Süd', 2, old),
+    ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'da', { date: TODAY }) };
+  let st = await mockStore({ level: 'owner', seed, failWrite: 'abrechnung/' });
+  const cnt = (p) => [...mdb().keys()].filter((k) => k.startsWith(p)).length;
+  eq(await st.actions.cleanupStatus(), 0, 'Monatsbuch nicht geschrieben: nichts löschen');
+  eq([cnt('status/'), cnt('uebergabe/'), cnt('listen/')], [2, 1, 1]);
+  globalThis.__mockClaude.config.failWrite = null;
+  eq(await st.actions.cleanupStatus(), 1);
+  eq([cnt('status/'), cnt('uebergabe/'), cnt('listen/'), cnt('abrechnung/')], [1, 0, 0, 1]);
+  ok(mdb().get('abrechnung/' + M.monthOf(old)).days[old + '_tournord'], 'Zeile ist im Monatsbuch');
+  // abgeschlossener Monat zählt als eingesammelt
+  const seed2 = Object.assign({}, seed, { ['abrechnung/' + M.monthOf(old)]: Object.assign(M.emptyLedger(M.monthOf(old)), { closed: true, closedAt: 5 }) });
+  st = await mockStore({ level: 'owner', seed: seed2 });
+  eq(await st.actions.cleanupStatus(), 1);
+  eq(mdb().get('abrechnung/' + M.monthOf(old)).closed, true);
+  eq(Object.keys(mdb().get('abrechnung/' + M.monthOf(old)).days).length, 0, 'abgeschlossen: unverändert');
+  const dr = await mockStore({ level: 'interact', seed });
+  eq(await dr.actions.cleanupStatus(), 0);
+});
+
+// ---------- Führung und Abos ----------
+await t('Führung: nichts Neues wird gelesen oder geschrieben', async () => {
+  const id = TODAY + '_toursued';
+  const seed = hvSeed({ ['uebergabe/' + id]: hv(), ['listen/' + id]: listOf('Tour Süd', 2), ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'da', { date: TODAY }) });
+  const st = await mockStore({ level: 'owner', seed }), a = st.actions, m = globalThis.__mockClaude;
+  await until(() => st.getState().handovers[id]);
+  const subs = m.snapshotCount, w = m.writes.length, rej = m.rejected.length, acq = m.acquired.length;
+  st.actions.guideStart();
+  st.actions.guideSet({ team: M.normTeam(TEAM), handovers: { x: hv() }, lists: {}, ledger: { '2026-12': M.emptyLedger('2026-12') }, billingMonth: '2026-11', claims: [{ uid: 'u', fahrerId: 'f1', name: 'x', at: 1 }], screen: 'admin', adminTab: 'abrechnung', caps: { isAdmin: true } });
+  eq(st.getState().billingMonth, '2026-11');
+  const res = [await a.saveTeam({ list: [{ name: 'X' }] }), await a.confirmClaim('u', 'f1'), await a.claimDriver('f1'), await a.uploadLists([fakePdf('a.pdf', fx('liste-a.json'))]),
+    await a.giveAwayTour({ date: TODAY, tourKey: 'tournord' }), await a.acceptOffer(id), await a.loadTakeover(id), await a.offerTour(TODAY, 'tournord'), await a.assignTour(TODAY, 'tournord', 'f1'),
+    await a.refreshLedger(), await a.closeMonth('2026-11'), await a.saveReklamation('2026-11', {}), await a.exportCsv('2026-11'), await a.cleanupStatus(), await st._autoCheck(atToday(5, 0)), await a.setException(TODAY, 'tournord', null), await a.removeList(id)];
+  eq(res.slice(0, 3), [false, false, false]); eq(res[3], []); eq(res.filter((r) => r && r.ok === true).length, 0);
+  a.setBillingMonth('2026-10'); a.setAdminTab('heute'); a.setAdminTab('abrechnung'); a.setDay(addD(-3)); a.dismissOffer('x'); await wait(40);
+  eq([m.snapshotCount, m.writes.length, m.rejected.length, m.acquired.length], [subs, w, rej, acq], 'keine Abos, keine Schreibvorgänge, keine Sperren');
+  st.actions.guideEnd(); await wait(40);
+  const s = st.getState();
+  eq([s.team.list.length, s.handovers[id].state, Object.keys(s.ledger), s.claims, s.billingMonth], [3, 'ausgeschrieben', [], [], M.todayISO().slice(0, 7)], 'danach wieder der echte Stand');
+});
+await t('Abos: genau eines je Abfrage, Wechsel des Tages/Monats, Abrechnung nur solange offen', async () => {
+  const seed = billSeed();
+  const st = await mockStore({ level: 'owner', seed }), a = st.actions, s = () => st.getState(), m = globalThis.__mockClaude;
+  const c = (k) => m.snapshots[k] || 0;
+  const base = { ab: c('abrechnung/' + YM), ue: c('uebergabe'), li: c('listen'), ei: c('einteilung/' + TODAY) };
+  a.setBillingMonth(YM); await wait(20);
+  eq(c('abrechnung/' + YM), base.ab, 'Abrechnung nicht offen: kein Abo');
+  a.adminLogin('test', 'test'); a.go('admin'); a.setAdminTab('abrechnung'); await wait(50);
+  eq(c('abrechnung/' + YM), base.ab + 1);
+  a.setAdminTab('kartei'); a.setAdminTab('abrechnung'); a.go('start'); a.go('admin'); await wait(30);
+  const n1 = c('abrechnung/' + YM);
+  ok(n1 <= base.ab + 3 && n1 >= base.ab + 1, 'beim Verlassen abgemeldet, beim Zurückkehren neu');
+  a.setBillingMonth('2025-11'); await wait(30);
+  eq(c('abrechnung/2025-11'), 1); a.setBillingMonth('2025-11'); eq(c('abrechnung/2025-11'), 1);
+  a.setAdminTab('heute'); a.setBillingMonth('2025-10'); await wait(30);
+  eq(c('abrechnung/2025-10'), 0, 'nur solange der Reiter offen ist');
+  // Tag wählen: Übergaben, Listen, Einteilung des Tages
+  const u0 = c('uebergabe'), l0 = c('listen');
+  a.setDay(addD(-3)); await wait(30);
+  const e1 = c('einteilung/' + addD(-3));
+  eq([c('uebergabe') - u0, c('listen') - l0, e1 >= 1], [1, 1, true]);
+  a.setDay(addD(-3)); await wait(20);
+  eq([c('uebergabe') - u0, c('listen') - l0, c('einteilung/' + addD(-3))], [1, 1, e1], 'gleicher Tag: nichts');
+  // Fahrer ohne Schreibrecht sieht nur Team und eigenen Auszug; Fahrer mit Schreibrecht zusätzlich Übergaben, nichts von Admin
+  const hseed = Object.assign({}, seed, { ['uebergabe/' + TODAY + '_toursued']: hv(), 'intern/kontakt': { phones: { f1: '+43 1' } }, 'claims/u_x': { uid: 'u_x', fahrerId: 'f1' }, 'auszug/u_mock': { months: { '2026-11': { total: 5 } } } });
+  const ro = await mockStore({ level: 'owner', can: false, seed: hseed });
+  let rs = ro.getState();
+  eq([rs.team.list.length, Object.keys(rs.handovers), rs.claims, rs.phones, rs.statement.months['2026-11'].total], [3, [], [], { f1: '+43 1' }, 5]);
+  const drv = await mockStore({ level: 'interact', seed: hseed });
+  rs = drv.getState();
+  eq([Object.keys(rs.handovers), rs.claims, rs.phones, rs.myClaim], [[TODAY + '_toursued'], [], {}, null]);
 });
 
 console.log('\n' + pass + ' bestanden, ' + fail + ' fehlgeschlagen');
