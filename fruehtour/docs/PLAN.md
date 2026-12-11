@@ -691,4 +691,6 @@ Nur Logik, keine Oberfläche. Die Oberfläche arbeitet ausschließlich gegen `Ap
 - `js/views-produkte.js`: Verkaufspreis `#prod-price` im Produktblatt (Admin).
 - Fahrerseite (`js/views.js`, `js/app.js`, englisch in `js/lang/en.js`, Abschnitt „Admin 1 (Fahrer)“): Start mit offenen Touren und Pop-up (`#drv-offer`), „Übernommene Tour laden“ (`#drv-takeover-load`), „Wer bist du?“ (`#drv-claim`), eigene Abgaben (`#drv-gives`); Menü „Tour abgeben“ (`#menu-giveaway`, Blatt `#drv-give`); Fahrtenbuch „Abrechnungen“ (`#drv-statements`).
 - `tools/smoke.mjs`: Bildschirme `admin:abrechnung`, `admin:fahrer`; Ablauf Admin (Fahrer, Einteilung, Liste hochladen, Übergabe, Reklamation, Abrechnung, Monat abschließen) und Fahrer (Pop-up, Übernehmen, später laden, Tour abgeben, Abrechnung im Fahrtenbuch, „Wer bist du?“). `tools/i18n-walk.mjs` nimmt `--seed datei.json [--level] [--user]`.
-- Das Pop-up erscheint auch bei Admins mit Schreibrecht auf dem Start, weil auch sie übernehmen können.
+- Das Pop-up springt nur bei Fahrern auf (verknüpftes Fahrerkonto oder kein Admin). Ein Admin ohne Fahrerkonto sieht offene Touren nur als Zeile mit „Ansehen“ und kann von dort trotzdem übernehmen.
+- „Liste fehlt“ erscheint in „Heute“ nur, solange es für die Tour noch keinen Tagesstand gibt.
+- Veröffentlicht als Version 22 mit `downloads: true` und den vollständigen `db.rules` aus 11.12.
