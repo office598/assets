@@ -3,6 +3,7 @@
 //   keine Klammern hat: entweder Daten (Namen, Adressen, Artikel – in Ordnung) oder ein vergessener Text.
 // --lang en: gibt alle sichtbaren Texte je Schritt aus, zum Gegenlesen. Mit --shots auch Bilder.
 //   Dazu je Schritt: Seite breiter als der Bildschirm? Texte in Knöpfen abgeschnitten? (--quiet: nur diese Befunde)
+// --seed datei.json [--level interact] [--user u_fahrer]: Datenbank-Vorgaben für den Mock.
 // --do: eigene Schritte, mit ; getrennt:  sample | go:<bildschirm> | phase:<phase> | click:<selektor> | eval:<js> | wait:<ms> | close | scan:<name>
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -38,7 +39,7 @@ let srv = null;
 try { srv = await listen(port); } catch { /* läuft schon */ }
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: shots ? 2 : 1, locale: 'de-AT' });
-await ctx.addInitScript(c => { globalThis.__mockClaudeConfig = c; }, {});
+await ctx.addInitScript(c => { globalThis.__mockClaudeConfig = c; }, opt('seed', '') ? { level: opt('level', 'interact'), userId: opt('user', 'u_fahrer'), seed: JSON.parse(fs.readFileSync(opt('seed', ''), 'utf8')) } : {});
 await ctx.addInitScript({ path: path.join(HERE, 'mock-claude.js') });
 await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, r => r.abort());
 const page = await ctx.newPage();
@@ -61,7 +62,7 @@ const scan = (mode) => page.evaluate((mode) => {
   const data = new Set();
   const collect = v => { if (typeof v === 'string') { if (v.trim().length >= 3) data.add(v.trim()); } else if (Array.isArray(v)) v.forEach(collect); else if (v && typeof v === 'object') Object.keys(v).forEach(k => collect(v[k])); };
   const st = App.store.getState();
-  [st.tour, st.helps, st.settings, st.history, st.lastTour, st.central, st.products].forEach(collect);
+  [st.tour, st.helps, st.settings, st.history, st.lastTour, st.central, st.products, st.team, st.handovers, st.lists, st.statement, st.claims].forEach(collect);
   const known = [...data].sort((a, b) => b.length - a.length);
   const bad = [];
   for (const raw of out) {

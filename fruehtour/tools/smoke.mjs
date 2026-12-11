@@ -17,7 +17,7 @@ const mock = flag('mock');
 const evalJs = opt('eval', '');
 const LOCALE = opt('locale', 'de-AT'); // die App nimmt die Sprache des Geräts; der Rauchtest prüft deutsche Texte
 const sizes = flag('quick') ? [[390, 844]] : [[390, 844], [360, 740], [1280, 800]];
-const SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'produkte', 'fahrtenbuch', 'admin:heute', 'admin:meldungen', 'admin:kartei', 'admin:produkte', 'admin:zentral'];
+const SCREENS = ['start', 'einlesen', 'pruefen', 'packen', 'fahren', 'fertig', 'hilfen', 'einstellungen', 'produkte', 'fahrtenbuch', 'admin:heute', 'admin:meldungen', 'admin:abrechnung', 'admin:fahrer', 'admin:kartei', 'admin:produkte', 'admin:zentral'];
 const ignore = t => /fonts\.g|fonts\.gstatic|ERR_NAME|ERR_INTERNET|ERR_CONNECTION|ERR_PROXY|ERR_TUNNEL|ERR_FAILED|Failed to load resource/.test(t);
 const NOW = Date.now();
 const SEED = {
@@ -101,9 +101,9 @@ for (const [w, h] of sizes) {
     if (sc === 'admin:heute' && (!(await page.locator('#day-label').count()) || !/Heute, /.test(await page.locator('#day-label').innerText()))) errs.push('Heute: Datumszeile fehlt');
     if (sc === 'admin:zentral' && !(await page.locator('#touren-form #tour-add').count())) errs.push('Zentral: Abschnitt „Touren“ fehlt');
     if (s === 'admin') {
-      // fünf Reiter: nur die Reiterzeile scrollt, nie die Seite; keine sichtbare Leiste
+      // sieben Reiter: nur die Reiterzeile scrollt, nie die Seite; keine sichtbare Leiste
       const tabs = await page.evaluate(() => { const r = document.querySelector('.seg.tabs'); const cs = getComputedStyle(r); return r ? { n: r.children.length, sbw: r.offsetHeight - r.clientHeight - (parseFloat(cs.borderBottomWidth) || 0), ov: cs.overflowX, first: r.children[0].textContent.trim() } : null; });
-      if (!tabs || tabs.n !== 5 || tabs.first !== 'Heute') errs.push('Reiter: ' + JSON.stringify(tabs));
+      if (!tabs || tabs.n !== 7 || tabs.first !== 'Heute') errs.push('Reiter: ' + JSON.stringify(tabs));
       else if (tabs.sbw > 0) errs.push('Reiterzeile zeigt eine Leiste: ' + tabs.sbw);
     }
     if (m.small.length) console.log(`   Hinweis kleine Tippflächen (${sc}): ${m.small.slice(0, 4).join('; ')}`);
@@ -738,7 +738,8 @@ if (mock) {
     await page.waitForSelector('button:has-text("Video ansehen")', { timeout: 4000 });
     await page.locator('button:has-text("Video ansehen")').click();
     await page.waitForSelector('[role=dialog] video', { state: 'attached', timeout: 3000 });
-    if (!(await page.evaluate(() => (document.querySelector('[role=dialog] video').getAttribute('src') || '').startsWith('/_blob/')))) throw new Error('src nicht gesetzt');
+    // src setzt ein Effekt nach dem Zeichnen: kurz warten statt sofort prüfen
+    await page.waitForFunction(() => { const v = document.querySelector('[role=dialog] video'); return v && (v.getAttribute('src') || '').startsWith('/_blob/'); }, null, { timeout: 3000 }).catch(() => { throw new Error('src nicht gesetzt'); });
     await page.locator('[role=dialog] .ib[aria-label="Schließen"]').click(); await page.waitForTimeout(200);
     if (await page.locator('video').count()) throw new Error('Video nach dem Schließen noch da');
     await page.evaluate(async () => { await App.actions.discardTour(); App.actions.adminLogin('Test', 'Test'); App.actions.go('admin'); }); await page.waitForTimeout(300);
@@ -897,6 +898,356 @@ if (mock) {
   failures += errs.length;
   console.log(`${errs.length ? 'FEHLER' : 'ok    '} Stufe owner: Touren, Einlesen, Tagesübersicht (da, unterwegs, Tagwechsel)` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
   await ctx.close();
+}
+
+// ---- Admin 1 (Oberfläche): Fahrer, Einteilung, Liste hochladen, Übergabe, Reklamation, Abrechnung ----
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const TODAY = iso(new Date()), YM = TODAY.slice(0, 7), WDAY = new Date().getDay();
+const PREV_YM = iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)).slice(0, 7);
+const ALLDAYS = [0, 1, 2, 3, 4, 5, 6];
+const A1_CENTRAL = { start: { label: '', address: '' }, pay: { perPiece: 0.5, minPerTour: 0 }, contact: { whatsapp: '' }, billing: { feeMonth: 2, penalty: 5, bonus: 3 }, updatedAt: NOW, by: 'Test' };
+if (mock) {
+  const errs = [];
+  const { ctx, page } = await open(390, 844, errs, true, { level: 'owner', seed: {
+    'config/app': A1_CENTRAL,
+    'config/touren': { list: [{ name: 'Tour Ost', days: ALLDAYS }, { name: '3. Wallersee Nord', days: ALLDAYS }], alarm: '23:59', autoOffer: true, updatedAt: NOW, by: 'Test' },
+    'produkte/semmel': { name: 'Semmel', text: '', photos: [], thumb: '', price: 0.4, updatedAt: NOW, by: 'Test' },
+    'meldungen/u_rep': { uid: 'u_rep', by: 'Fahrer A', updatedAt: NOW, items: { r1: { at: NOW, date: TODAY, tour: 'Tour Ost', no: 3, label: 'Musterweg 3, 5300 Hallwang', name: 'Muster, Erika', helpKey: '', reason: 'Nicht zugestellt', by: 'Fahrer A', status: 'offen', doneAt: null, delivered: false } } }
+  } });
+  const { step, click, text } = stepper(page, errs);
+  const FIX = path.join(HERE, 'fixtures');
+  const doc = k => page.evaluate(k => { const d = __mockClaude.db._docs.get(k); return d ? JSON.parse(JSON.stringify(d)) : null; }, k);
+  const rowOf = n => page.locator('#board .trow', { hasText: n });
+  const tab = n => page.locator('.seg.tabs button', { hasText: n }).first().click();
+  const dlg = '[role=dialog]';
+  await page.evaluate(() => { App.actions.adminLogin('Test', 'Test'); App.actions.go('admin'); App.actions.setAdminTab('fahrer'); }); await page.waitForTimeout(500);
+  await step('Tabs: Reihenfolge', async () => {
+    const t = (await page.locator('.seg.tabs button').allInnerTexts()).map(x => x.replace(/\d+$/, '').trim());
+    if (t.join('|') !== 'Heute|Meldungen|Abrechnung|Fahrer|Kartei|Produkte|Zentral') throw new Error(t.join('|'));
+  });
+  await step('Fahrer anlegen (Stamm und Springer)', async () => {
+    await page.locator('#adm-driver-add').click(); await page.fill('#adm-driver-name', 'Fahrer A'); await page.fill('#adm-driver-phone', '+43 660 0000001');
+    await page.locator('#adm-driver-save').click(); await page.waitForTimeout(500);
+    await page.locator('#adm-driver-add').click(); await page.fill('#adm-driver-name', 'Fahrer B');
+    await page.locator(dlg + ' .seg button', { hasText: 'Springer' }).click(); await page.locator('#adm-driver-save').click(); await page.waitForTimeout(500);
+    const t = await doc('team/fahrer'), k = await doc('intern/kontakt');
+    if (!t || t.list.length !== 2 || t.list[0].name !== 'Fahrer A' || t.list[0].role !== 'stamm' || t.list[1].role !== 'springer') throw new Error('team: ' + JSON.stringify(t));
+    if (!k || k.phones[t.list[0].id] !== '+43 660 0000001') throw new Error('Telefon: ' + JSON.stringify(k));
+    const lt = await text('#adm-driver-list');
+    if (!/Fahrer A/.test(lt) || !/Stamm/.test(lt) || !/Springer/.test(lt) || !/kein Konto/.test(lt) || !/\+43 660 0000001/.test(lt)) throw new Error(lt);
+  });
+  await step('Anfrage bestätigen', async () => {
+    const t = await doc('team/fahrer');
+    await page.evaluate(f => App.platform.claims.set('u_neu', { fahrerId: f, name: 'Kollege Test', at: Date.now() }), t.list[1].id);
+    await page.waitForSelector('#adm-claims', { timeout: 4000 });
+    if (!/Konto ‚Kollege Test‘ möchte ‚Fahrer B‘ sein/.test(await text('#adm-claims'))) throw new Error(await text('#adm-claims'));
+    await page.locator('#adm-claims [data-act=claim-yes]').click(); await page.waitForTimeout(600);
+    const t2 = await doc('team/fahrer');
+    if (t2.list[1].uid !== 'u_neu' || await doc('claims/u_neu')) throw new Error('uid ' + t2.list[1].uid);
+    if (!/verknüpft/.test(await text('#adm-driver-list'))) throw new Error('Chip verknüpft fehlt');
+    await page.locator('#adm-driver-list [data-id="' + t2.list[1].id + '"]').click(); await page.locator('#adm-driver-unlink').click(); await page.locator(dlg + ' button.danger').last().click(); await page.waitForTimeout(500);
+    if ((await doc('team/fahrer')).list[1].uid !== '') throw new Error('Verknüpfung nicht gelöst');
+  });
+  await step('Stammfahrer einteilen', async () => {
+    await page.selectOption('#adm-asg-tourost-' + WDAY, { label: 'Fahrer A' });
+    await page.selectOption('#adm-asg-3wallerseenord-' + WDAY, { label: 'Fahrer A' });
+    await page.locator('#adm-asg-save').click(); await page.waitForTimeout(500);
+    const t = await doc('team/fahrer'), c = await doc('config/touren');
+    if (c.list[0].driver[WDAY] !== t.list[0].id || c.list[1].driver[WDAY] !== t.list[0].id) throw new Error(JSON.stringify(c));
+    if (c.alarm !== '23:59' || c.list[0].name !== 'Tour Ost' || c.list[0].days.length !== 7) throw new Error('Name/Tage/Alarm verändert: ' + JSON.stringify(c));
+    if (!/unter „Heute“ ein/.test(await text('#adm-einteilung'))) throw new Error('Hinweis auf Ausnahmen fehlt');
+  });
+  await tab('Heute'); await page.waitForTimeout(600);
+  await step('Listen hochladen: PDF, Wiederholung, Nicht-PDF', async () => {
+    await page.setInputFiles('#adm-list-file', path.join(FIX, 'beispiel-liste.pdf'));
+    await page.waitForSelector('#adm-upload-result .upres', { timeout: 25000 });
+    let t = await text('#adm-upload-result');
+    if (!/beispiel-liste\.pdf/.test(t) || !/abgelegt/.test(t) || !/3\. Wallersee Nord/.test(t)) throw new Error(t);
+    const key = await page.evaluate(() => [...__mockClaude.db._docs.keys()].find(k => /^listen\/.*_3wallerseenord$/.test(k)));
+    if (!key) throw new Error('kein listen-Dokument');
+    await page.setInputFiles('#adm-list-file', path.join(FIX, 'beispiel-liste.pdf')); await page.waitForTimeout(100);
+    await page.waitForFunction(() => /ersetzt/.test((document.querySelector('#adm-upload-result') || { innerText: '' }).innerText), null, { timeout: 25000 });
+    await page.setInputFiles('#adm-list-file', { name: 'notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('kein PDF') });
+    await page.waitForFunction(() => /nicht gelesen/.test((document.querySelector('#adm-upload-result') || { innerText: '' }).innerText), null, { timeout: 8000 });
+    t = await text('#adm-upload-result');
+    if (!/Das ist kein PDF\./.test(t)) throw new Error(t);
+    await page.locator('#adm-upload-result [data-act=up-hide]').click(); await page.waitForTimeout(100);
+    if (await page.locator('#adm-upload-result').count()) throw new Error('Ergebnis nicht ausgeblendet');
+    const date = key.slice(7, 17);
+    await page.evaluate(d => App.actions.setDay(d), date); await page.waitForTimeout(700);
+    const r1 = await rowOf('3. Wallersee Nord').innerText(), r2 = await rowOf('Tour Ost').innerText();
+    if (!/Liste liegt bereit/.test(r1) || !/Liste fehlt/.test(r2)) throw new Error('Chips: ' + r1 + ' | ' + r2);
+    await page.evaluate(() => App.actions.setDay(App.model.todayISO())); await page.waitForTimeout(600);
+  });
+  await step('Heute: Soll-Fahrer, Telefon, Ausnahme', async () => {
+    const r = rowOf('Tour Ost');
+    const t = await r.innerText();
+    if (!/Fahrer: Fahrer A/.test(t)) throw new Error('Soll-Fahrer: ' + t);
+    const call = await r.locator('[data-act=call]').getAttribute('href'), wa = await r.locator('[data-act=wa]').getAttribute('href');
+    if (call !== 'tel:+436600000001' || wa !== 'https://wa.me/436600000001') throw new Error(call + ' ' + wa);
+    await r.locator('[data-act=plan-edit]').click(); await page.waitForSelector('#adm-exc-driver', { timeout: 3000 });
+    await page.selectOption('#adm-exc-driver', { label: 'Fahrer B' }); await page.locator(dlg + ' .seg button', { hasText: 'Urlaub' }).click();
+    await page.locator('#adm-exc-save').click(); await page.waitForTimeout(700);
+    const tm = await doc('team/fahrer'), e = await doc('einteilung/' + TODAY);
+    if (!e || !e.tours.tourost || e.tours.tourost.driver !== tm.list[1].id || e.tours.tourost.reason !== 'urlaub') throw new Error(JSON.stringify(e));
+    const t2 = await r.innerText();
+    if (!/Fahrer: Fahrer B/.test(t2) || !/Ausnahme: Urlaub/.test(t2)) throw new Error('nach Ausnahme: ' + t2);
+    await r.locator('[data-act=plan-edit]').click(); await page.locator('#adm-exc-remove').click(); await page.waitForTimeout(700);
+    const e2 = await doc('einteilung/' + TODAY);
+    if (e2 && e2.tours && e2.tours.tourost) throw new Error('Ausnahme nicht entfernt');
+    if (!/Fahrer: Fahrer A/.test(await r.innerText())) throw new Error('Stammfahrer nicht zurück');
+  });
+  await step('Heute: ausschreiben, vergeben, Pauschale, zurücknehmen', async () => {
+    const r = rowOf('Tour Ost'), id = TODAY + '_tourost';
+    await r.locator('[data-act=offer]').click(); await page.waitForTimeout(700);
+    let h = await doc('uebergabe/' + id);
+    if (!h || h.state !== 'ausgeschrieben' || h.cause !== 'admin' || h.from === '') throw new Error('Übergabe: ' + JSON.stringify(h));
+    if (!/ausgeschrieben seit \d\d:\d\d/.test(await r.innerText())) throw new Error('Text: ' + await r.innerText());
+    await r.locator('[data-act=assign-open]').click(); await page.waitForSelector('#adm-assign-list', { timeout: 3000 });
+    const first = await page.locator('#adm-assign-list li').first().innerText();
+    if (!/Fahrer B/.test(first) || !/Springer/.test(first)) throw new Error('Reihenfolge: ' + first);
+    await page.locator('#adm-assign-list [data-act=assign]').first().click(); await page.waitForTimeout(800);
+    h = await doc('uebergabe/' + id);
+    if (h.state !== 'vergeben' || h.toName !== 'Fahrer B') throw new Error('vergeben: ' + JSON.stringify(h));
+    if (!/vergeben an Fahrer B um \d\d:\d\d/.test(await r.innerText())) throw new Error('Text: ' + await r.innerText());
+    const before = h.penalty;
+    await r.locator('[id^=adm-pen-]').click(); await page.waitForTimeout(700);
+    if ((await doc('uebergabe/' + id)).penalty === before) throw new Error('Pauschale nicht umgeschaltet');
+    if (await r.locator('[id^=adm-pen-]').getAttribute('aria-checked') !== String(!before)) throw new Error('Schalter-Zustand');
+    await r.locator('[id^=adm-bon-]').click(); await page.waitForTimeout(500);
+    await r.locator('[data-act=hv-cancel]').click(); await page.waitForSelector(dlg, { timeout: 3000 });
+    await page.locator(dlg + ' button.primary').click(); await page.waitForTimeout(700);
+    if (await doc('uebergabe/' + id)) throw new Error('Übergabe nicht gelöscht');
+    if (await r.locator('.hv').count()) throw new Error('Übergabe-Block bleibt');
+  });
+  await step('Heute: rote Zeile bietet Ausschreiben und Vergeben', async () => {
+    await page.evaluate(() => App.actions.saveTourList({ alarm: '00:00' })); await page.waitForTimeout(700);
+    const r = rowOf('Tour Ost');
+    if (!(await r.evaluate(e => e.classList.contains('late')))) throw new Error('Zeile nicht rot');
+    if (!(await r.locator('[data-act=offer]').count()) || !(await r.locator('[data-act=assign-open]').count())) throw new Error('Knöpfe fehlen');
+    await page.evaluate(() => App.actions.saveTourList({ alarm: '23:59' })); await page.waitForTimeout(500);
+  });
+  const m1 = await metrics(page); if (m1.sw > m1.cw + 1) errs.push('Heute: horizontales Scrollen');
+  await page.evaluate(() => App.actions.setAdminTab('abrechnung')); await page.waitForTimeout(800);
+  await step('Abrechnung: Tour nachtragen', async () => {
+    await page.locator('[data-act=rows-toggle]').click(); await page.locator('#adm-row-add').click();
+    await page.selectOption('#adm-row-tour', { label: 'Tour Ost' }); await page.selectOption('#adm-row-driver', { label: 'Fahrer A' });
+    await page.fill('#adm-row-pieces', '100'); await page.locator('#adm-row-save').click(); await page.waitForTimeout(700);
+    const b = await doc('abrechnung/' + YM);
+    if (!b || !b.days[TODAY + '_tourost'] || b.days[TODAY + '_tourost'].pieces !== 100) throw new Error(JSON.stringify(b));
+    if (!/48,00 €/.test(await text('#adm-sum-total'))) throw new Error('Summe: ' + await text('#adm-abrechnung'));
+    if (!/von Hand/.test(await text('#adm-rows')) || !/bearbeitet/.test(await text('#adm-rows'))) throw new Error('Chips');
+  });
+  await step('Reklamation erfassen, Summe', async () => {
+    await page.locator('#adm-rekl-add').click(); await page.waitForSelector('#adm-rekl-form', { timeout: 3000 });
+    await page.selectOption('#adm-rekl-tour', { label: 'Tour Ost' });
+    const tm = await doc('team/fahrer');
+    if ((await page.locator('#adm-rekl-driver').inputValue()) !== tm.list[0].id) throw new Error('Fahrer nicht vorbelegt');
+    await page.fill('#adm-rekl-article', 'Semmel');
+    if ((await page.locator('#adm-rekl-price').inputValue()) !== '0,40') throw new Error('Preis nicht aus Produkt: ' + await page.locator('#adm-rekl-price').inputValue());
+    await page.fill('#adm-rekl-qty', '3'); await page.fill('#adm-rekl-stop', 'Musterweg 3');
+    await page.locator(dlg + ' .seg button', { hasText: 'Abziehen' }).click();
+    if (!/1,20 €/.test(await text('#adm-rekl-amount'))) throw new Error('Wert: ' + await text('#adm-rekl-amount'));
+    await page.locator('#adm-rekl-save').click(); await page.waitForTimeout(800);
+    const b = await doc('abrechnung/' + YM), rk = Object.values(b.reklamationen);
+    if (rk.length !== 1 || rk[0].qty !== 3 || rk[0].price !== 0.4 || rk[0].cause !== 'fahrer' || rk[0].state !== 'abziehen' || rk[0].driver !== tm.list[0].id) throw new Error(JSON.stringify(rk));
+    if (!/46,80 €/.test(await text('#adm-sum-total'))) throw new Error('Summe nach Reklamation: ' + await text('#adm-sum-total'));
+    if (!/Fahrer/.test(await text('#adm-rekl')) || !/Abziehen/.test(await text('#adm-rekl'))) throw new Error('Chips in der Liste');
+  });
+  await step('Fahrer-Karte: Text, E-Mail, WhatsApp', async () => {
+    await page.locator('[data-act=driver-card][data-name="Fahrer A"]').click(); await page.waitForSelector('#adm-statement', { timeout: 3000 });
+    if (!/46,80 €/.test(await text('#adm-stmt-total'))) throw new Error('Summe: ' + await text('#adm-stmt-total'));
+    const mail = await page.locator('#adm-stmt-mail').getAttribute('href'), wa = await page.locator('#adm-stmt-wa').getAttribute('href');
+    if (!/^mailto:\?subject=Abrechnung%20/.test(mail) || !/Fahrer%20A/.test(mail) || !/46%2C80/.test(mail)) throw new Error(mail.slice(0, 120));
+    if (!/^https:\/\/wa\.me\/436600000001\?text=/.test(wa)) throw new Error(wa.slice(0, 80));
+    const body = await page.evaluate(() => document.querySelector('.stext pre').textContent);
+    if (!/Summe: 46,80 €/.test(body) || !/Reklamation 3 × Semmel/.test(body)) throw new Error(body);
+    await page.locator('#adm-corr-add').click(); await page.fill('#adm-corr-amount', '-1,50'); await page.fill('#adm-corr-note', 'Test'); await page.locator('#adm-corr-save').click(); await page.waitForTimeout(700);
+    const b = await doc('abrechnung/' + YM);
+    if (Object.values(b.korrekturen).length !== 1 || Object.values(b.korrekturen)[0].amount !== -1.5) throw new Error('Korrektur: ' + JSON.stringify(b.korrekturen));
+    if (!/45,30 €/.test(await text('#adm-stmt-total'))) throw new Error('Summe mit Korrektur: ' + await text('#adm-stmt-total'));
+    await page.locator('#adm-statement [data-act=corr-del]').click(); await page.waitForTimeout(600);
+    await page.locator(dlg + ' button[aria-label="Schließen"]').click(); await page.waitForTimeout(200);
+  });
+  await step('Reklamation aus einer Meldung vorbelegt', async () => {
+    await page.evaluate(() => App.actions.setAdminTab('meldungen')); await page.waitForSelector('[data-act=complaint]', { timeout: 4000 });
+    await page.locator('[data-act=complaint]').first().click(); await page.waitForSelector('#adm-rekl-form', { timeout: 3000 });
+    const tm = await doc('team/fahrer');
+    if ((await page.locator('#adm-rekl-date').inputValue()) !== TODAY || (await page.locator('#adm-rekl-tour').inputValue()) !== 'tourost') throw new Error('Datum/Tour');
+    if ((await page.locator('#adm-rekl-driver').inputValue()) !== tm.list[0].id) throw new Error('Fahrer');
+    if (!/Stopp 3 · Musterweg 3/.test(await page.locator('#adm-rekl-stop').inputValue())) throw new Error('Stopp: ' + await page.locator('#adm-rekl-stop').inputValue());
+    await page.locator(dlg + ' button[aria-label="Schließen"]').click(); await page.waitForTimeout(200);
+  });
+  await page.evaluate(() => App.actions.setAdminTab('abrechnung')); await page.waitForTimeout(800);
+  await step('Tabelle herunterladen und kopieren', async () => {
+    await page.locator('#adm-csv').click(); await page.waitForTimeout(500);
+    const d = await page.evaluate(() => JSON.stringify(__mockClaude.downloads || []));
+    if (!/abrechnung-/.test(d) || !/Fahrer A/.test(d)) throw new Error(d.slice(0, 200));
+    if (!(await page.locator('#adm-csv-copy').count())) throw new Error('Kopieren fehlt');
+  });
+  await step('Monat abschließen: nur noch lesen, wieder öffnen', async () => {
+    await page.locator('#adm-close').click(); await page.waitForSelector(dlg, { timeout: 3000 });
+    await page.locator(dlg + ' button.primary').click(); await page.waitForTimeout(900);
+    const b = await doc('abrechnung/' + YM);
+    if (!b.closed || !b.closedTotals) throw new Error('nicht abgeschlossen');
+    if (!/abgeschlossen/.test(await text('#adm-abrechnung')) || await page.locator('#adm-rekl-add').count() || await page.locator('#adm-close').count()) throw new Error('nicht schreibgeschützt');
+    if (!(await page.locator('#adm-reopen').count())) throw new Error('Wieder öffnen fehlt');
+    if (!/46,80 €/.test(await text('#adm-sum-total'))) throw new Error('eingefrorene Summe: ' + await text('#adm-sum-total'));
+    await page.locator('#adm-reopen').click(); await page.waitForTimeout(800);
+    if ((await doc('abrechnung/' + YM)).closed) throw new Error('nicht wieder geöffnet');
+    if (!(await page.locator('#adm-close').count())) throw new Error('Abschließen fehlt wieder');
+  });
+  await step('Monatswechsel', async () => {
+    await page.locator('#adm-month-prev').click(); await page.waitForTimeout(600);
+    if (!new RegExp(String(new Date().getFullYear() - (new Date().getMonth() === 0 ? 1 : 0))).test(await text('#adm-month-label'))) throw new Error(await text('#adm-month-label'));
+    await page.locator('#adm-month-next').click(); await page.waitForTimeout(400);
+    if (!(await page.locator('#adm-month-next').isDisabled())) throw new Error('„Nächster Monat“ geht über heute hinaus');
+  });
+  const m2 = await metrics(page); if (m2.sw > m2.cw + 1) errs.push('Abrechnung: horizontales Scrollen ' + m2.sw + ' > ' + m2.cw);
+  await page.evaluate(() => App.actions.setAdminTab('zentral')); await page.waitForTimeout(400);
+  await step('Zentral: Gebühren, Pauschale, Zuschlag, automatisch ausschreiben', async () => {
+    await page.fill('#z-fee', '2,50'); await page.fill('#z-pen', '6'); await page.fill('#z-bon', '4,25'); await page.locator('#z-save').click(); await page.waitForTimeout(600);
+    const c = await doc('config/app');
+    if (!c.billing || c.billing.feeMonth !== 2.5 || c.billing.penalty !== 6 || c.billing.bonus !== 4.25) throw new Error(JSON.stringify(c.billing));
+    if (c.pay.perPiece !== 0.5) throw new Error('Satz verloren');
+    if (await page.locator('#adm-auto-offer').getAttribute('aria-checked') !== 'true') throw new Error('Standard nicht an');
+    await page.locator('#adm-auto-offer').click(); await page.locator('#tl-save').click(); await page.waitForTimeout(600);
+    const t = await doc('config/touren');
+    if (t.autoOffer !== false || t.list[0].driver[WDAY] === undefined) throw new Error('autoOffer/Stammfahrer: ' + JSON.stringify(t));
+  });
+  const m3 = await metrics(page); if (m3.sw > m3.cw + 1) errs.push('Zentral: horizontales Scrollen');
+  failures += errs.length;
+  console.log(`${errs.length ? 'FEHLER' : 'ok    '} Admin 1: Fahrer, Einteilung, Liste hochladen, Übergabe, Reklamation, Abrechnung` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+  await ctx.close();
+}
+
+// ---- Admin 1 (Fahrerseite): Pop-up, Übernahme, Abgeben, Zuordnung, Abrechnung im Fahrtenbuch ----
+if (mock) {
+  const T = (extra) => Object.assign({
+    'team/fahrer': { list: [{ id: 'f1', name: 'Fahrer A', role: 'stamm', active: true, uid: 'u_fahrer', fee: true }, { id: 'f2', name: 'Fahrer B', role: 'stamm', active: true, uid: '', fee: true }, { id: 'f3', name: 'Fahrer C', role: 'springer', active: true, uid: '', fee: true }], updatedAt: NOW, by: 'Test' },
+    'config/touren': { list: [{ name: 'Tour Ost', days: ALLDAYS, driver: { [WDAY]: 'f2' } }, { name: 'Tour West', days: ALLDAYS, driver: { [WDAY]: 'f1' } }], alarm: '23:59', autoOffer: true, updatedAt: NOW, by: 'Test' },
+    'config/app': A1_CENTRAL
+  }, extra || {});
+  const HV = { date: TODAY, tourKey: 'tourost', title: 'Tour Ost', state: 'ausgeschrieben', cause: 'nicht_erschienen', reason: '', note: '', from: 'f2', fromName: 'Fahrer B', fromUid: '', to: '', toName: '', toUid: '', penalty: true, bonus: true, auto: true, createdAt: NOW, updatedAt: NOW, takenAt: null, log: [] };
+  const LIST = { date: TODAY, tourKey: 'tourost', title: 'Tour Ost', stops: 2, pieces: 10, problems: [], by: 'Admin', at: NOW, tour: { title: 'Tour Ost', date: TODAY, depot: 'Backstube Test', km: 12, partner: '', totals: [{ name: 'Semmel', qty: 10 }],
+    stops: [{ no: 1, address: 'Musterweg 3', plz: '5300', city: 'Hallwang', name: 'Muster, Erika', note: '', marks: [], items: [{ name: 'Semmel', qty: 6 }] }, { no: 2, address: 'Beispielgasse 12', plz: '5300', city: 'Hallwang', name: '', note: '', marks: [], items: [{ name: 'Semmel', qty: 4 }] }] } };
+  const AUSZUG = { months: { [PREV_YM]: { month: PREV_YM, total: 46.8, tours: 1, pieces: 100, pay: 50, bonus: 0, penalties: 0, fee: 2, reklamationen: 1.2, korrekturen: 0, closedAt: NOW,
+    lines: [{ kind: 'tour', date: PREV_YM + '-03', text: 'Tour Ost · 100 Stück', amount: 50 }, { kind: 'fee', date: '', text: 'Softwaregebühr', amount: -2 }, { kind: 'reklamation', date: PREV_YM + '-05', text: 'Reklamation 3 × Semmel', amount: -1.2 }] } } };
+  // --- Pop-up und Übernahme ---
+  {
+    const errs = [];
+    const { ctx, page } = await open(390, 844, errs, true, { level: 'interact', userId: 'u_fahrer', seed: T({ ['uebergabe/' + TODAY + '_tourost']: HV, ['listen/' + TODAY + '_tourost']: LIST }) });
+    const { step, text } = stepper(page, errs);
+    const doc = k => page.evaluate(k => { const d = __mockClaude.db._docs.get(k); return d ? JSON.parse(JSON.stringify(d)) : null; }, k);
+    await step('Pop-up „ist offen – übernehmen?“', async () => {
+      await page.waitForSelector('#drv-offer', { timeout: 8000 });
+      const t = await text('[role=dialog]');
+      if (!/Tour Ost ist offen – übernehmen\?/.test(t) || !/Der Fahrer ist noch nicht da\./.test(t)) throw new Error(t);
+      if (/Fahrer B/.test(t)) throw new Error('Name des fehlenden Fahrers im Pop-up: ' + t);
+      await page.waitForFunction(() => /2 Stopps/.test(document.querySelector('#drv-offer').innerText) && /10 Stück/.test(document.querySelector('#drv-offer').innerText), null, { timeout: 5000 });
+    });
+    await step('Zeile mit „Ansehen“, Blatt nur einmal', async () => {
+      await page.locator('[role=dialog] button[aria-label="Schließen"]').click(); await page.waitForTimeout(300);
+      if (await page.locator('[role=dialog]').count()) throw new Error('Blatt nicht zu');
+      if (!/Tour Ost ist offen/.test(await text('[data-offer]'))) throw new Error('Zeile fehlt');
+      await page.evaluate(() => App.actions.go('einstellungen')); await page.waitForTimeout(200); await page.evaluate(() => App.actions.go('start')); await page.waitForTimeout(500);
+      if (await page.locator('[role=dialog]').count()) throw new Error('Blatt erscheint ein zweites Mal');
+      await page.locator('[data-offer] [data-act=offer-view]').click(); await page.waitForSelector('#drv-offer', { timeout: 3000 });
+    });
+    await step('Übernehmen lädt die Tour', async () => {
+      await page.locator('#drv-offer-yes').click();
+      await page.waitForFunction(() => App.store.getState().screen === 'pruefen' && App.store.getState().tour && App.store.getState().tour.title === 'Tour Ost', null, { timeout: 8000 });
+      const h = await doc('uebergabe/' + TODAY + '_tourost'), t = await page.evaluate(() => App.store.getState().tour);
+      if (h.state !== 'vergeben' || h.toUid !== 'u_fahrer' || h.toName !== 'Fahrer A') throw new Error(JSON.stringify(h));
+      if (!t.takeover || t.takeover.fromName !== 'Fahrer B' || t.stops.length !== 2 || t.stops[0].address !== 'Musterweg 3') throw new Error('Tour: ' + JSON.stringify(t.takeover));
+      await page.evaluate(() => App.actions.go('start')); await page.waitForTimeout(500);
+      if (await page.locator('#drv-takeover').count()) throw new Error('Karte „Übernommene Tour“ trotz geladener Tour');
+      if (await page.locator('[role=dialog]').count()) throw new Error('Blatt nach Übernahme');
+    });
+    const m = await metrics(page); if (m.sw > m.cw + 1) errs.push('Start: horizontales Scrollen');
+    failures += errs.length;
+    console.log(`${errs.length ? 'FEHLER' : 'ok    '} Fahrer: ausgeschriebene Tour (Pop-up, Ansehen, Übernehmen, Tour geladen)` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+    await ctx.close();
+  }
+  // --- Übernommen, aber eigene Tour läuft: Karte „Laden“ ---
+  {
+    const errs = [];
+    const { ctx, page } = await open(390, 844, errs, true, { level: 'interact', userId: 'u_fahrer', seed: T({ ['uebergabe/' + TODAY + '_tourost']: Object.assign({}, HV, { state: 'vergeben', to: 'f1', toName: 'Fahrer A', toUid: 'u_fahrer', takenAt: NOW }), ['listen/' + TODAY + '_tourost']: LIST }) });
+    const { step, text } = stepper(page, errs);
+    await page.evaluate(() => App.actions.loadSampleTour()); await page.waitForTimeout(300);
+    await page.evaluate(() => { const t = JSON.parse(JSON.stringify(App.store.getState().tour)); t.sample = false; App.store.setState({ tour: t }); }); await page.waitForTimeout(300);
+    await page.evaluate(() => App.actions.go('start')); await page.waitForTimeout(500);
+    await step('Karte „Übernommene Tour“, Laden bei laufender Tour', async () => {
+      await page.waitForSelector('#drv-takeover', { timeout: 6000 });
+      if (!/Übernommene Tour Tour Ost/.test(await text('#drv-takeover'))) throw new Error(await text('#drv-takeover'));
+      await page.locator('#drv-takeover-load').click(); await page.waitForTimeout(500);
+      if (!/eigene Tour/.test(await text('.toasts'))) throw new Error('Hinweis „busy“: ' + await text('.toasts'));
+    });
+    await step('Danach: eigene Tour fertig, Laden klappt', async () => {
+      await page.evaluate(() => { const t = JSON.parse(JSON.stringify(App.store.getState().tour)); t.phase = 'fertig'; t.finishedAt = Date.now(); App.store.setState({ tour: t }); }); await page.waitForTimeout(400);
+      await page.locator('#drv-takeover-load').click();
+      await page.waitForFunction(() => App.store.getState().tour && App.store.getState().tour.title === 'Tour Ost', null, { timeout: 8000 });
+    });
+    failures += errs.length;
+    console.log(`${errs.length ? 'FEHLER' : 'ok    '} Fahrer: übernommene Tour laden (erst busy, dann geladen)` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+    await ctx.close();
+  }
+  // --- Tour abgeben, zurückziehen, Abrechnung im Fahrtenbuch ---
+  {
+    const errs = [];
+    const { ctx, page } = await open(390, 844, errs, true, { level: 'interact', userId: 'u_fahrer', seed: T({ 'auszug/u_fahrer': AUSZUG }) });
+    const { step, text } = stepper(page, errs);
+    const doc = k => page.evaluate(k => { const d = __mockClaude.db._docs.get(k); return d ? JSON.parse(JSON.stringify(d)) : null; }, k);
+    await page.waitForTimeout(800);
+    await step('Menü „Tour abgeben“: eigene Tour vorgewählt', async () => {
+      await page.locator('#menu').click(); await page.locator('#menu-giveaway').click(); await page.waitForSelector('#drv-give', { timeout: 3000 });
+      if ((await page.locator('#drv-give-tour').inputValue()) !== 'tourwest') throw new Error('Vorwahl: ' + await page.locator('#drv-give-tour').inputValue());
+      await page.locator('[role=dialog] .seg button', { hasText: 'Urlaub' }).click(); await page.fill('#drv-give-note', 'Test');
+      await page.locator('#drv-give-go').click(); await page.waitForTimeout(800);
+      const h = await doc('uebergabe/' + TODAY + '_tourwest');
+      if (!h || h.state !== 'offen' || h.cause !== 'abgabe' || h.reason !== 'urlaub' || h.from !== 'f1' || h.fromUid !== 'u_fahrer') throw new Error(JSON.stringify(h));
+      if (await page.locator('[role=dialog]').count()) throw new Error('Blatt bleibt offen');
+    });
+    await step('Abgegebene Tour: Zustand, Zurückziehen', async () => {
+      await page.waitForSelector('#drv-gives', { timeout: 4000 });
+      if (!/Tour West/.test(await text('#drv-gives')) || !/noch nicht ausgeschrieben/.test(await text('#drv-gives'))) throw new Error(await text('#drv-gives'));
+      await page.locator('#drv-gives [data-act=withdraw]').click(); await page.waitForTimeout(800);
+      if (await doc('uebergabe/' + TODAY + '_tourwest')) throw new Error('nicht zurückgezogen');
+      if (await page.locator('#drv-gives').count()) throw new Error('Karte bleibt');
+    });
+    await step('Fahrtenbuch: Abrechnungen', async () => {
+      await page.evaluate(() => App.actions.go('fahrtenbuch')); await page.waitForSelector('#drv-statements', { timeout: 4000 });
+      const t = await text('#drv-statements');
+      if (!/Abrechnungen/.test(t) || !/46,80 €/.test(t) || !/1 Touren|1 Tour/.test(t)) throw new Error(t);
+      await page.locator('#drv-statements [data-act=stmt-toggle]').click(); await page.waitForTimeout(200);
+      const t2 = await text('#drv-statements');
+      if (!/Softwaregebühr/.test(t2) || !/Reklamation 3 × Semmel/.test(t2) || !/-2,00 €/.test(t2)) throw new Error(t2);
+      const m = await metrics(page); if (m.sw > m.cw + 1) errs.push('Fahrtenbuch: horizontales Scrollen');
+    });
+    failures += errs.length;
+    console.log(`${errs.length ? 'FEHLER' : 'ok    '} Fahrer: Tour abgeben, zurückziehen, Abrechnung im Fahrtenbuch` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+    await ctx.close();
+  }
+  // --- „Wer bist du?“ ---
+  {
+    const errs = [];
+    const { ctx, page } = await open(390, 844, errs, true, { level: 'interact', userId: 'u_neu', seed: T() });
+    const { step, text } = stepper(page, errs);
+    const doc = k => page.evaluate(k => { const d = __mockClaude.db._docs.get(k); return d ? JSON.parse(JSON.stringify(d)) : null; }, k);
+    await step('Karte „Wer bist du?“, Anfrage, Wartet auf Bestätigung', async () => {
+      await page.waitForSelector('#drv-claim', { timeout: 6000 });
+      const t = await text('#drv-claim');
+      if (!/Fahrer B/.test(t) || !/Fahrer C/.test(t) || /Fahrer A/.test(t)) throw new Error('Namen: ' + t);
+      await page.locator('#drv-claim [data-act=claim]', { hasText: 'Fahrer B' }).click(); await page.waitForTimeout(800);
+      const c = await doc('claims/u_neu');
+      if (!c || c.fahrerId !== 'f2') throw new Error(JSON.stringify(c));
+      await page.waitForSelector('#drv-claim-pending', { timeout: 4000 });
+      if (!/Wartet auf Bestätigung/.test(await text('#drv-claim-pending')) || await page.locator('#drv-claim').count()) throw new Error('Zustand nach Anfrage');
+    });
+    failures += errs.length;
+    console.log(`${errs.length ? 'FEHLER' : 'ok    '} Fahrer: „Wer bist du?“ (Anfrage und Wartezustand)` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+    await ctx.close();
+  }
 }
 
 // ---- Führung: alle 26 Schritte vor und zurück, Beenden an beliebiger Stelle, kein Schreiben, kein Claude ----

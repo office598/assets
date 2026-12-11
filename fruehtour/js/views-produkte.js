@@ -44,6 +44,8 @@
     const [i, setI] = useState(0);
     const [nm, setNm] = useState(info.name);
     const [tx, setTx] = useState(info.text);
+    const priceOf = (s.products && s.products[productKey] && s.products[productKey].price);
+    const [pr, setPr] = useState(typeof priceOf === 'number' ? U.moneyIn(priceOf) : '');
     const [busy, setBusy] = useState(false);
     const photos = info.photos;
     const idx = Math.min(i, Math.max(0, photos.length - 1));
@@ -70,7 +72,7 @@
     const save = async () => {
       setBusy(true);
       try {
-        const r = await A.saveProduct(productKey, { name: nm.trim(), text: tx.trim() });
+        const r = await A.saveProduct(productKey, Object.assign({ name: nm.trim(), text: tx.trim() }, pr.trim() === '' && typeof priceOf !== 'number' ? {} : { price: pr.trim() === '' ? null : pr }));
         if (!r || !r.ok) { U.toast(reasonText(r), { bad: true }); return; }
         U.toast(SEL.mayWrite(getState()) ? tr('Produkt gespeichert') : tr('Gespeichert – nur auf diesem Gerät'));
         close();
@@ -100,6 +102,7 @@
             <label class="btn filebtn grow stack-label"><${Icon} n="camera" />${tr('Kamera')}<input type="file" id="prod-cam" accept="image/*" capture="environment" onChange=${addPhoto} disabled=${busy} /></label></div>` : html`<p class="hint">${tr('Mehr als 3 Fotos gehen nicht.')}</p>`}
           <${Field} id="prod-name" label=${tr('Name')}><input class="input" id="prod-name" value=${nm} onInput=${e => setNm(e.target.value)} /></${Field}>
           <${Field} id="prod-text" label=${tr('Beschreibung')}><textarea class="textarea" id="prod-text" placeholder=${tr('z. B. Weizengebäck mit Kümmel, 85 g')} value=${tx} onInput=${e => setTx(e.target.value)}></textarea></${Field}>
+          <${Field} id="prod-price" label=${tr('Verkaufspreis je Stück (€)')} hint=${tr('Für Reklamationen: Das wird abgezogen, wenn der Fahrer schuld ist.')}><input class="input" id="prod-price" inputmode="decimal" autocomplete="off" placeholder=${tr('z. B. 1,20')} value=${pr} onInput=${e => setPr(e.target.value)} /></${Field}>
           ${info.exists ? html`<button type="button" class="btn danger small block" onClick=${remove}><${Icon} n="trash" size=${22} />${tr('Produkt löschen')}</button>` : null}
         </div>` : null}
       </div></${Sheet}>`;

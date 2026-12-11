@@ -55,6 +55,144 @@
       </div></${Sheet}>`;
   }
 
+  // ===================================================================== Admin 1: Zuordnung, Ausschreibung, Übernahme (PLAN 11.2, 11.4, 11.7)
+  const shownOffers = new Set(); // das Blatt zu einer Ausschreibung erscheint nur einmal pro Seitenaufruf
+  const offerWhy = h => h.cause === 'nicht_erschienen' ? tr('Der Fahrer ist noch nicht da.') : h.cause === 'admin' ? tr('Der Admin sucht jemanden für die Tour.')
+    : h.reason === 'krank' ? tr('Ein Kollege ist krank.') : h.reason === 'urlaub' ? tr('Ein Kollege hat Urlaub.') : tr('Ein Kollege gibt die Tour ab.');
+  // Ergebnis von loadTakeover -> Text
+  const loadMsg = reason => reason === 'busy' ? tr('Du hast gerade eine eigene Tour. Lade die übernommene Tour, sobald deine fertig ist.')
+    : reason === 'no_list' ? tr('Hol dir die Liste wie gewohnt als PDF und lies sie ein.')
+    : reason === 'gone' || reason === 'forbidden' ? tr('Diese Tour ist nicht für dich da.') : tr('Die Liste konnte nicht geladen werden. Versuch es nochmal.');
+  const acceptMsg = reason => reason === 'taken' ? tr('Jemand anderer war schneller.') : reason === 'gone' ? tr('Die Tour ist nicht mehr offen.')
+    : reason === 'refused' ? tr('Du darfst hier nicht zentral speichern.') : tr('Das hat nicht geklappt.');
+
+  function OfferSheet({ close, id }) {
+    const s = App.useStore();
+    const h = s.handovers && s.handovers[id];
+    const [busy, setBusy] = useState(false);
+    const [msg, setMsg] = useState(null);
+    const open = !!h && h.state === 'ausgeschrieben' && !h.to;
+    const lst = s.lists && s.lists[id];
+    const title = (h && h.title) || '';
+    const accept = async () => {
+      if (busy) return; setBusy(true);
+      try {
+        const r = await A.acceptOffer(id);
+        if (r && r.ok) {
+          const l = r.load || {};
+          if (l.ok) { close(); U.toast(tr('{tour} geladen. Gute Fahrt!', { tour: title })); return; }
+          setMsg({ tone: 'warn', text: tr('Du hast {tour} übernommen.', { tour: title }) + ' ' + loadMsg(l.reason) });
+        } else setMsg({ tone: 'bad', text: acceptMsg(r && r.reason) });
+      } finally { setBusy(false); }
+    };
+    const no = () => { A.dismissOffer(id); close(); };
+    const foot = msg || !open
+      ? html`<button type="button" class="btn primary" id="drv-offer-ok" style=${{ minHeight: '56px', fontSize: '20px' }} onClick=${close}>${tr('OK')}</button>`
+      : html`<button type="button" class="btn" id="drv-offer-no" disabled=${busy} onClick=${no}>${tr('Nein danke')}</button>
+        <button type="button" class="btn primary" id="drv-offer-yes" style=${{ minHeight: '56px', fontSize: '20px' }} disabled=${busy} onClick=${accept}>${tr('Übernehmen##Tour')}</button>`;
+    return html`<${Sheet} title=${open && !msg ? tr('{tour} ist offen – übernehmen?', { tour: title }) : (title || tr('Offene Tour'))} onClose=${close} foot=${foot}>
+      <div class="stack-s" id="drv-offer">
+        ${msg ? html`<${Note} tone=${msg.tone} icon=${msg.tone === 'bad' ? 'alert' : 'info'}>${msg.text}</${Note}>`
+          : !open ? html`<${Note} icon="info">${tr('Die Tour ist nicht mehr offen.')}</${Note}>`
+          : html`<p style="font-size:19px;margin:0">${offerWhy(h)}</p>
+            ${lst ? html`<div class="row wrapr" style="gap:6px"><${Chip} tone="info">${U.plural(lst.stops || 0, 'Stopp', 'Stopps')}</${Chip}><${Chip} tone="info">${tr('{n} Stück', { n: lst.pieces || 0 })}</${Chip}></div>`
+              : html`<p class="muted" style="margin:0">${tr('Die Liste bekommst du nach dem Übernehmen.')}</p>`}`}
+      </div></${Sheet}>`;
+  }
+
+  // Fahrer gibt eine Tour ab (Menü „Tour abgeben“)
+  function GiveAwaySheet({ close }) {
+    const s = App.useStore();
+    const M = App.model;
+    const tours = (s.tourList && s.tourList.list) || [];
+    const me = SEL.me(s);
+    const today = M.todayISO(), tomorrow = M.addDays(today, 1);
+    const mineFor = d => { if (!me.fahrer) return ''; const p = SEL.plan(s, d); return Object.keys(p).filter(k => p[k].fahrerId === me.fahrer.id)[0] || ''; };
+    const [day, setDay] = useState('heute');
+    const [other, setOther] = useState(M.addDays(today, 2));
+    const [tourKey, setTourKey] = useState(() => mineFor(today));
+    const [picked, setPicked] = useState(false);
+    const [reason, setReason] = useState('krank');
+    const [note, setNote] = useState('');
+    const [err, setErr] = useState('');
+    const [busy, setBusy] = useState(false);
+    const dateOf = d => d === 'heute' ? today : d === 'morgen' ? tomorrow : other;
+    const date = dateOf(day);
+    const pickDay = d => { setDay(d); setErr(''); if (!picked) setTourKey(mineFor(dateOf(d))); };
+    const WHY = { krank: tr('Krank'), urlaub: tr('Urlaub'), sonstiges: tr('Sonstiges') };
+    const FAIL = { exists: tr('Für diese Tour gibt es an dem Tag schon eine Abgabe.'), invalid: tr('Das Datum liegt in der Vergangenheit.'), no_tour: tr('Diese Tour gibt es nicht in der Liste.'), forbidden: tr('Du darfst hier nicht zentral speichern.'), busy: tr('Gerade ist jemand anderer dran. Versuch es gleich nochmal.') };
+    const go = async () => {
+      if (!tourKey) { setErr(tr('Bitte eine Tour wählen.')); return; }
+      if (!M.isISO(date)) { setErr(tr('Bitte ein Datum wählen.')); return; }
+      if (busy) return; setBusy(true);
+      try {
+        const r = await A.giveAwayTour({ date, tourKey, reason, note: note.trim() });
+        if (r && r.ok) { close(); U.toast(tr('Tour abgegeben. Der Admin sieht es.')); }
+        else setErr(FAIL[r && r.reason] || tr('Das hat nicht geklappt.'));
+      } finally { setBusy(false); }
+    };
+    return html`<${Sheet} title=${tr('Tour abgeben')} onClose=${close}
+      foot=${html`<button type="button" class="btn" onClick=${close}>${tr('Abbrechen')}</button><button type="button" class="btn primary" id="drv-give-go" style=${{ minHeight: '56px', fontSize: '20px' }} disabled=${busy} onClick=${go}>${tr('Abgeben')}</button>`}>
+      <div class="stack-s" id="drv-give">
+        <${Field} id="drv-give-tour" label=${tr('Tour##Auswahl')}><select class="select" id="drv-give-tour" value=${tourKey} onChange=${e => { setTourKey(e.target.value); setPicked(true); setErr(''); }}>
+          <option value="">${tr('bitte wählen')}</option>${tours.map(t => html`<option key=${t.key} value=${t.key}>${t.name}</option>`)}</select></${Field}>
+        <div class="field"><span class="lbl">${tr('Tag')}</span><${Seg} cls="compact" label=${tr('Tag')} value=${day} onChange=${pickDay} options=${[{ value: 'heute', label: tr('Heute') }, { value: 'morgen', label: tr('Morgen') }, { value: 'datum', label: tr('Datum') }]} /></div>
+        ${day === 'datum' ? html`<${Field} id="drv-give-date" label=${tr('Datum')}><input class="input" id="drv-give-date" type="date" min=${today} value=${other} onInput=${e => { setOther(e.target.value); setErr(''); }} /></${Field}>` : null}
+        <div class="field"><span class="lbl">${tr('Grund')}</span><${Seg} cls="compact" label=${tr('Grund')} value=${reason} onChange=${setReason} options=${Object.keys(WHY).map(k => ({ value: k, label: WHY[k] }))} /></div>
+        <${Field} id="drv-give-note" label=${tr('Notiz (optional)')}><input class="input" id="drv-give-note" maxlength="300" autocomplete="off" value=${note} onInput=${e => setNote(e.target.value)} /></${Field}>
+        ${err ? html`<${Note} tone="bad" icon="alert">${err}</${Note}>` : null}
+      </div></${Sheet}>`;
+  }
+  V.GiveAwaySheet = GiveAwaySheet;
+
+  // Karten am Start: Zuordnung, offene Touren, Übernahme, eigene Abgaben
+  function DriverBoard({ s }) {
+    const me = SEL.me(s);
+    const offers = SEL.openOffers(s);
+    const mt = SEL.myTakeover(s);
+    const mine = SEL.takenFromMe(s);
+    const today = App.model.todayISO();
+    const gives = SEL.myGiveAways(s).filter(h => h.date >= today);
+    const free = s.team ? s.team.list.filter(f => f.active && !f.uid) : [];
+    const [busy, setBusy] = useState('');
+    const key = offers.map(o => o.id).join('|');
+    useEffect(() => {
+      const o = offers.filter(x => !shownOffers.has(x.id))[0];
+      if (o) { shownOffers.add(o.id); U.showSheet(OfferSheet, { id: o.id }); }
+    }, [key]);
+    const claim = async f => {
+      if (busy) return; setBusy(f.id);
+      try { const ok = await A.claimDriver(f.id); U.toast(ok ? tr('Angefragt. Der Admin muss es bestätigen.') : tr('Das hat nicht geklappt.'), ok ? {} : { bad: true }); } finally { setBusy(''); }
+    };
+    const load = async () => {
+      if (busy) return; setBusy('load');
+      try { const r = await A.loadTakeover(mt.handover.id); if (r && r.ok) U.toast(tr('Tour geladen')); else U.toast(loadMsg(r && r.reason), { bad: !(r && (r.reason === 'busy' || r.reason === 'no_list')), ms: 7000 }); } finally { setBusy(''); }
+    };
+    const withdraw = async h => {
+      if (busy) return; setBusy(h.id);
+      try { const r = await A.withdrawGiveAway(h.id); U.toast(r && r.ok ? tr('Zurückgezogen') : tr('Das hat nicht geklappt.'), r && r.ok ? {} : { bad: true }); } finally { setBusy(''); }
+    };
+    const giveState = h => h.state === 'vergeben' ? tr('Übernommen von {name}', { name: h.toName }) : h.state === 'ausgeschrieben' ? tr('Ausgeschrieben, noch niemand übernommen') : tr('Abgegeben, noch nicht ausgeschrieben');
+    const parts = [];
+    offers.forEach(h => parts.push(html`<section class="panel stack-s" key=${'o' + h.id} data-offer=${h.id}>
+      <div class="row"><span class="grow" style="font-weight:600">${tr('{tour} ist offen', { tour: h.title })}</span>
+        <button type="button" class="btn small" data-act="offer-view" onClick=${() => U.showSheet(OfferSheet, { id: h.id })}>${tr('Ansehen')}</button></div></section>`));
+    if (mt && !mt.loaded) parts.push(html`<section class="panel stack-s" key="takeover" id="drv-takeover">
+      <div class="label">${tr('Übernommen')}</div><h2 class="h3">${tr('Übernommene Tour {title}', { title: mt.handover.title })}</h2>
+      <p class="muted" style="margin:0">${mt.list ? tr('Die Liste liegt bereit.') : tr('Die Liste wird geholt, sobald du auf „Laden“ tippst.')}</p>
+      <button type="button" class="btn primary block" id="drv-takeover-load" disabled=${busy === 'load'} onClick=${load}>${tr('Laden')}</button></section>`);
+    mine.forEach(h => parts.push(html`<${Note} icon="info" key=${'m' + h.id}>${tr('Deine Tour {title} hat heute {name} übernommen.', { title: h.title, name: h.toName })}</${Note}>`));
+    if (me.canClaim && free.length) parts.push(html`<section class="panel stack-s" key="claim" id="drv-claim"><h2 class="h3">${tr('Wer bist du?')}</h2>
+      <p class="muted" style="margin:0">${tr('Tipp auf deinen Namen. Der Admin bestätigt das einmal.')}</p>
+      ${free.map(f => html`<button type="button" class="btn block" key=${f.id} data-act="claim" data-id=${f.id} disabled=${!!busy} onClick=${() => claim(f)}>${f.name}</button>`)}</section>`);
+    else if (me.pending && s.team && SEL.mayWrite(s)) parts.push(html`<section class="panel stack-s" key="pending" id="drv-claim-pending"><div class="row wrapr" style="gap:8px"><${Chip} tone="warn" icon="clock">${tr('Wartet auf Bestätigung')}</${Chip}></div>
+      <p class="muted" style="margin:0">${tr('Du hast {name} angefragt.', { name: SEL.fahrerName(s, s.myClaim && s.myClaim.fahrerId) || '–' })}</p></section>`);
+    if (gives.length) parts.push(html`<section class="panel stack-s" key="gives" id="drv-gives"><h2 class="h3">${tr('Abgegebene Touren')}</h2>
+      ${gives.map(h => html`<div class="row" key=${h.id} data-give=${h.id}><div class="grow"><div style="font-weight:600">${h.title} · ${U.fmtDateShort(h.date)}</div><div class="muted" style="font-size:16px">${giveState(h)}</div></div>
+        ${h.state === 'offen' ? html`<button type="button" class="btn small" data-act="withdraw" disabled=${!!busy} onClick=${() => withdraw(h)}>${tr('Zurückziehen')}</button>` : null}</div>`)}</section>`);
+    return parts.length ? html`${parts}` : null;
+  }
+
   // ===================================================================== Start
   function Start({ s }) {
     const { settings, tour, lastTour } = s;
@@ -88,6 +226,7 @@
         <p style="margin:0">${tr('Die Führung zeigt dir in drei Minuten alle Funktionen an einer Beispiel-Tour.')}</p>
         <div class="row"><button type="button" class="btn grow" id="guide-start" onClick=${startGuide}><${Icon} n="play" />${tr('Führung starten')}</button>
         <button type="button" class="btn quiet grow" id="guide-later" onClick=${() => A.setSettings({ guideSeen: true })}>${tr('Später')}</button></div></section>` : null}
+      ${s.demo ? null : html`<${DriverBoard} s=${s} />`}
       ${tour ? html`<section class="panel stack-s" aria-labelledby="cont-h">
         <div class="row"><div class="grow"><div class="label">${tr('Aktuelle Tour')}</div><h2 class="h2" id="cont-h">${tour.title || tr('Tour##Titel')}</h2>
           <div class="muted">${[U.fmtDate(tour.date), tour.depot].filter(Boolean).join(' · ')}</div></div>${tour.sample ? html`<${Chip} tone="info">${tr('Beispiel')}</${Chip}>` : null}</div>
@@ -424,13 +563,28 @@
     const ts = h.finishedAt || h.startedAt;
     return ts ? App.model.todayISO(new Date(ts)).slice(0, 7) : '';
   }
+  // Abgeschlossene Abrechnungen aus auszug/<uid> (PLAN 11.6, 11.7)
+  function StatementSection({ s }) {
+    const st = s.statement;
+    const list = st && st.months ? Object.keys(st.months).sort().reverse() : [];
+    const [open, setOpen] = useState('');
+    if (!list.length) return null;
+    const M = App.model;
+    return html`<section class="stack-s" id="drv-statements"><h3 class="h3">${tr('Abrechnungen')}</h3>
+      <p class="hint" style="margin-top:0">${tr('Vom Admin abgeschlossene Monate.')}</p>
+      ${list.map(ym => { const a = st.months[ym]; const on = open === ym; return html`<div class="panel stack-s" key=${ym} data-month=${ym}>
+        <button type="button" class="stmt-head" data-act="stmt-toggle" aria-expanded=${on ? 'true' : 'false'} onClick=${() => setOpen(on ? '' : ym)}>
+          <span class="grow"><span class="stmt-m">${U.fmtMonth(ym)}</span><span class="muted stmt-s">${(a.tours === 1 ? tr('1 Tour · {pieces} Stück', { pieces: a.pieces }) : tr('{n} Touren · {pieces} Stück', { n: a.tours, pieces: a.pieces }))}</span></span>
+          <span class="stmt-t">${M.fmtMoney(a.total)}</span><${Icon} n=${on ? 'chevU' : 'chevD'} size=${22} /></button>
+        ${on ? html`<ul class="lines">${(a.lines || []).map((l, i) => html`<li key=${i}><span class="ld">${l.date ? U.fmtDateShort(l.date) : ''}</span><span class="lt">${l.text}</span><span class=${'la' + (l.amount < 0 ? ' neg' : '')}>${M.fmtMoney(l.amount)}</span></li>`)}</ul>` : null}</div>`; })}</section>`;
+  }
   function Fahrtenbuch({ s }) {
     const M = App.model;
     const months = SEL.months(s);
     const [sel, setSel] = useState('');
     const ym = months.indexOf(sel) >= 0 ? sel : (months[0] || '');
     const i = months.indexOf(ym);
-    if (!months.length) return html`<div class="wrap page stack"><${Note} icon="info">${tr('Hier erscheinen deine abgeschlossenen Touren. Beispiel-Touren zählen nicht.')}</${Note}></div>`;
+    if (!months.length) return html`<div class="wrap page stack"><${Note} icon="info">${tr('Hier erscheinen deine abgeschlossenen Touren. Beispiel-Touren zählen nicht.')}</${Note}><${StatementSection} s=${s} /></div>`;
     const st = SEL.monthStats(s, ym);
     const list = (s.history || []).filter(h => entryMonth(h) === ym);
     const noRate = list.some(h => h.earned == null);
@@ -452,6 +606,7 @@
       ${noRate ? html`<p class="hint" style="margin:0">${tr('Bei manchen Touren war keine Vergütung hinterlegt. Sie fehlen in der Summe.')}</p>` : null}
       <ul class="list" aria-label=${tr('Touren')}>${list.map(h => html`<li key=${h.id}><div class="item" style="cursor:default"><span class="grow"><span class="t" style="display:block">${[U.fmtDateShort(h.date), h.title].filter(Boolean).join(' · ')}</span><span class="s" style="display:block">${det(h)}</span></span></div>
         <button type="button" class="ib" style="align-self:center" aria-label=${tr('Eintrag {entry} löschen', { entry: h.title || U.fmtDate(h.date) })} onClick=${() => del(h)}><${Icon} n="trash" /></button></li>`)}</ul>
+      <${StatementSection} s=${s} />
     </div>`;
   }
 

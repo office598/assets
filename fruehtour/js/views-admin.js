@@ -86,6 +86,7 @@
       <div class="row wrapr" style="gap:8px;margin-top:4px">
         <button type="button" class="btn small grow" data-act="toggle" onClick=${toggle}><${Icon} n=${done ? 'undo' : 'check'} size=${22} />${done ? 'Wieder offen' : 'Erledigt'}</button>
         ${r.helpKey ? html`<button type="button" class="btn small grow" data-act="adopt" onClick=${adopt}><${Icon} n="key" size=${22} />In Kartei übernehmen</button>` : null}
+        ${r.delivered === false && V.openComplaintFromReport && !r.sample ? html`<button type="button" class="btn small grow" data-act="complaint" onClick=${() => V.openComplaintFromReport(App.store.getState(), r)}><${Icon} n="euro" size=${22} />Als Reklamation erfassen</button>` : null}
       </div></section>`;
   }
   function Meldungen({ s }) {
@@ -144,7 +145,7 @@
     return { tone: 'ok', icon: 'check', chip: 'fertig', pct: 100, ok: true,
       detail: 'fertig ' + (hm(st.finishedAt) || '–') + ' · ' + st.done + ' von ' + st.total + ' zugestellt' };
   }
-  function TourRow({ r, board }) {
+  function TourRow({ r, board, s }) {
     const info = rowInfo(r, board);
     const st = r.status;
     const add = async () => {
@@ -153,10 +154,11 @@
     };
     return html`<section class=${'trow panel' + (r.late ? ' late' : '') + (r.expected || r.listed ? '' : ' unlisted')} data-phase=${r.phase} data-key=${r.key} aria-label=${'Tour ' + r.name}>
       <div class="trow-head"><h3 class="tname">${r.name}</h3>
-        <span class="trow-chips">${!r.listed ? html`<${Chip} tone="warn">nicht in der Liste</${Chip}>` : null}<span class=${'chip ' + info.tone}>${info.icon ? html`<${U.Icon} n=${info.icon} size=${16} />` : null}${info.chip}</span></span></div>
+        <span class="trow-chips">${!r.listed ? html`<${Chip} tone="warn">nicht in der Liste</${Chip}>` : null}${(r.expected || r.listed) && V.ListChip ? html`<${V.ListChip} r=${r} />` : null}<span class=${'chip ' + info.tone}>${info.icon ? html`<${U.Icon} n=${info.icon} size=${16} />` : null}${info.chip}</span></span></div>
       ${st ? html`<div class="tdrv"><span class=${'tdn' + (st.by ? '' : ' muted')}>${st.by || 'ohne Namen'}</span><span class="muted">Stand ${hm(st.updatedAt) || '–'}</span></div>` : null}
       <div class="tdet">${info.detail}</div>
       ${info.pct != null ? html`<${Progress} value=${info.pct} tone=${info.ok ? 'ok' : ''} label=${'Fortschritt ' + r.name} />` : null}
+      ${V.TourAdmin ? html`<${V.TourAdmin} r=${r} board=${board} s=${s} />` : null}
       ${!r.listed ? html`<button type="button" class="btn small block" data-act="add-tour" onClick=${add}><${Icon} n="plus" size=${22} />In die Liste aufnehmen</button>` : null}
     </section>`;
   }
@@ -189,10 +191,11 @@
         <button type="button" class="ib boxed" id="day-next" aria-label="Nächster Tag" onClick=${() => A.setDay(shiftDay(board.date, 1))}><${Icon} n="chevR" /></button>
       </div>
       ${!board.isToday ? html`<button type="button" class="btn small quiet block" id="day-today" onClick=${() => A.setDay(M().todayISO(new Date(now)))}>Zu heute</button>` : null}
+      ${V.ListUpload ? html`<${V.ListUpload} s=${s} />` : null}
       ${noList ? html`<${Note} icon="info">Du hast noch keine Touren angelegt. Lege sie unter „Zentral“ an, dann siehst du hier, welche Tour da ist und welche fehlt.
         <div style="margin-top:10px"><button type="button" class="btn small" id="heute-to-zentral" onClick=${() => A.setAdminTab('zentral')}>Zu „Zentral“</button></div></${Note}>` : null}
       ${body}
-      ${st === 'bereit' ? html`<div class="stack-s" id="board" data-guide="heute-board">${top}${board.rows.map(r => html`<${TourRow} key=${r.key} r=${r} board=${board} />`)}</div>` : null}
+      ${st === 'bereit' ? html`<div class="stack-s" id="board" data-guide="heute-board">${top}${board.rows.map(r => html`<${TourRow} key=${r.key} r=${r} board=${board} s=${s} />`)}</div>` : null}
       ${st === 'bereit' && !board.rows.length && noList ? html`<p class="muted">Noch hat sich keine Tour gemeldet.</p>` : null}
       <p class="hint">Hier erscheinen nur Touren von Fahrern, die zentral speichern dürfen.</p>
     </div>`;
@@ -205,10 +208,11 @@
     const tl = s.tourList;
     const [rows, setRows] = useState(() => toRows(tl));
     const [alarm, setAlarm] = useState((tl && tl.alarm) || M().DEFAULT_ALARM);
+    const [auto, setAuto] = useState(!tl || tl.autoOffer !== false);
     const [busy, setBusy] = useState(false);
     const [saved, setSaved] = useState(null);
     const stamp = tl ? tl.updatedAt : 0;
-    useEffect(() => { setRows(toRows(tl)); setAlarm((tl && tl.alarm) || M().DEFAULT_ALARM); }, [stamp]);
+    useEffect(() => { setRows(toRows(tl)); setAlarm((tl && tl.alarm) || M().DEFAULT_ALARM); setAuto(!tl || tl.autoOffer !== false); }, [stamp]);
     const touch = fn => { setRows(fn); setSaved(null); };
     const setName = (id, v) => touch(rs => rs.map(r => r.id === id ? Object.assign({}, r, { name: v }) : r));
     const toggle = (id, d) => touch(rs => rs.map(r => r.id !== id ? r : Object.assign({}, r, { days: r.days.indexOf(d) >= 0 ? r.days.filter(x => x !== d) : r.days.concat([d]) })));
@@ -217,7 +221,7 @@
     const save = async () => {
       setBusy(true);
       try {
-        const ok = await A.saveTourList({ list: rows.map(r => ({ name: r.name, days: r.days })), alarm });
+        const ok = await A.saveTourList({ list: rows.map(r => ({ name: r.name, days: r.days })), alarm, autoOffer: auto });
         setSaved(ok ? 'zentral' : 'lokal');
         U.toast(ok ? 'Touren zentral gespeichert' : 'Nur auf diesem Gerät gespeichert', ok ? {} : { bad: true });
       } finally { setBusy(false); }
@@ -231,6 +235,7 @@
         : html`<p class="muted">Noch keine Tour in der Liste.</p>`}
       <button type="button" class="btn block" id="tour-add" onClick=${add}><${Icon} n="plus" />Tour hinzufügen</button>
       <${Field} id="tl-alarm" label="Alarmzeit" hint="Ab dieser Uhrzeit gelten fehlende Touren als überfällig."><input class="input" id="tl-alarm" type="time" value=${alarm} onInput=${e => { setAlarm(e.target.value); setSaved(null); }} /></${Field}>
+      ${V.Switch ? html`<${V.Switch} id="adm-auto-offer" on=${auto} onChange=${v => { setAuto(v); setSaved(null); }} label="Automatisch ausschreiben zur Alarmzeit" sub="Fehlt eine Tour zur Alarmzeit, wird sie den Fahrern angeboten. Gilt nur für Touren, deren Fahrer ein verknüpftes Konto hat, und nur auf Geräten, auf denen die App offen ist." />` : null}
       <button type="button" class="btn block" id="tl-save" disabled=${busy} onClick=${save}>Touren speichern</button>
       ${saved === 'zentral' ? html`<${Note} tone="ok" icon="check">Touren zentral gespeichert.</${Note}>` : null}
       ${saved === 'lokal' ? html`<${Note} tone="warn" icon="alert">Nur auf diesem Gerät gespeichert. Die Übersicht der anderen Admins zeigt es noch nicht.</${Note}>` : null}
@@ -242,7 +247,8 @@
     const c = s.central;
     const init = () => ({
       label: (c && c.start && c.start.label) || '', address: (c && c.start && c.start.address) || '',
-      perPiece: U.moneyIn(c && c.pay && c.pay.perPiece), min: U.moneyIn(c && c.pay && c.pay.minPerTour), wa: (c && c.contact && c.contact.whatsapp) || ''
+      perPiece: U.moneyIn(c && c.pay && c.pay.perPiece), min: U.moneyIn(c && c.pay && c.pay.minPerTour), wa: (c && c.contact && c.contact.whatsapp) || '',
+      fee: U.moneyIn(c && c.billing && c.billing.feeMonth), pen: U.moneyIn(c && c.billing && c.billing.penalty), bon: U.moneyIn(c && c.billing && c.billing.bonus)
     });
     const [f, setF] = useState(init);
     const [busy, setBusy] = useState(false);
@@ -254,7 +260,7 @@
     const save = async () => {
       setBusy(true);
       try {
-        const ok = await A.saveCentral({ start: { label: f.label.trim(), address: f.address.trim() }, pay: { perPiece: f.perPiece, minPerTour: f.min }, contact: { whatsapp: f.wa.trim() } });
+        const ok = await A.saveCentral({ start: { label: f.label.trim(), address: f.address.trim() }, pay: { perPiece: f.perPiece, minPerTour: f.min }, contact: { whatsapp: f.wa.trim() }, billing: { feeMonth: f.fee, penalty: f.pen, bonus: f.bon } });
         setSaved(ok ? 'zentral' : 'lokal');
         U.toast(ok ? 'Zentral gespeichert' : 'Nur auf diesem Gerät gespeichert', ok ? {} : { bad: true });
       } finally { setBusy(false); }
@@ -267,7 +273,10 @@
         <${Field} id="z-address" label="Startadresse"><input class="input" id="z-address" autocomplete="off" placeholder="z. B. Musterweg 3, 5300 Hallwang" value=${f.address} onInput=${e => set('address', e.target.value)} /></${Field}></section>
       <section class="stack-s" data-guide="zentral-form"><h3 class="h3">Vergütung</h3>
         <div class="row top"><div class="grow"><${Field} id="z-pp" label="Je Stück (€)"><input class="input" id="z-pp" inputmode="decimal" autocomplete="off" placeholder="z. B. 0,50" value=${f.perPiece} onInput=${e => set('perPiece', e.target.value)} /></${Field}></div>
-          <div class="grow"><${Field} id="z-min" label="Mindestbetrag je Tour (€)"><input class="input" id="z-min" inputmode="decimal" autocomplete="off" placeholder="z. B. 40" value=${f.min} onInput=${e => set('min', e.target.value)} /></${Field}></div></div></section>
+          <div class="grow"><${Field} id="z-min" label="Mindestbetrag je Tour (€)"><input class="input" id="z-min" inputmode="decimal" autocomplete="off" placeholder="z. B. 40" value=${f.min} onInput=${e => set('min', e.target.value)} /></${Field}></div></div>
+        <${Field} id="z-fee" label="Softwaregebühr je Monat (€)" hint="Wird jedem Fahrer einmal im Monat abgezogen, wenn er mindestens eine Tour hatte (außer bei „ohne Softwaregebühr“)."><input class="input" id="z-fee" inputmode="decimal" autocomplete="off" placeholder="z. B. 10" value=${f.fee} onInput=${e => set('fee', e.target.value)} /></${Field}>
+        <div class="row top"><div class="grow"><${Field} id="z-pen" label="Notdienst-Pauschale (€)" hint="Abzug beim Verursacher (nicht erschienen)."><input class="input" id="z-pen" inputmode="decimal" autocomplete="off" placeholder="z. B. 20" value=${f.pen} onInput=${e => set('pen', e.target.value)} /></${Field}></div>
+          <div class="grow"><${Field} id="z-bon" label="Zuschlag Übernehmer (€)" hint="Extra für den, der im Notdienst übernimmt."><input class="input" id="z-bon" inputmode="decimal" autocomplete="off" placeholder="z. B. 10" value=${f.bon} onInput=${e => set('bon', e.target.value)} /></${Field}></div></div></section>
       <section class="stack-s"><h3 class="h3">Meldungen</h3>
         <${Field} id="z-wa" label="WhatsApp-Nummer für Meldungen" hint="Mit Landesvorwahl, z. B. +43 660 0000000. Dorthin gehen die Probleme per WhatsApp."><input class="input" id="z-wa" inputmode="tel" autocomplete="off" value=${f.wa} onInput=${e => set('wa', e.target.value)} /></${Field}></section>
       <button type="button" class="btn primary block" id="z-save" disabled=${busy} onClick=${save}>Speichern</button>
@@ -282,6 +291,7 @@
   // ---------- Admin-Bereich ----------
   function Admin({ s }) {
     const open = SEL.openReports(s);
+    const claims = (s.claims || []).length;
     const tab = s.adminTab || 'heute';
     const tabsRef = useRef(null);
     // den gewählten Reiter in die Mitte der Reiterzeile rücken (die Zeile scrollt seitlich, ohne Leiste)
@@ -294,11 +304,13 @@
     const opts = [
       { value: 'heute', label: 'Heute' },
       { value: 'meldungen', label: html`Meldungen${open > 0 ? html`<span class="badge">${open}</span>` : null}` },
+      { value: 'abrechnung', label: 'Abrechnung' },
+      { value: 'fahrer', label: html`Fahrer${claims > 0 ? html`<span class="badge">${claims}</span>` : null}` },
       { value: 'kartei', label: 'Kartei' }, { value: 'produkte', label: 'Produkte' }, { value: 'zentral', label: 'Zentral' }
     ];
     return html`<div class="wrap page stack">
       <div ref=${tabsRef}><${Seg} cls="tabs" label="Admin-Bereich" value=${tab} options=${opts} onChange=${v => A.setAdminTab(v)} /></div>
-      ${tab === 'heute' ? html`<${Heute} s=${s} />` : tab === 'meldungen' ? html`<${Meldungen} s=${s} />` : tab === 'kartei' ? html`<${Kartei} s=${s} admin=${true} />` : tab === 'produkte' ? html`<${V.ProductGrid} s=${s} admin=${true} />` : html`<${Zentral} s=${s} />`}
+      ${tab === 'heute' ? html`<${Heute} s=${s} />` : tab === 'meldungen' ? html`<${Meldungen} s=${s} />` : tab === 'abrechnung' && V.Abrechnung ? html`<${V.Abrechnung} s=${s} />` : tab === 'fahrer' && V.Fahrer ? html`<${V.Fahrer} s=${s} />` : tab === 'kartei' ? html`<${Kartei} s=${s} admin=${true} />` : tab === 'produkte' ? html`<${V.ProductGrid} s=${s} admin=${true} />` : html`<${Zentral} s=${s} />`}
       <button type="button" class="btn small quiet block" id="admin-logout" onClick=${() => A.adminLock()}><${Icon} n="x" size=${22} />Abmelden</button>
     </div>`;
   }

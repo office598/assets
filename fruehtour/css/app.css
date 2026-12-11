@@ -467,3 +467,72 @@ video.vid { width: 100%; max-height: 70vh; border-radius: 12px; background: #000
 /* Sprachwahl */
 .langrow { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .langrow .seg { flex: 1 1 auto; min-width: 0; }
+
+/* ===== Admin 1 ===== */
+/* Schalter (role="switch") */
+.sw { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 14px; border: 2px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); text-align: left; }
+.sw:active { background: var(--surface-2); }
+.sw[disabled] { opacity: .5; pointer-events: none; }
+.sw .swl { display: block; font-family: var(--font-head); font-weight: 600; font-size: 18px; line-height: 1.15; overflow-wrap: anywhere; }
+.sw .sws { display: block; margin-top: 2px; font-size: 14.5px; line-height: 1.25; color: var(--muted); overflow-wrap: anywhere; }
+.sw .swk { position: relative; flex: none; width: 48px; height: 28px; border-radius: 14px; background: var(--line); transition: background .15s; }
+.sw .swk::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .35); transition: transform .15s; }
+.sw[aria-checked="true"] .swk { background: var(--accent); }
+.sw[aria-checked="true"] .swk::after { transform: translateX(20px); background: var(--accent-ink); }
+.field > .lbl { display: block; }
+.seg.compact > button { font-size: 16px; padding: 0 4px; }
+.h4 { margin: 0; font-family: var(--font-head); font-weight: 700; font-size: 18px; line-height: 1.15; }
+.btn.is-off { opacity: .45; pointer-events: none; }
+select.select { appearance: auto; }
+
+/* Heute: Soll-Fahrer, Kontakt, Übergabe */
+.tadm { margin-top: 2px; }
+.plan-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 17px; }
+.plan-line .btn { margin-top: 0; padding: 0 10px; }
+.plan-now { font-size: 17px; font-weight: 600; color: var(--info); }
+.tadm .btn.go { margin-top: 0; }
+.hv { padding: 10px 12px; border-radius: var(--r-ctl); background: var(--surface-2); border-left: 5px solid var(--muted); }
+.hv.st-offen { border-left-color: var(--warn); }
+.hv.st-ausgeschrieben { border-left-color: var(--bad); }
+.hv.st-vergeben { border-left-color: var(--ok); }
+.hv-t { font-family: var(--font-head); font-weight: 700; font-size: 19px; line-height: 1.15; overflow-wrap: anywhere; }
+.hv .btn { margin-top: 0; flex: 1 1 auto; }
+.hv .btn.small { padding: 0 10px; font-size: 16px; }
+.trow .tadm .btn { margin-top: 0; }
+
+/* Listen hochladen */
+.uplist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); overflow: hidden; }
+.upres { padding: 10px 14px; border-top: 1px solid var(--line); }
+.upres:first-child { border-top: 0; }
+.upres .chip { white-space: normal; flex: none; max-width: 52%; }
+.upname { font-family: var(--font-head); font-weight: 600; font-size: 18px; overflow-wrap: anywhere; }
+.upprobs { margin: 6px 0 0; padding-left: 20px; font-size: 16px; overflow-wrap: anywhere; }
+
+/* Fahrer: Einteilung */
+.wdl { flex: none; width: 34px; font-family: var(--font-head); font-weight: 700; font-size: 18px; }
+
+/* Abrechnung */
+.dcard { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 64px; text-align: left; color: inherit; font: inherit; cursor: pointer; padding: 12px 14px; }
+.dcard:active { background: var(--surface-2); }
+.dcard .dn { display: block; font-family: var(--font-head); font-weight: 700; font-size: 21px; line-height: 1.15; overflow-wrap: anywhere; }
+.dcard .ds { display: block; font-size: 15.5px; }
+.dt { flex: none; font-family: var(--font-head); font-weight: 700; font-size: 22px; font-variant-numeric: tabular-nums; align-self: center; }
+.list .item .dt { padding-left: 4px; }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; margin: 0; font-size: 17px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lines { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.lines > li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 16.5px; }
+.lines .ld { flex: none; min-width: 3.4em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lines .lt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lines .la { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lines .la.neg { color: var(--bad); }
+.lines .ib { width: 40px; height: 40px; margin: -4px -8px -4px 0; color: var(--muted); }
+.stext summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; color: var(--accent-text); font-weight: 600; }
+.stext pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-body); font-size: 15.5px; margin: 0 0 8px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--surface-2); }
+
+/* Fahrer-Seite: Abrechnungen im Fahrtenbuch */
+.stmt-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.stmt-m { display: block; font-family: var(--font-head); font-weight: 700; font-size: 20px; line-height: 1.15; }
+.stmt-s { display: block; font-size: 15.5px; }
+.stmt-t { flex: none; font-family: var(--font-head); font-weight: 700; font-size: 24px; font-variant-numeric: tabular-nums; }
