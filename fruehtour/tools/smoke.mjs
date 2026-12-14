@@ -1530,6 +1530,9 @@ async function guideRun(w, h, dark, cfg, label) {
   if (await page.locator('#guide-open, #sample, #guide-card').count()) errs.push('Start zeigt nach der Führung noch „Führung“/„Beispiel-Tour“');
   await page.locator('#menu').click(); await page.waitForTimeout(250);
   await page.locator('#menu-sample').click(); await page.waitForTimeout(400);
+  // es läuft noch eine Tour: erst Rückfrage, dann laden
+  if (!(await page.locator('[role=dialog] button:has-text("Beispiel laden")').count())) errs.push('Beispiel-Tour aus dem Menü ersetzt laufende Tour ohne Rückfrage');
+  else { await page.locator('[role=dialog] button:has-text("Beispiel laden")').click(); await page.waitForTimeout(400); }
   if (!(await page.evaluate(() => { const s = App.store.getState(); return s.screen === 'pruefen' && s.tour && s.tour.sample; }))) errs.push('Menüpunkt „Beispiel-Tour laden“ lädt nichts');
   await page.evaluate(() => { App.actions.discardTour(); App.actions.go('start'); }); await page.waitForTimeout(300);
   await page.locator('#menu').click(); await page.waitForTimeout(250);
