@@ -123,7 +123,7 @@
       text: trMark('Startadresse der Bäckerei, Vergütung je Stück und Mindestbetrag gelten für alle Fahrer. Einen eigenen Satz für einzelne Fahrer legst du unter „Fahrer“ fest.'),
       enter: at('fertig', 'admin', { admin: true, adminTab: 'zentral' }) },
     { ch: trMark('Ende'), title: trMark('Das war die Führung'), target: '',
-      text: trMark('Zum Ausprobieren: am Start „Beispiel-Tour laden“ und einfach durchklicken. Die Führung findest du jederzeit im Menü.'),
+      text: trMark('Zum Ausprobieren: im Menü „Beispiel-Tour laden“ und einfach durchklicken. Dort findest du auch jederzeit die Führung.'),
       enter: at('none', 'start') }
   ];
   const N = STEPS.length;

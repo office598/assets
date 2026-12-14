@@ -30,6 +30,7 @@
       <button type="button" class="btn block" id="menu-fahrtenbuch" onClick=${() => go('fahrtenbuch')}><${Icon} n="book" />${tr('Fahrtenbuch')}</button>
       ${!s.demo && App.sel.mayWrite(s) && s.tourList && s.tourList.list.length ? html`<button type="button" class="btn block" id="menu-giveaway" onClick=${() => { close(); U.showSheet(V.GiveAwaySheet, {}); }}><${Icon} n="door" />${tr('Tour abgeben')}</button>` : null}
       <button type="button" class="btn block" id="menu-settings" onClick=${() => go('einstellungen')}><${Icon} n="settings" />${tr('Einstellungen')}</button>
+      ${s.demo ? null : html`<button type="button" class="btn block" id="menu-sample" onClick=${() => { close(); V.loadSample(s.tour); }}><${Icon} n="list" />${tr('Beispiel-Tour laden')}</button>`}
       <button type="button" class="btn block" id="menu-guide" onClick=${() => { close(); if (!App.guide.start()) U.toast(tr('Warte, bis das Einlesen fertig ist.')); }}><${Icon} n="play" />${tr('Führung')}</button></div></${U.Sheet}>`;
   }
 

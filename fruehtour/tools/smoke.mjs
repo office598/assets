@@ -1525,9 +1525,13 @@ async function guideRun(w, h, dark, cfg, label) {
     if (await page.locator('.guide, [role=dialog]').count()) errs.push('Nach dem Beenden bleibt ein Dialog stehen');
   }
   if ((await wcz()) !== w0) errs.push('Schreibvorgänge oder Claude-Aufrufe während der Führungen');
-  // Einstiege: „Führung ansehen“, Menü
-  await page.locator('#guide-open').click(); await page.waitForSelector('.guide', { timeout: 3000 }).catch(() => errs.push('„Führung ansehen“ öffnet nichts'));
-  await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+  // Einstiege: nach der Führung nur noch im Menü (Start bleibt aufgeräumt), Beispiel-Tour ebenfalls im Menü
+  await page.evaluate(() => App.actions.go('start')); await page.waitForTimeout(250);
+  if (await page.locator('#guide-open, #sample, #guide-card').count()) errs.push('Start zeigt nach der Führung noch „Führung“/„Beispiel-Tour“');
+  await page.locator('#menu').click(); await page.waitForTimeout(250);
+  await page.locator('#menu-sample').click(); await page.waitForTimeout(400);
+  if (!(await page.evaluate(() => { const s = App.store.getState(); return s.screen === 'pruefen' && s.tour && s.tour.sample; }))) errs.push('Menüpunkt „Beispiel-Tour laden“ lädt nichts');
+  await page.evaluate(() => { App.actions.discardTour(); App.actions.go('start'); }); await page.waitForTimeout(300);
   await page.locator('#menu').click(); await page.waitForTimeout(250);
   await page.locator('#menu-guide').click(); await page.waitForSelector('.guide', { timeout: 3000 }).catch(() => errs.push('Menüpunkt „Führung“ öffnet nichts'));
   await page.locator('#guide-close').click(); await page.waitForTimeout(250);

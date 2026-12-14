@@ -721,3 +721,7 @@ Fahrer tragen ihre Vergütung nicht mehr selbst ein. Sie kommt ausschließlich v
 - Auf Start steht in der Karte der aktuellen Tour unter „Tour fortsetzen“ der leise Knopf „Tour löschen“ `#tour-delete`, mit Rückfrage. Bisher ging das nur versteckt über „Neue Liste einlesen“ oder „Stopps von Hand eingeben“.
 - Dahinter steht `App.actions.cancelTour()` (`js/store.js`): Ist die Tour gestartet oder die Beispiel-Tour, macht es dasselbe wie `discardTour()` (Zugestelltes kommt ins Fahrtenbuch, die Beispiel-Tour nicht). Eine nicht gestartete Tour wird ohne Fahrtenbuch und ohne `lastTour` entfernt.
 - Steht die Tour nicht in der Tourenliste (z. B. „Eigene Tour“), löscht das Handy auch seinen eigenen Tagesstand, damit die Zeile in Admin → Heute verschwindet. Bei Touren der Liste bleibt der Stand, sonst würde nach der Alarmzeit fälschlich „nicht erschienen“ ausgeschrieben; den kann der Admin über „Bearbeiten → Tagesstand löschen“ entfernen (11.15).
+
+### 11.17 Aufgeräumte Startseite
+
+- Nach der Führung (angesehen oder „Später“, `settings.guideSeen`) zeigt Start weder „Beispiel-Tour laden“ noch „Führung ansehen“. Beides steht im Menü: „Beispiel-Tour laden“ `#menu-sample` (neu, `V.loadSample(tour)` mit Rückfrage bei laufender Tour) und „Führung“ `#menu-guide`. Neue Geräte sehen weiter die Karte „Führung starten“ und „Beispiel-Tour laden“.

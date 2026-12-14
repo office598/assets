@@ -144,6 +144,11 @@
       </div></${Sheet}>`;
   }
   V.GiveAwaySheet = GiveAwaySheet;
+  // Beispiel-Tour laden (Start für neue Geräte, sonst Menü); eine laufende Tour erst nach Rückfrage ersetzen
+  V.loadSample = async function (tour) {
+    if (tour && !(await U.confirm({ title: tr('Beispiel laden?'), text: tr('Die aktuelle Tour wird vom Gerät gelöscht.'), ok: tr('Beispiel laden'), danger: true }))) return;
+    await App.actions.loadSampleTour(); App.actions.go('pruefen');
+  };
 
   // Karten am Start: Zuordnung, offene Touren, Übernahme, eigene Abgaben
   function DriverBoard({ s }) {
@@ -224,10 +229,7 @@
       if (tour && !(await U.confirm({ title: tr('Neue Tour von Hand?'), text: tr('Die aktuelle Tour wird vom Gerät gelöscht.'), ok: tr('Tour löschen'), danger: true }))) return;
       await A.newEmptyTour(); A.go('pruefen');
     };
-    const sample = async () => {
-      if (tour && !(await U.confirm({ title: tr('Beispiel laden?'), text: tr('Die aktuelle Tour wird vom Gerät gelöscht.'), ok: tr('Beispiel laden'), danger: true }))) return;
-      await A.loadSampleTour(); A.go('pruefen');
-    };
+    const sample = () => V.loadSample(tour);
     const openAdmin = () => { if (s.adminUnlocked || s.demo) A.go('admin'); else U.showSheet(AdminLoginSheet, {}); };
     const openReports = SEL.openReports(s);
     const startGuide = () => { if (!App.guide.start()) U.toast(tr('Warte, bis das Einlesen fertig ist.')); };
@@ -250,9 +252,8 @@
       <div class="stack-s">
         ${tour && read ? html`<button type="button" class="btn block" onClick=${newList}><${Icon} n="camera" />${tr('Neue Liste einlesen')}</button>` : null}
         <button type="button" class="btn block" id="manual" onClick=${manual}><${Icon} n="edit" />${tr('Stopps von Hand eingeben')}</button>
-        <button type="button" class="btn block" id="sample" onClick=${sample}><${Icon} n="list" />${tr('Beispiel-Tour laden')}</button>
+        ${settings.guideSeen && !s.demo ? null : html`<button type="button" class="btn block" id="sample" onClick=${sample}><${Icon} n="list" />${tr('Beispiel-Tour laden')}</button>`}
         ${startUrl ? html`<${NavLink} href=${startUrl} cls="btn go block">${tr('Zur Bäckerei navigieren')}</${NavLink}>` : null}
-        ${s.demo ? null : html`<button type="button" class="btn quiet block" id="guide-open" onClick=${startGuide}><${Icon} n="play" />${tr('Führung ansehen')}</button>`}
       </div>
 
       ${!settings.setupDone ? html`<section class="panel stack-s" aria-labelledby="setup-h">
