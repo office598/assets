@@ -1,0 +1,9 @@
+node_modules/
+
+# Daten bleiben auf dem eigenen Rechner: Datenbanken, Importdateien, Einstellungen, Sitzungsschlüssel
+/daten/
+.env
+
+# Das Vertriebs-Paket einer Branche ist vertraulich; nur die leere Schablone gehört ins Repository
+/branchen/*/vertriebs-paket.md
+!/branchen/vorlage/vertriebs-paket.md
