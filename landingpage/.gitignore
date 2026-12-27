@@ -22,6 +22,7 @@
 
 # Artefakt-Fassung (wird mit `npm run artefakt` erzeugt)
 /artefakt/
+/artefakt-demo/
 
 # misc
 .DS_Store

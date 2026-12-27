@@ -1,7 +1,12 @@
-# Landingpage
+# Landingpage und App-Demo
 
-Einseitige Landingpage auf Deutsch mit einem einzigen Ziel: Hundetrainer und
-Hundeschulen buchen ein Kennenlerngespräch.
+In diesem Ordner liegen zwei Dinge:
+
+1. **Landingpage** (`/`): einseitige Seite auf Deutsch mit einem einzigen Ziel:
+   Hundetrainer und Hundeschulen buchen ein Kennenlerngespräch.
+2. **App-Demo** (`/app` und `/trainer`): klickbarer Prototyp der App für
+   Hundebesitzer und eine einfache Trainer-Ansicht, zum Herzeigen bei
+   Hundetrainern. Mehr dazu im Abschnitt [App-Demo](#app-demo).
 
 Gebaut mit Next.js und Tailwind CSS, als statische Seite exportierbar (kein
 Server nötig).
@@ -16,8 +21,8 @@ npm install
 npm run dev
 ```
 
-Danach im Browser <http://localhost:3000> öffnen. Änderungen an Dateien
-erscheinen sofort.
+Danach im Browser <http://localhost:3000> öffnen, die App-Demo unter
+<http://localhost:3000/app>. Änderungen an Dateien erscheinen sofort.
 
 Weitere Befehle:
 
@@ -27,6 +32,7 @@ Weitere Befehle:
 | `npm run vorschau` | Zeigt den gebauten Ordner `out/` lokal an (nach `npm run build`)  |
 | `npm run bilder`   | Rechnet die Fotos aus `bilder-original/` neu in Web-Größen um     |
 | `npm run artefakt` | Baut die Seite und erzeugt daraus die Vorschau-Fassung `artefakt/` |
+| `npm run artefakt:demo` | Erzeugt App-Demo und Trainer-Ansicht als Fassung zum Weiterleiten (`artefakt-demo/`) |
 | `npm run lint`     | Prüft den Code                                                    |
 
 ## Was du wo änderst
@@ -35,7 +41,7 @@ Weitere Befehle:
 | -------------------------------- | ---------------------------------------------------------- |
 | **Markenname**                   | `src/config/site.ts`, Zeile `name`                         |
 | **Buchungslink** (Calendly, Cal) | `src/config/site.ts`, Zeile `bookingUrl`                   |
-| Name der Beispiel-Hundeschule    | `src/config/site.ts`, Block `exampleSchool`                |
+| Beispiel-Hundeschule (Name, Farbe, Logo) | `src/config/partner.ts`, Eintrag `musterpfote`     |
 | Alle Texte der Startseite        | `src/content/texte.ts`                                     |
 | Inhalte der Handy-Mockups        | `src/components/phone/`                                    |
 | Farben                           | `src/app/globals.css`, Block `@theme`                      |
@@ -87,6 +93,108 @@ gewerblich, Namensnennung nicht vorgeschrieben).
 
 Die Namen der Fotografen ließen sich beim Erstellen nicht automatisch abrufen.
 Wer sie nennen möchte, findet sie über die Bildersuche auf unsplash.com.
+
+## App-Demo
+
+Klickbarer Prototyp zum Herzeigen. **Alles sind Beispieldaten im Code:** keine
+Anmeldung, keine Zahlung, keine echte KI, kein Server. Was jemand in der Demo
+eintippt oder abhakt, bleibt nur im Browser dieses Geräts.
+
+| Adresse                 | Was                                                       |
+| ----------------------- | --------------------------------------------------------- |
+| `/app`                  | Die App für Hundebesitzer, im Namen der Hundeschule       |
+| `/trainer`              | Die Übersicht für die Hundeschule                         |
+| `/app?partner=<name>`   | Dieselbe App für eine andere Hundeschule (siehe unten)    |
+| `/trainer?partner=<name>` | Dieselbe Übersicht für eine andere Hundeschule          |
+
+Der Ablauf in der App: Willkommen → Hundeprofil in fünf Fragen → Gratis-Übung
+zum gewählten Problem → Tagesplan. Unten liegt die Leiste mit Heute, Coach,
+Fortschritt, Shop und Mehr. Abo und Einstellungen sind unter „Mehr“.
+
+Zwei Helfer fürs Vorführen stehen unter **Mehr → Einstellungen**:
+
+- **Beispielverlauf:** zeigt die App so, als wäre der Hund schon drei Wochen
+  dabei (Serie, erledigte Übungen).
+- **Demo zurücksetzen:** löscht Profil, Haken und Chat. Die Demo beginnt wieder
+  beim Willkommen. Praktisch vor dem nächsten Termin.
+
+### Neue Demo für eine Hundeschule anlegen
+
+Alles steht in **einer** Datei: `src/config/partner.ts`. Beispiel für eine
+Hundeschule „Waldpfote“:
+
+1. Einen Block in der Liste `partner` ergänzen. Der Schlüssel vorne (hier
+   `waldpfote`) ist der Name in der Adresse. Erlaubt sind Kleinbuchstaben,
+   Ziffern und Bindestriche.
+
+   ```ts
+   waldpfote: {
+     name: "Hundeschule Waldpfote",   // voller Name
+     kurzname: "Waldpfote",           // für enge Stellen und unter dem App-Symbol
+     trainer: "Anna",                 // Vorname, kommt in den Texten vor
+     farbe: "#3f6b4f",                // Markenfarbe als Hex-Wert
+     logo: "logos/waldpfote.svg",     // oder "" für das Platzhalter-Logo
+   },
+   ```
+
+2. Das Logo (SVG oder PNG, am besten quadratisch) unter
+   `public/logos/waldpfote.svg` ablegen. Ohne Logo `logo: ""` lassen, dann
+   erscheint eine Pfote in der Markenfarbe.
+3. Speichern und aufrufen: `/app?partner=waldpfote` und
+   `/trainer?partner=waldpfote`.
+
+Mehr ist nicht nötig. Aus der einen Farbe leitet die App ihre Töne selbst ab
+(Knöpfe, helle Flächen, Textfarbe) und achtet darauf, dass Schrift darauf
+lesbar bleibt. App-Symbol und die Angaben zum Installieren entstehen beim Bauen
+automatisch aus Name, Farbe und Logo.
+
+Als fertiges zweites Beispiel ist `beispielwiese` eingetragen
+(`/app?partner=beispielwiese`). Welche Hundeschule ohne `?partner=…` erscheint,
+legt `standardPartner` in derselben Datei fest. Jede Hundeschule hat ihren
+eigenen Stand im Browser, die Demos kommen sich nicht in die Quere.
+
+Ein Tippfehler in der Datei (fehlende Farbe, falscher Schlüssel) bricht mit
+einer deutschen Fehlermeldung ab, die die Stelle nennt. Steht in der Adresse
+ein Partner, den es nicht gibt, zeigt die App die Standard-Hundeschule und
+einen Hinweis.
+
+### Als App auf dem Handy ablegen
+
+Die Demo lässt sich wie eine App auf den Startbildschirm legen, mit Namen und
+Symbol der jeweiligen Hundeschule. Sie öffnet sich dann ohne Browserleiste.
+
+- **iPhone:** die Adresse in Safari öffnen, auf „Teilen“ tippen, dann „Zum
+  Home-Bildschirm“.
+- **Android:** in Chrome öffnen, im Menü „App installieren“ oder „Zum
+  Startbildschirm hinzufügen“. Unter **Mehr** bietet die App dafür auch einen
+  eigenen Knopf an, wenn der Browser das unterstützt.
+
+Dafür muss die Seite im Internet unter `https://` erreichbar sein (siehe
+[Veröffentlichen auf Vercel](#veröffentlichen-auf-vercel)). Die Demo braucht
+eine Internetverbindung, einen Offline-Modus hat sie nicht.
+
+### Inhalte der Demo ändern
+
+| Was                                   | Wo                              |
+| ------------------------------------- | ------------------------------- |
+| Hundeschulen (Name, Farbe, Logo)      | `src/config/partner.ts`         |
+| Übungen, Tagespläne, Varianten        | `src/demo/inhalte/uebungen.ts`  |
+| Fragen im Hundeprofil, Lebensphasen   | `src/demo/inhalte/profil.ts`    |
+| Fragen und Antworten des Coachs       | `src/demo/inhalte/coach.ts`     |
+| Produkte, Preise, Abo-Stufen          | `src/demo/inhalte/angebot.ts`   |
+| Zahlen der Trainer-Ansicht            | `src/demo/inhalte/trainer.ts`   |
+| Die Bildschirme selbst                | `src/demo/bildschirme/`         |
+
+### App-Demo zum Weiterleiten (Claude-Artefakt)
+
+`npm run artefakt:demo` erzeugt im Ordner `artefakt-demo/` zwei eigenständige
+Fassungen, `app/` und `trainer/`. Sie laufen als Artefakt auf claude.ai und
+lassen sich von dort als Link teilen und am Handy öffnen. Für eine andere
+Hundeschule: `npm run artefakt:demo -- beispielwiese`.
+
+Unterschiede zur Website: Die Hundeschule steht fest (kein `?partner=…`), es
+gibt keine Installation als App und keinen Link zwischen App und
+Trainer-Ansicht.
 
 ## Vorschau zum Weiterleiten (Claude-Artefakt)
 
@@ -141,3 +249,8 @@ statische Seiten umziehen.
 - Handy-Mockups aus HTML und CSS, keine Bilddateien
 - JavaScript im Browser nur für das Buchungsfenster; die aufklappbaren Fragen
   funktionieren ohne
+- App-Demo (`src/demo`): läuft ganz im Browser, der Stand liegt in
+  `localStorage`, die Bildschirme wechseln über `#…` in der Adresse (so bleibt
+  `?partner=…` erhalten und die Zurück-Taste des Handys funktioniert)
+- App-Symbole und Manifest je Hundeschule erzeugt
+  `src/app/partner/[id]/[datei]/route.ts` beim Bauen

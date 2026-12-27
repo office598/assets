@@ -8,6 +8,7 @@
     "vorschau": "npx --yes serve out",
     "bilder": "node scripts/bilder.mjs",
     "artefakt": "next build && node scripts/artefakt.mjs",
+    "artefakt:demo": "next build && node scripts/artefakt-demo.mjs",
     "lint": "eslint"
   },
   "dependencies": {
@@ -21,6 +22,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "sharp": "^0.35.6",

@@ -38,6 +38,77 @@
 
 @theme inline {
   --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+
+  /* Markenfarbe der Hundeschule in der App-Demo (siehe weiter unten). */
+  --color-marke: var(--marke);
+  --color-marke-dunkel: var(--marke-dunkel);
+  --color-marke-text: var(--marke-text);
+  --color-auf-marke: var(--auf-marke);
+  --color-marke-50: color-mix(in srgb, var(--marke) 7%, white);
+  --color-marke-100: color-mix(in srgb, var(--marke) 16%, white);
+  --color-marke-200: color-mix(in srgb, var(--marke) 30%, white);
+}
+
+/* Bewegungen der App-Demo. */
+@theme {
+  --animate-einblenden: einblenden 0.26s ease-out both;
+  --animate-aufploppen: aufploppen 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+  --animate-konfetti: konfetti 1.2s ease-out both;
+  --animate-tippen: tippen 1.1s ease-in-out infinite;
+  --animate-blatt: blatt 0.26s ease-out both;
+
+  @keyframes einblenden {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes aufploppen {
+    from {
+      opacity: 0;
+      transform: scale(0.5);
+    }
+  }
+  @keyframes konfetti {
+    0% {
+      opacity: 0;
+      transform: translate(0, 0) rotate(0deg) scale(0.5);
+    }
+    12% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translate(var(--kx), var(--ky)) rotate(var(--kr)) scale(1);
+    }
+  }
+  @keyframes tippen {
+    0%,
+    60%,
+    100% {
+      opacity: 0.35;
+      transform: translateY(0);
+    }
+    30% {
+      opacity: 1;
+      transform: translateY(-3px);
+    }
+  }
+  @keyframes blatt {
+    from {
+      opacity: 0;
+      transform: translateY(28px);
+    }
+  }
+}
+
+/* Voreinstellung der Markenfarbe. Je Hundeschule setzt `src/demo/Rahmen.tsx`
+   diese vier Werte aus `src/config/partner.ts` neu. */
+:root {
+  --marke: #ae5b35;
+  --marke-dunkel: #924c2d;
+  --marke-text: #9a4e2d;
+  --auf-marke: #ffffff;
 }
 
 @layer base {
@@ -89,6 +160,40 @@
   /* Pfeil des aufklappbaren FAQ-Eintrags (Safari zeigt sonst ein eigenes Dreieck). */
   summary::-webkit-details-marker {
     display: none;
+  }
+}
+
+/* App-Demo unter /app und /trainer. */
+@layer base {
+  html:has([data-demo]) {
+    scroll-behavior: auto;
+  }
+
+  html:has([data-demo]) body {
+    background: var(--color-sand-200);
+  }
+
+  [data-demo] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  [data-demo] :focus-visible {
+    outline-color: var(--marke-text);
+  }
+
+  [data-demo] ::selection {
+    background: var(--color-marke-200);
+    color: var(--color-ink);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-demo] *,
+    [data-demo] *::before,
+    [data-demo] *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+    }
   }
 }
 

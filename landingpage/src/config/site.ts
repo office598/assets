@@ -1,3 +1,7 @@
+import { partner, standardPartner } from "./partner";
+
+const beispielschule = partner[standardPartner];
+
 /**
  * Zentrale Einstellungen der Seite.
  * Alles, was du später austauschen willst, steht hier an einer Stelle.
@@ -9,11 +13,14 @@ export const site = {
    */
   name: "Rudelwerk",
 
-  /** Erfundene Beispiel-Hundeschule, die in den Handy-Mockups zu sehen ist. */
+  /**
+   * Erfundene Beispiel-Hundeschule, die in den Handy-Mockups zu sehen ist.
+   * Die Angaben stehen in `src/config/partner.ts`.
+   */
   exampleSchool: {
-    name: "Musterpfote",
-    fullName: "Hundeschule Musterpfote",
-    trainer: "Jana",
+    name: beispielschule.kurzname,
+    fullName: beispielschule.name,
+    trainer: beispielschule.trainer,
   },
 
   /**

@@ -12,6 +12,7 @@
 import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stylesheetMitSchrift } from "./artefakt-css.mjs";
 
 const hier = path.dirname(fileURLToPath(import.meta.url));
 const wurzel = path.join(hier, "..");
@@ -82,25 +83,10 @@ if (/(href|src|srcset)="\/(?!\/)/i.test(rumpf)) {
   throw new Error("Im HTML steht noch ein Pfad, der mit / beginnt.");
 }
 
-// Stylesheet samt Schrift einbetten. Die Schrift steht als data:-Adresse direkt
-// im Stylesheet: Als eigene Datei würde sie im abgeschotteten Rahmen eines
-// Artefakts an der Herkunftsprüfung (CORS) scheitern.
+// Stylesheet samt Schrift einbetten (siehe artefakt-css.mjs).
 await rm(ziel, { recursive: true, force: true });
 
-let css = "";
-const schriften = new Map();
-for (const [, href] of start.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) {
-  const datei = path.join(quelle, href);
-  const text = await readFile(datei, "utf8");
-  for (const [, adresse] of text.matchAll(/url\(([^)]+\.woff2)\)/g)) {
-    const schrift = path.resolve(path.dirname(datei), adresse);
-    schriften.set(adresse, (await readFile(schrift)).toString("base64"));
-  }
-  css += text.replace(
-    /url\(([^)]+\.woff2)\)/g,
-    (_, adresse) => `url(data:font/woff2;base64,${schriften.get(adresse)})`,
-  );
-}
+const css = await stylesheetMitSchrift(quelle, start);
 
 await mkdir(path.join(ziel, "bilder"), { recursive: true });
 const fotos = (await readdir(path.join(quelle, "bilder"))).filter((f) =>
