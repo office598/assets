@@ -101,7 +101,7 @@ export const wege = {
     {
       titel: "Eigene App",
       fuer: "Für Trainer mit Community",
-      text: "Eigene App im App Store unter deinem Namen.",
+      text: "Eigene App unter deinem Namen, direkt von deiner Website aufs Handy installierbar.",
     },
     {
       titel: "Dein Bereich",

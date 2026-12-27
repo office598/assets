@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { partner, type PartnerId } from "@/config/partner";
 import { markenfarben } from "./farben";
+import { InstallHinweis } from "./InstallHinweis";
 import { aufWebsite } from "./umgebung";
 
 type Props = {
@@ -94,6 +95,7 @@ export function Rahmen({
             </button>
           </div>
         )}
+        {installierbar && <InstallHinweis partnerId={partnerId} />}
         {children}
       </div>
     </div>

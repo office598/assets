@@ -160,14 +160,24 @@ einen Hinweis.
 
 ### Als App auf dem Handy ablegen
 
-Die Demo lässt sich wie eine App auf den Startbildschirm legen, mit Namen und
-Symbol der jeweiligen Hundeschule. Sie öffnet sich dann ohne Browserleiste.
+Die App kommt nicht in den App Store, sondern wird direkt von der Website
+installiert. Die Demo lässt sich deshalb wie eine App auf den Startbildschirm
+legen, mit Namen und Symbol der jeweiligen Hundeschule. Sie öffnet sich dann
+ohne Browserleiste.
 
-- **iPhone:** die Adresse in Safari öffnen, auf „Teilen“ tippen, dann „Zum
-  Home-Bildschirm“.
-- **Android:** in Chrome öffnen, im Menü „App installieren“ oder „Zum
-  Startbildschirm hinzufügen“. Unter **Mehr** bietet die App dafür auch einen
-  eigenen Knopf an, wenn der Browser das unterstützt.
+Beim ersten Öffnen im Browser zeigt die App oben den Hinweis **App
+installieren**:
+
+- **Android:** mit dem Knopf „Installieren“, sobald der Browser das anbietet
+  (Chrome, Edge). Sonst nennt der Hinweis den Weg über das Browser-Menü („App
+  installieren“ oder „Zum Startbildschirm hinzufügen“).
+- **iPhone:** mit der kurzen Anleitung „Teilen“, dann „Zum Home-Bildschirm“.
+  Einen Installieren-Knopf erlaubt Apple im Browser nicht.
+
+Wer den Hinweis schließt oder die App installiert hat, sieht ihn nicht wieder.
+Dieselbe Anleitung steht dauerhaft unter **Mehr**. In der installierten App
+und in der Trainer-Ansicht erscheint der Hinweis nicht, in der
+Artefakt-Fassung auch nicht, weil sich von dort nichts installieren lässt.
 
 Dafür muss die Seite im Internet unter `https://` erreichbar sein (siehe
 [Veröffentlichen auf Vercel](#veröffentlichen-auf-vercel)). Die Demo braucht
