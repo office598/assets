@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+/* Farben: Waldgrün, Sand, Weiß. "clay" ist nur die Markenfarbe der
+   Beispiel-Hundeschule in den Handy-Mockups. */
+@theme {
+  --color-forest-50: #f2f6f3;
+  --color-forest-100: #e1ebe4;
+  --color-forest-200: #c3d6c9;
+  --color-forest-300: #9bbaa5;
+  --color-forest-400: #6c967b;
+  --color-forest-500: #4a785c;
+  --color-forest-600: #366048;
+  --color-forest-700: #2a4d3a;
+  --color-forest-800: #223e2f;
+  --color-forest-900: #1a3025;
+  --color-forest-950: #0f1d16;
+
+  --color-sand-50: #fbf9f5;
+  --color-sand-100: #f6f1e7;
+  --color-sand-200: #ece3d2;
+  --color-sand-300: #dfd0b5;
+  --color-sand-400: #ccb58f;
+  --color-sand-500: #b0935f;
+  --color-sand-600: #8f7548;
+  --color-sand-700: #6f5b3a;
+  --color-sand-800: #53452e;
+
+  --color-clay-50: #fbf3ee;
+  --color-clay-100: #f5e3d8;
+  --color-clay-200: #ebc7b3;
+  --color-clay-500: #ae5b35;
+  --color-clay-600: #9a4e2d;
+  --color-clay-700: #7f3f26;
+
+  --color-ink: #18231d;
+  --color-ink-soft: #4b5850;
+}
+
+@theme inline {
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  body {
+    background: #ffffff;
+    color: var(--color-ink);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: var(--color-forest-200);
+    color: var(--color-forest-950);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-forest-600);
+    outline-offset: 3px;
+    border-radius: 0.25rem;
+  }
+
+  /* Hintergrund nicht mitscrollen, solange das Buchungsfenster offen ist. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  /* Pfeil des aufklappbaren FAQ-Eintrags (Safari zeigt sonst ein eigenes Dreieck). */
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+/* Waagrechte Mockup-Reihe am Handy: scrollen ohne sichtbare Leiste. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
