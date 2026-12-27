@@ -108,6 +108,7 @@ export function zeichneProtokoll(inhalt: HTMLElement): void {
     h(
       "div",
       { class: "seite" },
+      h("a", { class: "zurueck nur-schmal", href: "#mehr" }, "‹ Mehr"),
       h("h1", {}, "Protokoll"),
       h("p", { class: "einleitung" }, "Wer was wann getan hat – Agenten, Import und du."),
       h("label", { class: "feld schmal", for: "protokoll-agent" }, h("span", {}, "Anzeigen"), wahl),
@@ -410,6 +411,12 @@ export function zeichneMehr(inhalt: HTMLElement): void {
       "div",
       { class: "seite" },
       h("h1", {}, "Mehr"),
+      h(
+        "a",
+        { class: "karte verweis nur-schmal", href: "#protokoll" },
+        h("span", {}, h("strong", {}, "Aktivitätsprotokoll"), h("span", { class: "leise" }, "Wer hat wann was getan")),
+        h("span", { "aria-hidden": "true" }, "›"),
+      ),
       paketKarte,
       importKarte,
       sperrKarte,

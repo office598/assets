@@ -14,6 +14,10 @@ export interface Branche {
   prioritaet_regeln: { A: string; B: string; C: string };
   absender_adresse: string;
   termin_link: string;
+  /** Freiwillig: die Abo-Stufen der Branche, als Vorschläge beim Eintragen von Verkäufen. */
+  stufen: string[];
+  /** Freiwillig: der übliche Umsatzanteil eines Partners in Prozent, als Vorgabe beim Anlegen. */
+  umsatzanteil_partner_prozent: number | null;
 }
 
 export interface PaketEintrag {
@@ -52,6 +56,14 @@ function farbe(wert: unknown, feld: string, ersatz: string): string {
   return wert.toLowerCase();
 }
 
+function prozent(wert: unknown, feld: string): number | null {
+  if (wert === undefined || wert === null || wert === "") return null;
+  if (typeof wert !== "number" || !Number.isFinite(wert) || wert < 0 || wert > 100) {
+    throw new Error(`„${feld}“ muss eine Zahl zwischen 0 und 100 sein.`);
+  }
+  return wert;
+}
+
 function objekt(wert: unknown): Record<string, unknown> {
   return wert && typeof wert === "object" && !Array.isArray(wert) ? (wert as Record<string, unknown>) : {};
 }
@@ -82,6 +94,8 @@ export function pruefeBranche(id: string, roh: unknown): Branche {
     },
     absender_adresse: text(daten.absender_adresse, "absender_adresse"),
     termin_link: text(daten.termin_link, "termin_link"),
+    stufen: liste(daten.stufen, "stufen"),
+    umsatzanteil_partner_prozent: prozent(daten.umsatzanteil_partner_prozent, "umsatzanteil_partner_prozent"),
   };
 }
 

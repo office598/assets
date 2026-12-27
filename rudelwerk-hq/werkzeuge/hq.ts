@@ -18,6 +18,8 @@ import { leseProtokoll, protokolliere } from "../kern/protokoll.ts";
 import { findeSperre, sperre } from "../kern/sperrliste.ts";
 import { AGENTEN, HqFehler, LEAD_STATUS, istAgent } from "../kern/typen.ts";
 import { ladeUmgebung } from "../kern/umgebung.ts";
+import { lesePartnerListe, werteVerkaeufeAus } from "../kern/verkauf.ts";
+import { importiereVerkaufsCsv } from "../kern/verkaufImport.ts";
 
 type Optionen = Record<string, string | undefined>;
 
@@ -101,6 +103,31 @@ const befehle: Record<string, Befehl> = {
         freigaben: leseFreigaben(db, { leadId: id }),
         protokoll: leseProtokoll(db, { leadId: id, limit: 50 }),
       };
+    },
+  },
+  partner: {
+    hilfe: "Die Partner aller Branchen, mit --branche <name> nur die einer Branche.",
+    optionen: ["branche"],
+    lauf: (o) => {
+      const branchen = o.branche ? [ladePaket(o.branche).id] : listePakete().filter((paket) => paket.gueltig).map((paket) => paket.id);
+      const partner = branchen.flatMap((branche) => lesePartnerListe(branche));
+      return { anzahl: partner.length, partner };
+    },
+  },
+  verkaeufe: {
+    hilfe: "Verkaufszahlen über alle Branchen. Filter: --branche, --stufe, --von und --bis (Datum), --partner N (mit --branche).",
+    optionen: ["branche", "stufe", "von", "bis", "partner"],
+    lauf: (o) => {
+      if (o.partner && !o.branche) throw new HqFehler("eingabe", "--partner braucht auch --branche.");
+      const auswertung = werteVerkaeufeAus({
+        branche: o.branche,
+        stufe: o.stufe,
+        von: o.von,
+        bis: o.bis,
+        partner_id: o.partner ? nummer(o.partner, "partner") : undefined,
+      });
+      const { auswahl: _auswahl, partner: _partner, ...zahlen } = auswertung;
+      return zahlen;
     },
   },
   "sperrliste-pruefen": {
@@ -260,6 +287,16 @@ const befehle: Record<string, Befehl> = {
       const paket = aktivesPaket();
       const ergebnis = importiereCsv(datenbank(paket), fs.readFileSync(datei, "utf8"));
       return { paket, ...ergebnis };
+    },
+  },
+  "verkauf-import": {
+    hilfe: "Partner oder Verkäufe aus einer CSV-Datei eintragen (nur für dich, nicht für Agenten): verkauf-import <datei.csv>.",
+    optionen: [],
+    lauf: (_o, rest) => {
+      const datei = rest[0];
+      if (!datei) throw new HqFehler("eingabe", "Gib die CSV-Datei an: verkauf-import <datei.csv>.");
+      if (!fs.existsSync(datei)) throw new HqFehler("eingabe", `Die Datei ${datei} gibt es nicht.`);
+      return { ...importiereVerkaufsCsv(fs.readFileSync(datei, "utf8"), aktivesPaket()) };
     },
   },
   pakete: {

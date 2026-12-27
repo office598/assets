@@ -196,3 +196,110 @@ test("Mit Passwort: ohne Anmeldung nichts, mit Anmeldung alles", async () => {
   for (let i = 0; i < 9; i++) await anmelden("falsch");
   assert.equal((await anmelden("sehr-geheim")).status, 429);
 });
+
+test("Partner und Verkäufe: eintragen, auswerten, ändern, löschen", async () => {
+  // Das Paket „beispiel“ bringt 50 % als Vorgabe mit, „zweite“ nicht.
+  const partner = await rufe("/api/partner", "POST", { branche: "beispiel", name: "Partner Web", variante: "A", start: "1.12.2026" });
+  assert.equal(partner.status, 200, partner.text);
+  assert.equal(partner.json.partner.anteil_partner_prozent, 50);
+  assert.equal(partner.json.partner.start, "2026-12-01");
+  const id = partner.json.partner.id;
+  assert.equal((await rufe("/api/partner", "POST", { branche: "zweite", name: "Fern", variante: "B" })).json.code, "eingabe");
+  const fern = await rufe("/api/partner", "POST", { branche: "zweite", name: "Fern", variante: "B", anteil_partner_prozent: "60" });
+  assert.equal(fern.status, 200, fern.text);
+  assert.equal((await rufe("/api/partner", "POST", { branche: "gibtsnicht", name: "X", variante: "A" })).json.code, "paket_unbekannt");
+  assert.equal((await rufe("/api/partner", "POST", { branche: "beispiel", name: "partner web", variante: "A" })).json.code, "doppelt");
+
+  const verkauf = await rufe("/api/verkaeufe", "POST", {
+    branche: "beispiel",
+    partner_id: String(id),
+    stufe: "Basis",
+    ereignis: "Kauf",
+    anzahl: "3",
+    brutto: "21,00",
+    gebuehr: "1,20",
+    datum: "2026-12-10",
+    zahlungsanbieter: "Anbieter",
+    externe_id: "web_1",
+  });
+  assert.equal(verkauf.status, 200, verkauf.text);
+  assert.equal(verkauf.json.verkauf.netto_cent, 1980);
+  assert.equal(verkauf.json.verkauf.unser_anteil_cent, 990);
+  assert.equal(verkauf.json.verkauf.herkunft, "dashboard");
+  await rufe("/api/verkaeufe", "POST", { branche: "zweite", partner_id: String(fern.json.partner.id), stufe: "Gold", ereignis: "Kauf", brutto: "100", datum: "2026-11-05" });
+  assert.equal((await rufe("/api/verkaeufe", "POST", { branche: "beispiel", partner_id: String(id), stufe: "Basis", ereignis: "Kauf", brutto: "7", externe_id: "web_1" })).json.code, "doppelt");
+  assert.equal((await rufe("/api/verkaeufe", "POST", { branche: "beispiel", partner_id: "999", stufe: "Basis", ereignis: "Kauf", brutto: "7" })).status, 404);
+  assert.equal((await rufe("/api/verkaeufe", "POST", { branche: "beispiel", partner_id: String(id), stufe: "Basis", ereignis: "Kauf", brutto: "sieben" })).status, 400);
+
+  const dezember = "/api/verkaeufe?heute=2026-12-27&von=2026-12-01&bis=2026-12-31";
+  const alle = (await rufe(dezember)).json;
+  assert.equal(alle.gesamt.umsatz_cent, 2100);
+  assert.equal(alle.gesamt.partner_aktiv, 2);
+  assert.equal(alle.gesamt.aktive_abos, 4, "drei im Dezember, eines aus dem November");
+  assert.equal(alle.verlauf.length, 12);
+  assert.equal(alle.verlauf.at(-2).umsatz_cent, 10000);
+  assert.deepEqual(alle.auswahl.branchen.map((eintrag: any) => [eintrag.id, eintrag.umsatzanteil_partner_prozent]), [
+    ["beispiel", 50],
+    ["zweite", null],
+  ]);
+  assert.deepEqual(alle.auswahl.branchen[0].stufen, ["Basis", "Club"]);
+  assert.ok(alle.auswahl.leads.every((lead: any) => lead.branche && lead.id && lead.name));
+  assert.equal(alle.auswahl.aktive_branche, "beispiel");
+
+  assert.equal((await rufe(`${dezember}&branche=zweite`)).json.gesamt.umsatz_cent, 0);
+  assert.equal((await rufe("/api/verkaeufe?heute=2026-12-27&branche=zweite")).json.gesamt.umsatz_cent, 10000);
+  assert.equal((await rufe(`${dezember}&partner=beispiel:${id}`)).json.gesamt.umsatz_cent, 2100);
+  assert.equal((await rufe(`${dezember}&stufe=Gold`)).json.gesamt.umsatz_cent, 0);
+  assert.equal((await rufe(`${dezember}&partner=ohne-nummer`)).status, 400);
+  assert.equal((await rufe(`${dezember}&branche=gibtsnicht`)).json.code, "paket_unbekannt");
+  assert.equal((await rufe("/api/verkaeufe?von=irgendwann")).status, 400);
+
+  const pausiert = await rufe(`/api/partner/beispiel/${id}`, "PATCH", { status: "pausiert" });
+  assert.equal(pausiert.json.partner.status, "pausiert");
+  assert.equal(pausiert.json.partner.name, "Partner Web");
+  assert.equal((await rufe(dezember)).json.gesamt.partner_aktiv, 1);
+
+  assert.equal((await rufe(`/api/partner/beispiel/${id}`, "DELETE")).json.code, "hat_verkaeufe");
+  assert.equal((await rufe(`/api/verkaeufe/beispiel/${verkauf.json.verkauf.id}`, "DELETE")).status, 200);
+  assert.equal((await rufe(`/api/verkaeufe/beispiel/${verkauf.json.verkauf.id}`, "DELETE")).status, 404);
+  assert.equal((await rufe(`/api/partner/beispiel/${id}`, "DELETE")).status, 200);
+  assert.equal((await rufe(dezember)).json.gesamt.umsatz_cent, 0);
+
+  // Alles steht im Protokoll der jeweiligen Branche.
+  const protokoll = (await rufe("/api/protokoll")).json.protokoll.map((zeile: any) => zeile.aktion);
+  for (const aktion of ["Partner angelegt", "Verkauf eingetragen", "Partner geändert", "Verkauf gelöscht", "Partner gelöscht"]) {
+    assert.ok(protokoll.includes(aktion), `${aktion} fehlt im Protokoll`);
+  }
+});
+
+test("Partner und Verkäufe aus CSV, Vorlagen, Schutz", async () => {
+  const partner = await rufe("/api/verkaeufe/import", "POST", { csv: "Name;Variante;Umsatzanteil Partner in Prozent\nCSV Eins;A;\nCSV Zwei;B;40\n" });
+  assert.equal(partner.status, 200, partner.text);
+  assert.deepEqual([partner.json.ergebnis.art, partner.json.ergebnis.angelegt], ["partner", 2]);
+  const verkaeufe = await rufe("/api/verkaeufe/import", "POST", {
+    csv: "Partner,Stufe,Ereignis,Anzahl,Betrag brutto,Datum,Externe ID\nCSV Zwei,Basis,Kauf,2,14,2026-12-02,csv_1\nCSV Zwei,Basis,Kauf,2,14,2026-12-02,csv_1\n",
+  });
+  assert.deepEqual([verkaeufe.json.ergebnis.art, verkaeufe.json.ergebnis.angelegt, verkaeufe.json.ergebnis.doppelt.length], ["verkaeufe", 1, 1]);
+  const zahlen = (await rufe("/api/verkaeufe?heute=2026-12-27&von=2026-12-01&bis=2026-12-31&branche=beispiel")).json;
+  assert.equal(zahlen.gesamt.umsatz_cent, 1400);
+  assert.equal(zahlen.gesamt.unser_anteil_cent, 840, "60 % für uns bei 40 % Partneranteil");
+  assert.equal((await rufe("/api/verkaeufe/import", "POST", { csv: "Name,Ort\nA,B\n" })).status, 400);
+
+  const vorlage = await rufe("/api/vorlagen/partner.csv");
+  assert.equal(vorlage.status, 200);
+  assert.match(vorlage.kopf.get("content-disposition") ?? "", /attachment; filename="partner.csv"/);
+  assert.match(vorlage.text, /Name;Branche;Variante;Lead;Start;Umsatzanteil Partner in Prozent;Status;Notiz/);
+  // Die eigene Vorlage lässt sich wieder einlesen.
+  const zurueck = await rufe("/api/verkaeufe/import", "POST", { csv: `${vorlage.text}Aus Vorlage;;A;;;50;;\n` });
+  assert.equal(zurueck.json.ergebnis.angelegt, 1, zurueck.text);
+  const verkaufsVorlage = await rufe("/api/vorlagen/verkaeufe.csv");
+  const eingelesen = await rufe("/api/verkaeufe/import", "POST", { csv: `${verkaufsVorlage.text}Aus Vorlage;;Basis;Anbieter;Kauf;1;7,00;0,40;;;;03.12.2026;vorlage_1;\n` });
+  assert.deepEqual([eingelesen.json.ergebnis.art, eingelesen.json.ergebnis.angelegt], ["verkaeufe", 1], eingelesen.text);
+  assert.equal((await rufe("/api/vorlagen/geheim.csv")).status, 404);
+
+  const fremd = await rufe("/api/verkaeufe", "POST", { branche: "beispiel", partner_id: "1", stufe: "Basis", ereignis: "Kauf", brutto: "7" }, { Origin: "https://boese.example" });
+  assert.equal(fremd.status, 403);
+  for (const pfad of ["/api/verkaeufe", "/api/vorlagen/partner.csv"]) {
+    assert.equal((await fetch(basisGeschuetzt + pfad, { redirect: "manual" })).status, 401, pfad);
+  }
+});

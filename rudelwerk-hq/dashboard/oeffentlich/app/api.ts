@@ -1,4 +1,13 @@
-import type { ImportErgebnis, LeadAnsicht, Protokollzeile, Sperreintrag, Uebersicht } from "./typen.ts";
+import type {
+  ImportErgebnis,
+  LeadAnsicht,
+  Partner,
+  Protokollzeile,
+  Sperreintrag,
+  Uebersicht,
+  VerkaufAnsicht,
+  VerkaufImportErgebnis,
+} from "./typen.ts";
 
 /** Fehler mit der Meldung des Servers, so wie sie angezeigt werden kann. */
 export class ApiFehler extends Error {
@@ -52,4 +61,13 @@ export const api = {
   sperre: (eintrag: string, grund: string) => rufe<{ sperrliste: Sperreintrag[] }>("POST", "/api/sperrliste", { eintrag, grund }),
   entsperre: (id: number) => rufe<{ sperrliste: Sperreintrag[] }>("DELETE", `/api/sperrliste/${id}`),
   importiere: (csv: string) => rufe<{ ergebnis: ImportErgebnis }>("POST", "/api/import", { csv }),
+
+  verkaeufe: (filter: Record<string, string>) => rufe<VerkaufAnsicht>("GET", `/api/verkaeufe?${new URLSearchParams(filter)}`),
+  trageVerkaufEin: (eingabe: Record<string, string>) => rufe<{ ok: true }>("POST", "/api/verkaeufe", eingabe),
+  loescheVerkauf: (branche: string, id: number) => rufe<{ ok: true }>("DELETE", `/api/verkaeufe/${encodeURIComponent(branche)}/${id}`),
+  legePartnerAn: (eingabe: Record<string, string>) => rufe<{ partner: Partner }>("POST", "/api/partner", eingabe),
+  aenderePartner: (branche: string, id: number, eingabe: Record<string, string>) =>
+    rufe<{ partner: Partner }>("PATCH", `/api/partner/${encodeURIComponent(branche)}/${id}`, eingabe),
+  loeschePartner: (branche: string, id: number) => rufe<{ ok: true }>("DELETE", `/api/partner/${encodeURIComponent(branche)}/${id}`),
+  importiereVerkaeufe: (csv: string) => rufe<{ ergebnis: VerkaufImportErgebnis }>("POST", "/api/verkaeufe/import", { csv }),
 };

@@ -49,6 +49,8 @@ const PFADE: Record<string, string> = {
   freigaben: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm-1.2 12.6-3.4-3.4 1.4-1.4 2 2 4.6-4.6 1.4 1.4z",
   protokoll: "M5 6h14v2H5zM5 11h14v2H5zM5 16h9v2H5z",
   kennzahlen: "M5 20V10h3v10zM10.5 20V4h3v16zM16 20v-7h3v7z",
+  verkaeufe: "M8 8V7a4 4 0 0 1 8 0v1h3.2l.8 12H4l.8-12zm2 0h4V7a2 2 0 0 0-4 0z",
+  plus: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
   mehr: "M6 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z",
   brief: "M3 6h18v12H3zm2 2v.4l7 4.4 7-4.4V8l-7 4.4z",
   schliessen: "M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z",

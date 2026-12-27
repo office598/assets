@@ -3,13 +3,16 @@ import { zeichneFreigaben, zeichneKennzahlen, zeichneMehr, zeichneProtokoll } fr
 import { brettBeschaeftigt, zeichneBrett, zeichneLeads } from "./brett.ts";
 import { h, setze, symbol } from "./dom.ts";
 import { leadOffen, oeffneLead, schliesseLead, setzeSchliessHoerer } from "./lead.ts";
+import { zeichneVerkaeufe } from "./verkaeufe.ts";
 import { beiAenderung, frischeAuf, lade, zustand } from "./zustand.ts";
 
 const ANSICHTEN = [
   { id: "leads", name: "Leads", zeichne: zeichneLeads },
   { id: "freigaben", name: "Freigaben", zeichne: zeichneFreigaben },
-  { id: "protokoll", name: "Protokoll", zeichne: zeichneProtokoll },
+  { id: "verkaeufe", name: "Verkäufe", zeichne: zeichneVerkaeufe },
   { id: "kennzahlen", name: "Kennzahlen", zeichne: zeichneKennzahlen },
+  // Am Handy steht das Protokoll nicht in der Leiste unten, sondern unter „Mehr“.
+  { id: "protokoll", name: "Protokoll", zeichne: zeichneProtokoll },
   { id: "mehr", name: "Mehr", zeichne: zeichneMehr },
 ] as const;
 type AnsichtId = (typeof ANSICHTEN)[number]["id"];
@@ -32,7 +35,7 @@ function baueRahmen(): void {
     ANSICHTEN.map((eintrag) => {
       const link = h(
         "a",
-        { href: `#${eintrag.id}` },
+        { href: `#${eintrag.id}`, class: eintrag.id === "protokoll" ? "nur-breit" : "" },
         h("span", { class: "nav-symbol" }, symbol(eintrag.id, 22), eintrag.id === "freigaben" ? freigabeZahl : null),
         h("span", { class: "nav-name" }, eintrag.name),
       );
@@ -57,6 +60,8 @@ function zeichneRahmen(): void {
     if (id === ansicht) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  // Am Handy liegt das Protokoll unter „Mehr“: dort bleibt „Mehr“ hervorgehoben.
+  navLinks.get("mehr")?.classList.toggle("darunter", ansicht === "protokoll");
 }
 
 /** Zeichnet den gewählten Bereich ganz neu. */

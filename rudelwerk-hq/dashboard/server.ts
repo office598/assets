@@ -24,8 +24,10 @@ import { agentenOrdner, datenOrdner, wurzel } from "../kern/pfade.ts";
 import { ladeUmgebung } from "../kern/umgebung.ts";
 import { leseProtokoll } from "../kern/protokoll.ts";
 import { entsperre, leseSperrliste, sperre } from "../kern/sperrliste.ts";
-import { AGENTEN, GRENZEN, HqFehler, LEAD_STATUS, NACHRICHT_STATUS } from "../kern/typen.ts";
+import { AGENTEN, GRENZEN, HqFehler, LEAD_STATUS, NACHRICHT_STATUS, PARTNER_STATUS, VERKAUF_EREIGNISSE } from "../kern/typen.ts";
 import type { NachrichtStatus } from "../kern/typen.ts";
+import { aenderePartner, legePartnerAn, loeschePartner, loescheVerkauf, trageVerkaufEin, werteVerkaeufeAus } from "../kern/verkauf.ts";
+import { importiereVerkaufsCsv } from "../kern/verkaufImport.ts";
 import { lesbarAuf, zeichneIcon } from "./icon.ts";
 
 const OEFFENTLICH = path.join(wurzel, "dashboard", "oeffentlich");
@@ -247,6 +249,50 @@ function uebersicht(anmeldung: boolean): unknown {
   };
 }
 
+/**
+ * Verkäufe über alle Branchen. „partner“ kommt als „<branche>:<nummer>“, weil
+ * jede Branche ihre Partner selbst zählt.
+ */
+function verkaufsAnsicht(suche: URLSearchParams): unknown {
+  let branche = suche.get("branche") || undefined;
+  let partnerId: number | undefined;
+  const partner = suche.get("partner");
+  if (partner) {
+    const trenner = partner.lastIndexOf(":");
+    if (trenner < 1) throw new HqFehler("eingabe", "Der Partner wird als „branche:nummer“ angegeben.");
+    branche = partner.slice(0, trenner);
+    partnerId = nummer(partner.slice(trenner + 1));
+  }
+  const auswertung = werteVerkaeufeAus({
+    branche,
+    partner_id: partnerId,
+    stufe: suche.get("stufe") || undefined,
+    von: suche.get("von") || undefined,
+    bis: suche.get("bis") || undefined,
+    heute: suche.get("heute") || undefined,
+  });
+  // Für das Formular „Partner anlegen“: die Leads jeder Branche zum Verknüpfen.
+  const leads = auswertung.auswahl.branchen.flatMap((eintrag) =>
+    leseLeads(datenbank(eintrag.id)).map((lead) => ({ branche: eintrag.id, id: lead.id, name: lead.name, marke: lead.marke })),
+  );
+  let aktiv: string | null = null;
+  try {
+    aktiv = aktivesPaket();
+  } catch {
+    aktiv = null;
+  }
+  // Stufen und übliche Umsatzteilung kommen aus dem jeweiligen Paket.
+  const branchen = auswertung.auswahl.branchen.map((eintrag) => {
+    const paket = ladePaket(eintrag.id);
+    return { ...eintrag, stufen: paket.stufen, umsatzanteil_partner_prozent: paket.umsatzanteil_partner_prozent };
+  });
+  return {
+    ok: true,
+    ...auswertung,
+    auswahl: { ...auswertung.auswahl, branchen, leads, partner_status: PARTNER_STATUS, ereignisse: VERKAUF_EREIGNISSE, aktive_branche: aktiv },
+  };
+}
+
 function leadAnsicht(db: Datenbank, id: number): unknown {
   return {
     ok: true,
@@ -350,6 +396,27 @@ function sendeOeffentliches(pfad: string, antwort: Antwort): boolean {
   return false;
 }
 
+/** Kopfzeilen der CSV-Vorlagen für Partner und Verkäufe. */
+const VORLAGEN: Record<string, string[]> = {
+  "partner.csv": ["Name", "Branche", "Variante", "Lead", "Start", "Umsatzanteil Partner in Prozent", "Status", "Notiz"],
+  "verkaeufe.csv": [
+    "Partner",
+    "Branche",
+    "Stufe",
+    "Zahlungsanbieter",
+    "Ereignis",
+    "Anzahl",
+    "Betrag brutto",
+    "Zahlungsgebühr",
+    "Netto",
+    "Anteil Partner",
+    "Unser Anteil",
+    "Datum",
+    "Externe ID",
+    "Notiz",
+  ],
+};
+
 // ---------- Schnittstelle für die Oberfläche ----------
 
 async function bearbeiteApi(
@@ -370,6 +437,46 @@ async function bearbeiteApi(
     delete process.env.HQ_PAKET;
     waehlePaket(text(eingabe.id) ?? "");
     return sendeJson(antwort, 200, uebersicht(anmeldung));
+  }
+
+  // Partner und Verkäufe: über alle Branchen, darum vor der Wahl der einen Datenbank.
+  if (pfad === "/api/verkaeufe" && methode === "GET") return sendeJson(antwort, 200, verkaufsAnsicht(suche));
+  if (pfad === "/api/verkaeufe" && methode === "POST") {
+    const eingabe = await leseJson(anfrage);
+    const branche = text(eingabe.branche) ?? "";
+    const verkauf = gemeinsam(datenbank(branche), () => trageVerkaufEin(branche, eingabe, { agent: MENSCH }));
+    return sendeJson(antwort, 200, { ok: true, verkauf });
+  }
+  if (teile[0] === "vorlagen" && teile.length === 2 && methode === "GET") {
+    const kopf = VORLAGEN[teile[1]];
+    if (!kopf) throw new HqFehler("nicht_gefunden", "Diese Vorlage gibt es nicht.");
+    // Mit Strichpunkt und Kennung am Anfang, damit Excel die Umlaute richtig liest.
+    return sende(antwort, 200, "text/csv; charset=utf-8", `\uFEFF${kopf.join(";")}\r\n`, {
+      "Content-Disposition": `attachment; filename="${teile[1]}"`,
+    });
+  }
+  if (pfad === "/api/verkaeufe/import" && methode === "POST") {
+    const eingabe = await leseJson(anfrage, 5_000_000);
+    return sendeJson(antwort, 200, { ok: true, ergebnis: importiereVerkaufsCsv(text(eingabe.csv) ?? "", aktivesPaket()) });
+  }
+  if (teile[0] === "verkaeufe" && teile.length === 3 && methode === "DELETE") {
+    gemeinsam(datenbank(teile[1]), () => loescheVerkauf(teile[1], nummer(teile[2]), { agent: MENSCH }));
+    return sendeJson(antwort, 200, { ok: true });
+  }
+  if (pfad === "/api/partner" && methode === "POST") {
+    const eingabe = await leseJson(anfrage);
+    const branche = text(eingabe.branche) ?? "";
+    const partner = gemeinsam(datenbank(branche), () => legePartnerAn(branche, eingabe, { agent: MENSCH }));
+    return sendeJson(antwort, 200, { ok: true, partner });
+  }
+  if (teile[0] === "partner" && teile.length === 3 && methode === "PATCH") {
+    const eingabe = await leseJson(anfrage);
+    const partner = gemeinsam(datenbank(teile[1]), () => aenderePartner(teile[1], nummer(teile[2]), eingabe, { agent: MENSCH }));
+    return sendeJson(antwort, 200, { ok: true, partner });
+  }
+  if (teile[0] === "partner" && teile.length === 3 && methode === "DELETE") {
+    gemeinsam(datenbank(teile[1]), () => loeschePartner(teile[1], nummer(teile[2]), { agent: MENSCH }));
+    return sendeJson(antwort, 200, { ok: true });
   }
 
   const db = datenbank();

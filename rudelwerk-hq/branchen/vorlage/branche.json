@@ -14,5 +14,7 @@
     "C": ""
   },
   "absender_adresse": "",
-  "termin_link": ""
+  "termin_link": "",
+  "stufen": [],
+  "umsatzanteil_partner_prozent": null
 }

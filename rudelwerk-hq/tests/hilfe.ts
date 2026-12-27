@@ -3,8 +3,9 @@ import os from "node:os";
 import path from "node:path";
 
 /** Inhalt einer gültigen branche.json für Tests, ohne Bezug zu einer echten Branche. */
-export function beispielBranche(markenname: string): string {
+export function beispielBranche(markenname: string, zusatz: Record<string, unknown> = {}): string {
   return JSON.stringify({
+    ...zusatz,
     markenname,
     farben: { primaer: "#2a4d3a", akzent: "#b0935f", hintergrund: "#fbf9f5" },
     zielgruppe: "Beispielbetriebe",
@@ -27,7 +28,9 @@ export function testUmgebung(pakete: string[] = ["beispiel"]): { ordner: string;
   fs.mkdirSync(daten, { recursive: true });
   for (const id of [...pakete, "vorlage"]) {
     fs.mkdirSync(path.join(branchen, id), { recursive: true });
-    fs.writeFileSync(path.join(branchen, id, "branche.json"), beispielBranche(id === "vorlage" ? "" : `Marke ${id}`));
+    // Die Pakete „erste“ und „beispiel“ bringen eine Vorgabe für den Umsatzanteil mit, die anderen nicht.
+    const zusatz = id === "erste" || id === "beispiel" ? { umsatzanteil_partner_prozent: 50, stufen: ["Basis", "Club"] } : {};
+    fs.writeFileSync(path.join(branchen, id, "branche.json"), beispielBranche(id === "vorlage" ? "" : `Marke ${id}`, zusatz));
     fs.writeFileSync(path.join(branchen, id, "vertriebs-paket.md"), "");
   }
   process.env.HQ_BRANCHEN = branchen;

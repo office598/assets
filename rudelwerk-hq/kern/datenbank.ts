@@ -3,7 +3,16 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { aktivesPaket, ladePaket } from "./pakete.ts";
 import { datenOrdner } from "./pfade.ts";
-import { FREIGABE_STATUS, LEAD_STATUS, NACHRICHT_ARTEN, NACHRICHT_STATUS, PRIORITAETEN } from "./typen.ts";
+import {
+  FREIGABE_STATUS,
+  LEAD_STATUS,
+  NACHRICHT_ARTEN,
+  NACHRICHT_STATUS,
+  PARTNER_STATUS,
+  PARTNER_VARIANTEN,
+  PRIORITAETEN,
+  VERKAUF_EREIGNISSE,
+} from "./typen.ts";
 
 export type Datenbank = DatabaseSync;
 
@@ -78,6 +87,44 @@ CREATE TABLE IF NOT EXISTS blocklist (
   grund TEXT NOT NULL DEFAULT '',
   datum TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS partners (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  branche TEXT NOT NULL,
+  variante TEXT NOT NULL CHECK (variante IN (${werte(PARTNER_VARIANTEN)})),
+  lead_id INTEGER REFERENCES leads (id) ON DELETE SET NULL,
+  start TEXT NOT NULL DEFAULT '',
+  anteil_partner_prozent REAL NOT NULL CHECK (anteil_partner_prozent BETWEEN 0 AND 100),
+  status TEXT NOT NULL DEFAULT 'aktiv' CHECK (status IN (${werte(PARTNER_STATUS)})),
+  notiz TEXT NOT NULL DEFAULT '',
+  erstellt TEXT NOT NULL,
+  geaendert TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS partners_name ON partners (name COLLATE NOCASE);
+
+CREATE TABLE IF NOT EXISTS sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  partner_id INTEGER NOT NULL REFERENCES partners (id) ON DELETE RESTRICT,
+  branche TEXT NOT NULL,
+  stufe TEXT NOT NULL,
+  zahlungsanbieter TEXT NOT NULL DEFAULT '',
+  ereignis TEXT NOT NULL CHECK (ereignis IN (${werte(VERKAUF_EREIGNISSE)})),
+  anzahl INTEGER NOT NULL DEFAULT 1 CHECK (anzahl > 0),
+  brutto_cent INTEGER NOT NULL DEFAULT 0,
+  gebuehr_cent INTEGER NOT NULL DEFAULT 0,
+  netto_cent INTEGER NOT NULL DEFAULT 0,
+  anteil_partner_cent INTEGER NOT NULL DEFAULT 0,
+  unser_anteil_cent INTEGER NOT NULL DEFAULT 0,
+  datum TEXT NOT NULL,
+  externe_id TEXT,
+  herkunft TEXT NOT NULL DEFAULT '',
+  notiz TEXT NOT NULL DEFAULT '',
+  erstellt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sales_datum ON sales (datum);
+CREATE INDEX IF NOT EXISTS sales_partner ON sales (partner_id);
+CREATE UNIQUE INDEX IF NOT EXISTS sales_externe_id ON sales (externe_id) WHERE externe_id IS NOT NULL;
 `;
 
 const offen = new Map<string, DatabaseSync>();

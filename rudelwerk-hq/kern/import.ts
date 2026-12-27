@@ -20,7 +20,7 @@ export interface ImportErgebnis {
 type Spalte = keyof LeadEingabe | "kontaktweg";
 
 /** Vereinfacht eine Überschrift: klein, ohne Akzente und Sonderzeichen. */
-function vereinfache(ueberschrift: string): string {
+export function vereinfache(ueberschrift: string): string {
   return ueberschrift
     .toLowerCase()
     .replace(/ä/g, "ae")

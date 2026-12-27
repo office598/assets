@@ -6,7 +6,11 @@
     "hintergrund": "#fbf9f5"
   },
   "zielgruppe": "Hundetrainer und Hundeschulen in Österreich, Deutschland und der Schweiz, die schon online aktiv sind: mit Online-Kursen, YouTube, Instagram oder Podcast. Belohnungsbasiertes, tierschutzkonformes Training.",
-  "laender": ["Österreich", "Deutschland", "Schweiz"],
+  "laender": [
+    "Österreich",
+    "Deutschland",
+    "Schweiz"
+  ],
   "suchbegriffe": [
     "Online-Hundeschule",
     "Hundetraining Online-Kurs",
@@ -23,5 +27,10 @@
     "C": "Sehr groß, an ein Franchise gebunden oder eng mit einem Wettbewerber verbunden. Erst später ansprechen."
   },
   "absender_adresse": "",
-  "termin_link": ""
+  "termin_link": "",
+  "stufen": [
+    "Basis",
+    "Club",
+    "Coaching"
+  ]
 }

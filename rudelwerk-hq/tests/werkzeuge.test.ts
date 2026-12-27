@@ -141,3 +141,44 @@ test("Import, Pakete und Paketwechsel", () => {
   assert.equal(hq(["paket-waehlen", "gibtsnicht"]).json.code, "paket_unbekannt");
   assert.equal(hq(["leads", "--paket", "gibtsnicht"]).json.code, "paket_unbekannt");
 });
+
+test("Partner und Verkäufe: Agenten lesen die Zahlen, schreiben können sie nicht", () => {
+  const partnerDatei = path.join(ordner, "partner.csv");
+  fs.writeFileSync(partnerDatei, "Name;Branche;Variante;Umsatzanteil Partner in Prozent\nWerkzeug Partner;beispiel;A;50\nFerner Partner;zweite;B;30\n");
+  const partner = hq(["verkauf-import", partnerDatei]);
+  assert.equal(partner.code, 0, partner.roh);
+  assert.deepEqual([partner.json.art, partner.json.angelegt], ["partner", 2]);
+
+  const verkaufDatei = path.join(ordner, "verkaeufe.csv");
+  fs.writeFileSync(
+    verkaufDatei,
+    "Partner;Branche;Stufe;Ereignis;Anzahl;Betrag brutto;Zahlungsgebühr;Datum;Externe ID\n" +
+      "Werkzeug Partner;beispiel;Basis;Kauf;5;35,00;2,00;10.12.2026;w_1\n" +
+      "Ferner Partner;zweite;Gold;Kauf;1;100,00;4,00;11.12.2026;w_2\n" +
+      "Werkzeug Partner;beispiel;Basis;Kündigung;1;;;20.12.2026;w_3\n",
+  );
+  const verkaeufe = hq(["verkauf-import", verkaufDatei]);
+  assert.deepEqual([verkaeufe.json.art, verkaeufe.json.angelegt, verkaeufe.json.fehler.length], ["verkaeufe", 3, 0], verkaeufe.roh);
+  assert.equal(hq(["verkauf-import", verkaufDatei]).json.doppelt.length, 3, "dieselbe Datei noch einmal trägt nichts doppelt ein");
+
+  const zahlen = hq(["verkaeufe", "--von", "2026-12-01", "--bis", "2026-12-31"]);
+  assert.equal(zahlen.code, 0, zahlen.roh);
+  assert.equal(zahlen.json.gesamt.umsatz_cent, 13500);
+  assert.equal(zahlen.json.gesamt.aktive_abos, 5);
+  assert.equal(zahlen.json.gesamt.kuendigungen, 1);
+  assert.equal(zahlen.json.gesamt.unser_anteil_cent, 1650 + 6720);
+  assert.equal(zahlen.json.nach_branche.length, 2);
+  assert.equal(hq(["verkaeufe", "--branche", "zweite"]).json.gesamt.umsatz_cent, 10000);
+  assert.equal(hq(["verkaeufe", "--stufe", "Basis"]).json.gesamt.umsatz_cent, 3500);
+  assert.equal(hq(["verkaeufe", "--partner", "1"]).json.code, "eingabe");
+  assert.equal(hq(["verkaeufe", "--branche", "gibtsnicht"]).json.code, "paket_unbekannt");
+
+  assert.equal(hq(["partner"]).json.anzahl, 2);
+  assert.deepEqual(hq(["partner", "--branche", "zweite"]).json.partner.map((eintrag: any) => eintrag.name), ["Ferner Partner"]);
+
+  // Eintragen ist Sache des Menschen: Für Agenten gibt es dafür keinen Befehl.
+  for (const befehl of ["partner-anlegen", "verkauf-eintragen", "verkauf-loeschen", "partner-aendern"]) {
+    assert.equal(hq([befehl, "--agent", "geschaeftsfuehrung"]).json.ok, false, befehl);
+  }
+  assert.equal(hq(["verkauf-import", path.join(ordner, "fehlt.csv")]).json.code, "eingabe");
+});

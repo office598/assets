@@ -103,6 +103,55 @@ export interface Protokolleintrag {
   zeit: string;
 }
 
+/** Variante A: eigene App unter eigenem Namen. Variante B: eigener Bereich in der gemeinsamen App. */
+export const PARTNER_VARIANTEN = ["A", "B"] as const;
+export type PartnerVariante = (typeof PARTNER_VARIANTEN)[number];
+
+export const PARTNER_STATUS = ["in Vorbereitung", "aktiv", "pausiert", "beendet"] as const;
+export type PartnerStatus = (typeof PARTNER_STATUS)[number];
+
+export const VERKAUF_EREIGNISSE = ["Kauf", "Verlängerung", "Kündigung", "Erstattung"] as const;
+export type VerkaufEreignis = (typeof VERKAUF_EREIGNISSE)[number];
+
+/** Ein Partner, der eine eigene Version verkauft. Die Branche ist das Paket, in dessen Datenbank er steht. */
+export interface Partner {
+  id: number;
+  branche: string;
+  name: string;
+  variante: PartnerVariante;
+  lead_id: number | null;
+  start: string;
+  anteil_partner_prozent: number;
+  status: PartnerStatus;
+  notiz: string;
+  erstellt: string;
+  geaendert: string;
+}
+
+/**
+ * Eine Zeile aus dem Zahlungsverkehr. Geldbeträge stehen in Cent und gelten
+ * für die ganze Zeile (bei „anzahl“ größer 1 also für alle zusammen).
+ */
+export interface Verkauf {
+  id: number;
+  branche: string;
+  partner_id: number;
+  stufe: string;
+  zahlungsanbieter: string;
+  ereignis: VerkaufEreignis;
+  anzahl: number;
+  brutto_cent: number;
+  gebuehr_cent: number;
+  netto_cent: number;
+  anteil_partner_cent: number;
+  unser_anteil_cent: number;
+  datum: string;
+  externe_id: string | null;
+  herkunft: string;
+  notiz: string;
+  erstellt: string;
+}
+
 export interface Sperreintrag {
   id: number;
   eintrag: string;

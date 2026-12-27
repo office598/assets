@@ -134,3 +134,99 @@ export interface ImportErgebnis {
   fehler: { zeile: number; grund: string }[];
   warnungen: string[];
 }
+
+// ---------- Partner und Verkäufe ----------
+
+export interface Partner {
+  id: number;
+  branche: string;
+  name: string;
+  variante: "A" | "B";
+  lead_id: number | null;
+  lead_name: string | null;
+  start: string;
+  anteil_partner_prozent: number;
+  status: string;
+  notiz: string;
+}
+
+export interface Verkauf {
+  id: number;
+  branche: string;
+  partner_id: number;
+  partner_name: string;
+  stufe: string;
+  zahlungsanbieter: string;
+  ereignis: string;
+  anzahl: number;
+  brutto_cent: number;
+  gebuehr_cent: number;
+  netto_cent: number;
+  anteil_partner_cent: number;
+  unser_anteil_cent: number;
+  datum: string;
+  externe_id: string | null;
+  herkunft: string;
+  notiz: string;
+}
+
+export interface Monatswert {
+  monat: string;
+  umsatz_cent: number;
+  unser_anteil_cent: number;
+  neue_abos: number;
+  kuendigungen: number;
+}
+
+export interface VerkaufAnsicht {
+  ok: true;
+  gesamt: {
+    partner_aktiv: number;
+    partner_a: number;
+    partner_b: number;
+    aktive_abos: number;
+    umsatz_cent: number;
+    gebuehr_cent: number;
+    anteil_partner_cent: number;
+    unser_anteil_cent: number;
+    kaeufe: number;
+    verlaengerungen: number;
+    kuendigungen: number;
+    erstattungen: number;
+  };
+  nach_branche: { branche: string; markenname: string; partner_aktiv: number; aktive_abos: number; umsatz_cent: number; unser_anteil_cent: number }[];
+  nach_partner: {
+    branche: string;
+    partner_id: number;
+    name: string;
+    variante: "A" | "B";
+    status: string;
+    aktive_abos: number;
+    umsatz_cent: number;
+    anteil_partner_cent: number;
+    unser_anteil_cent: number;
+  }[];
+  nach_stufe: { stufe: string; aktive_abos: number; umsatz_cent: number; unser_anteil_cent: number }[];
+  verlauf: Monatswert[];
+  partner: Partner[];
+  verkaeufe: Verkauf[];
+  verkaeufe_gesamt: number;
+  auswahl: {
+    branchen: { id: string; markenname: string; stufen: string[]; umsatzanteil_partner_prozent: number | null }[];
+    partner: { branche: string; id: number; name: string }[];
+    stufen: string[];
+    leads: { branche: string; id: number; name: string; marke: string }[];
+    partner_status: string[];
+    ereignisse: string[];
+    aktive_branche: string | null;
+  };
+}
+
+export interface VerkaufImportErgebnis {
+  art: "partner" | "verkaeufe";
+  gelesen: number;
+  angelegt: number;
+  doppelt: { zeile: number; name: string }[];
+  fehler: { zeile: number; grund: string }[];
+  warnungen: string[];
+}
