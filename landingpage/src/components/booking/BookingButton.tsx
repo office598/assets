@@ -61,7 +61,12 @@ export function BookingButton({
   }
 
   return (
-    <button type="button" onClick={open} className={klassen}>
+    <button
+      type="button"
+      data-buchung-oeffnen
+      onClick={open}
+      className={klassen}
+    >
       {beschriftung}
     </button>
   );

@@ -26,6 +26,7 @@ Weitere Befehle:
 | `npm run build`    | Baut die fertige Seite als reines HTML, CSS und JS nach `out/`    |
 | `npm run vorschau` | Zeigt den gebauten Ordner `out/` lokal an (nach `npm run build`)  |
 | `npm run bilder`   | Rechnet die Fotos aus `bilder-original/` neu in Web-Größen um     |
+| `npm run artefakt` | Baut die Seite und erzeugt daraus die Vorschau-Fassung `artefakt/` |
 | `npm run lint`     | Prüft den Code                                                    |
 
 ## Was du wo änderst
@@ -86,6 +87,25 @@ gewerblich, Namensnennung nicht vorgeschrieben).
 
 Die Namen der Fotografen ließen sich beim Erstellen nicht automatisch abrufen.
 Wer sie nennen möchte, findet sie über die Bildersuche auf unsplash.com.
+
+## Vorschau zum Weiterleiten (Claude-Artefakt)
+
+`npm run artefakt` erzeugt im Ordner `artefakt/` eine eigenständige Fassung der
+Seite, die als Artefakt auf claude.ai läuft und sich von dort teilen lässt.
+Der Ordner wird nicht eingecheckt, er entsteht bei jedem Aufruf neu.
+
+Die Fassung zeigt dieselbe Seite, mit vier Unterschieden:
+
+- Impressum und Datenschutz sind Ansichten derselben Seite (`#impressum`,
+  `#datenschutz`) statt eigener Adressen.
+- Die Fotos liegen nur als WebP vor, nicht zusätzlich als AVIF.
+- Im Erfolgsfenster des Formulars steht dazu, dass nichts gesendet wurde.
+  Den Text findest du in `src/content/texte.ts` unter `vorschauHinweis`.
+- Ein eingetragener Buchungslink (`bookingUrl`) öffnet sich wie auf der
+  echten Seite in einem neuen Tab.
+
+Nach Änderungen an Texten oder Design: `npm run artefakt` erneut ausführen und
+das Artefakt neu hochladen lassen.
 
 ## Veröffentlichen auf Vercel
 

@@ -2,7 +2,7 @@
 
 import { Check, X } from "lucide-react";
 import Link from "next/link";
-import { useId, useImperativeHandle, useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState } from "react";
 import { buchung, fusszeile } from "@/content/texte";
 import { sendBookingRequest } from "@/lib/booking";
 
@@ -13,6 +13,11 @@ const feld =
 const beschriftung = "block text-sm font-semibold text-ink";
 const optional = "ml-1.5 font-normal text-ink-soft";
 
+/**
+ * Das Buchungsfenster. Formular und Erfolgsmeldung stehen beide im HTML und
+ * werden nur ein- und ausgeblendet. Die `data-buchung-…`-Merkmale braucht die
+ * Artefakt-Fassung (`scripts/artefakt.mjs`), die ohne React auskommt.
+ */
 export function BookingDialog({
   ref,
 }: {
@@ -23,7 +28,6 @@ export function BookingDialog({
   const [status, setStatus] = useState<"formular" | "sendet" | "erfolg">(
     "formular",
   );
-  const titelId = useId();
 
   useImperativeHandle(ref, () => ({
     open: () => dialog.current?.showModal(),
@@ -54,7 +58,8 @@ export function BookingDialog({
   return (
     <dialog
       ref={dialog}
-      aria-labelledby={titelId}
+      data-buchung
+      aria-label={buchung.titel}
       onClose={handleClose}
       onClick={(event) => {
         // Klick auf den abgedunkelten Hintergrund schließt das Fenster.
@@ -65,6 +70,7 @@ export function BookingDialog({
       <div className="relative p-6 sm:p-8">
         <button
           type="button"
+          data-buchung-schliessen
           onClick={() => dialog.current?.close()}
           aria-label={buchung.schliessen}
           className="absolute right-3 top-3 grid size-11 place-items-center rounded-full text-ink-soft hover:bg-sand-200 hover:text-ink"
@@ -72,118 +78,134 @@ export function BookingDialog({
           <X className="size-5" aria-hidden />
         </button>
 
-        {status === "erfolg" ? (
-          <div role="status" className="py-6 text-center">
-            <div className="mx-auto grid size-14 place-items-center rounded-full bg-forest-100 text-forest-700">
-              <Check className="size-7" aria-hidden />
-            </div>
-            <h2
-              id={titelId}
-              className="mt-5 text-2xl font-semibold tracking-tight"
-            >
-              {buchung.erfolgTitel}
-            </h2>
-            <p className="mt-2 text-ink-soft">{buchung.erfolgText}</p>
-            <button
-              type="button"
-              onClick={() => dialog.current?.close()}
-              className="mt-7 inline-flex min-h-12 items-center justify-center rounded-full bg-forest-700 px-6 font-semibold text-white hover:bg-forest-800"
-            >
-              {buchung.schliessen}
-            </button>
+        <div
+          data-buchung-ansicht="erfolg"
+          role="status"
+          hidden={status !== "erfolg"}
+          className="py-6 text-center"
+        >
+          <div className="mx-auto grid size-14 place-items-center rounded-full bg-forest-100 text-forest-700">
+            <Check className="size-7" aria-hidden />
           </div>
-        ) : (
-          <>
-            <h2
-              id={titelId}
-              className="pr-10 text-2xl font-semibold tracking-tight"
-            >
-              {buchung.titel}
-            </h2>
-            <p className="mt-2 text-ink-soft">{buchung.einleitung}</p>
+          <h2 className="mt-5 text-2xl font-semibold tracking-tight">
+            {buchung.erfolgTitel}
+          </h2>
+          <p className="mt-2 text-ink-soft">{buchung.erfolgText}</p>
+          {/* Bleibt auf der echten Seite versteckt. Nur die Artefakt-Fassung
+              blendet den Hinweis ein, weil dort nichts verschickt werden kann. */}
+          <p
+            hidden
+            data-nur-vorschau
+            className="mx-auto mt-4 max-w-xs rounded-xl bg-sand-200 px-3 py-2 text-sm text-sand-800"
+          >
+            {buchung.vorschauHinweis}
+          </p>
+          <button
+            type="button"
+            data-buchung-schliessen
+            onClick={() => dialog.current?.close()}
+            className="mt-7 inline-flex min-h-12 items-center justify-center rounded-full bg-forest-700 px-6 font-semibold text-white hover:bg-forest-800"
+          >
+            {buchung.schliessen}
+          </button>
+        </div>
 
-            <form ref={form} onSubmit={handleSubmit} className="mt-6 space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className={beschriftung}>
-                  {buchung.felder.name}
-                  <input
-                    name="name"
-                    type="text"
-                    required
-                    autoComplete="name"
-                    className={feld}
-                  />
-                </label>
-                <label className={beschriftung}>
-                  {buchung.felder.hundeschule}
-                  <input
-                    name="hundeschule"
-                    type="text"
-                    required
-                    autoComplete="organization"
-                    className={feld}
-                  />
-                </label>
-              </div>
+        <div data-buchung-ansicht="formular" hidden={status === "erfolg"}>
+          <h2 className="pr-10 text-2xl font-semibold tracking-tight">
+            {buchung.titel}
+          </h2>
+          <p className="mt-2 text-ink-soft">{buchung.einleitung}</p>
 
+          <form ref={form} onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
               <label className={beschriftung}>
-                {buchung.felder.web}
+                {buchung.felder.name}
                 <input
-                  name="web"
+                  id="buchung-name"
+                  name="name"
                   type="text"
                   required
-                  inputMode="url"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  placeholder={buchung.felder.webPlatzhalter}
+                  autoComplete="name"
                   className={feld}
                 />
               </label>
-
               <label className={beschriftung}>
-                {buchung.felder.kunden}
-                <span className={optional}>({buchung.felder.optional})</span>
-                <select name="kundenzahl" defaultValue="" className={feld}>
-                  <option value="">{buchung.felder.kundenLeer}</option>
-                  {buchung.felder.kundenOptionen.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className={beschriftung}>
-                {buchung.felder.nachricht}
-                <span className={optional}>({buchung.felder.optional})</span>
-                <textarea
-                  name="nachricht"
-                  rows={3}
-                  placeholder={buchung.felder.nachrichtPlatzhalter}
+                {buchung.felder.hundeschule}
+                <input
+                  id="buchung-hundeschule"
+                  name="hundeschule"
+                  type="text"
+                  required
+                  autoComplete="organization"
                   className={feld}
                 />
               </label>
+            </div>
 
-              <button
-                type="submit"
-                disabled={status === "sendet"}
-                className="inline-flex min-h-13 w-full items-center justify-center rounded-full bg-forest-700 px-6 text-base font-semibold text-white hover:bg-forest-800 disabled:opacity-60"
+            <label className={beschriftung}>
+              {buchung.felder.web}
+              <input
+                id="buchung-web"
+                name="web"
+                type="text"
+                required
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                placeholder={buchung.felder.webPlatzhalter}
+                className={feld}
+              />
+            </label>
+
+            <label className={beschriftung}>
+              {buchung.felder.kunden}
+              <span className={optional}>({buchung.felder.optional})</span>
+              <select
+                id="buchung-kundenzahl"
+                name="kundenzahl"
+                defaultValue=""
+                className={feld}
               >
-                {buchung.absenden}
-              </button>
+                <option value="">{buchung.felder.kundenLeer}</option>
+                {buchung.felder.kundenOptionen.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-              <p className="text-center text-sm text-ink-soft">
-                {buchung.datenschutz}{" "}
-                <Link
-                  href="/datenschutz/"
-                  className="underline underline-offset-2 hover:text-ink"
-                >
-                  {fusszeile.datenschutz}
-                </Link>
-              </p>
-            </form>
-          </>
-        )}
+            <label className={beschriftung}>
+              {buchung.felder.nachricht}
+              <span className={optional}>({buchung.felder.optional})</span>
+              <textarea
+                id="buchung-nachricht"
+                name="nachricht"
+                rows={3}
+                placeholder={buchung.felder.nachrichtPlatzhalter}
+                className={feld}
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={status === "sendet"}
+              className="inline-flex min-h-13 w-full items-center justify-center rounded-full bg-forest-700 px-6 text-base font-semibold text-white hover:bg-forest-800 disabled:opacity-60"
+            >
+              {buchung.absenden}
+            </button>
+
+            <p className="text-center text-sm text-ink-soft">
+              {buchung.datenschutz}{" "}
+              <Link
+                href="/datenschutz/"
+                className="underline underline-offset-2 hover:text-ink"
+              >
+                {fusszeile.datenschutz}
+              </Link>
+            </p>
+          </form>
+        </div>
       </div>
     </dialog>
   );

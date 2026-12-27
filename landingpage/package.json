@@ -7,6 +7,7 @@
     "build": "next build",
     "vorschau": "npx --yes serve out",
     "bilder": "node scripts/bilder.mjs",
+    "artefakt": "next build && node scripts/artefakt.mjs",
     "lint": "eslint"
   },
   "dependencies": {

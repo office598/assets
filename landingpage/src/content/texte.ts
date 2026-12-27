@@ -170,6 +170,9 @@ export const buchung = {
   erfolgTitel: "Danke, deine Anfrage ist angekommen.",
   erfolgText: "Wir melden uns in Kürze mit Terminvorschlägen bei dir.",
   schliessen: "Schließen",
+  /** Nur in der Artefakt-Fassung sichtbar (`npm run artefakt`). */
+  vorschauHinweis:
+    "Hinweis: Das ist eine Vorschau der Seite. Es wurde noch nichts gesendet.",
 };
 
 export const fusszeile = {

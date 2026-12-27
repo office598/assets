@@ -20,6 +20,9 @@
 # production
 /build
 
+# Artefakt-Fassung (wird mit `npm run artefakt` erzeugt)
+/artefakt/
+
 # misc
 .DS_Store
 *.pem
