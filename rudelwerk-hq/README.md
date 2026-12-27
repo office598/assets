@@ -62,7 +62,9 @@ Das Dashboard läuft auf deinem Rechner. Damit das Handy im selben WLAN es errei
 
 1. `.env.beispiel` nach `.env` kopieren.
 2. Darin `HQ_PASSWORT=…` (ein langes eigenes Passwort) und `HQ_HOST=0.0.0.0` eintragen.
-3. `npm start`, am Handy `http://<Adresse-deines-Rechners>:4321` öffnen und anmelden.
+3. `npm start`. Im Fenster steht dann „Am Handy im selben WLAN: http://…:4321“. Diese Adresse am
+   Handy öffnen und anmelden. Fragt der Rechner, ob Node.js Verbindungen annehmen darf: für
+   private Netze erlauben.
 4. Im Browser „Zum Home-Bildschirm“ wählen. Dann startet es wie eine App.
 
 Ohne Passwort startet das Dashboard nur für den eigenen Rechner. Auf Android verlangt das
@@ -221,6 +223,7 @@ npm run dev      # Dashboard, startet bei Änderungen neu
 | `dashboard/` | Server und Oberfläche |
 | `agents/` | Aufträge der sechs Agenten |
 | `branchen/` | Branchenpakete |
+| `vorschau/` | Baut das Dashboard als eine Seite mit erfundenen Daten, ohne Server (`cd vorschau && npm install && npm run bauen`) |
 | `tests/` | Tests, darunter einer, der prüft, dass im Kern kein Branchenwort steht |
 
 Gebaut mit TypeScript, Node und SQLite, ohne zusätzliche Pakete zur Laufzeit.

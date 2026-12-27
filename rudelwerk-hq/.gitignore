@@ -1,5 +1,8 @@
 node_modules/
 
+# Gebaute Vorschau
+/vorschau/fertig/
+
 # Daten bleiben auf dem eigenen Rechner: Datenbanken, Importdateien, Einstellungen, Sitzungsschlüssel
 /daten/
 .env

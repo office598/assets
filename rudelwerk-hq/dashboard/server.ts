@@ -8,6 +8,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { stripTypeScriptTypes } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { datenbank, gemeinsam, schliesseAlle } from "../kern/datenbank.ts";
@@ -658,6 +659,14 @@ export function erstelleServer(optionen: ServerOptionen = {}): http.Server {
   });
 }
 
+/** Unter diesen Adressen erreichen andere Geräte im selben Netz diesen Rechner. */
+function adressenImNetz(): string[] {
+  return Object.values(os.networkInterfaces())
+    .flatMap((karte) => karte ?? [])
+    .filter((eintrag) => eintrag.family === "IPv4" && !eintrag.internal)
+    .map((eintrag) => eintrag.address);
+}
+
 function starte(): void {
   ladeUmgebung();
   const port = Number(process.env.HQ_PORT) || 4321;
@@ -676,7 +685,12 @@ function starte(): void {
   const server = erstelleServer({ passwort });
   server.listen(port, host, () => {
     const paket = paketOderNull();
-    console.log(`${titelVon(paket)} läuft: http://${nurEigenerRechner ? "localhost" : host}:${port}`);
+    console.log(`${titelVon(paket)} läuft: http://localhost:${port}`);
+    if (!nurEigenerRechner) {
+      for (const adresse of host === "0.0.0.0" ? adressenImNetz() : [host]) {
+        console.log(`Am Handy im selben WLAN: http://${adresse}:${port}`);
+      }
+    }
     console.log(paket ? `Aktives Branchenpaket: ${paket.id}` : "Noch kein gültiges Branchenpaket gefunden (Ordner branchen/).");
     console.log(passwort ? "Anmeldung mit Passwort ist eingeschaltet." : "Ohne Passwort, nur von diesem Rechner erreichbar.");
     console.log("Beenden mit Strg+C.");

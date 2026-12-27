@@ -1,0 +1,13 @@
+{
+  "name": "rudelwerk-hq-vorschau",
+  "private": true,
+  "type": "module",
+  "description": "Baut das Dashboard als eine einzige Seite mit erfundenen Beispieldaten, zum Anschauen ohne Server.",
+  "scripts": {
+    "bauen": "node bauen.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "sql.js": "1.17.0"
+  }
+}
