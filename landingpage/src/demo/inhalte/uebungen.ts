@@ -12,9 +12,10 @@ export type Uebung = {
   titel: string;
   minuten: number;
   ort: "draussen" | "drinnen";
-  /** Foto aus `public/bilder/` als Standbild für den Video-Platzhalter. */
+  /** Foto aus `public/bilder/`, aus dem die Clip-Platzhalter der Schritte entstehen. */
   bild: "leine" | "hero-wald" | "gruppe" | "welpe";
   ziel: string;
+  /** Drei bis vier kurze Schritte. Jeder bekommt eine Karte mit eigenem Clip. */
   schritte: string[];
 };
 

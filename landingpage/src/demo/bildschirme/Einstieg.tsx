@@ -9,8 +9,9 @@ import { fuelle } from "../sprache";
 import type { Profil } from "../typen";
 import { datei } from "../umgebung";
 import { Knopf } from "../ui/basis";
-import { Feier, PartnerLogo, VideoPlatzhalter } from "../ui/marke";
-import { Dauer, Schritte, Variante } from "./Uebung";
+import { Feier, PartnerLogo } from "../ui/marke";
+import { Schrittfolge } from "../ui/schritte";
+import { Dauer, Hintergrund } from "./Uebung";
 
 /** Bildschirm 1: Willkommen. */
 export function Willkommen() {
@@ -224,35 +225,33 @@ export function ErsterErfolg() {
   }
 
   return (
-    <main className="px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]">
-      <p className="inline-flex items-center gap-1.5 rounded-full bg-marke-100 px-3 py-1 text-[0.8125rem] font-semibold text-marke-text">
-        <Gift className="size-4" aria-hidden />
-        Gratis-Übung
-      </p>
-      <p className="mt-4 text-[0.9375rem] font-semibold text-ink-soft">
+    <main className="px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.9375rem] font-semibold text-ink-soft">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-marke-100 px-3 py-1 text-[0.8125rem] text-marke-text">
+          <Gift className="size-4" aria-hidden />
+          Gratis-Übung
+        </span>
         Euer erster Erfolg
       </p>
-      <h1 className="mt-1 text-[1.5rem] font-bold leading-tight tracking-tight">
+      <h1 className="mt-3 text-[1.375rem] font-bold leading-tight tracking-tight">
         {uebung.titel}
       </h1>
-      <div className="mt-2.5">
+      <div className="mb-4 mt-2">
         <Dauer uebung={uebung} />
       </div>
-      <p className="mt-3 leading-relaxed text-ink-soft">
-        {fuelle(uebung.ziel, profil)}
-      </p>
 
-      <div className="mt-5">
-        <VideoPlatzhalter bild={uebung.bild} trainer={schule.trainer} />
-      </div>
+      <Schrittfolge uebung={uebung} profil={profil} trainer={schule.trainer}>
+        {(zurueck) => (
+          <div className="flex gap-3">
+            {zurueck}
+            <Knopf className="flex-1" onClick={() => setGefeiert(true)}>
+              Erledigt
+            </Knopf>
+          </div>
+        )}
+      </Schrittfolge>
 
-      <h2 className="mt-7 text-lg font-bold tracking-tight">So geht’s</h2>
-      <Schritte uebung={uebung} profil={profil} />
-      <Variante profil={profil} />
-
-      <Knopf className="mt-8 w-full" onClick={() => setGefeiert(true)}>
-        Erledigt
-      </Knopf>
+      <Hintergrund uebung={uebung} profil={profil} />
     </main>
   );
 }

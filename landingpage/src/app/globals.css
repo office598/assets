@@ -56,6 +56,8 @@
   --animate-konfetti: konfetti 1.2s ease-out both;
   --animate-tippen: tippen 1.1s ease-in-out infinite;
   --animate-blatt: blatt 0.26s ease-out both;
+  --animate-clip: clip 8s ease-in-out infinite alternate;
+  --animate-clip-laufzeile: clip-laufzeile 8s linear infinite;
 
   @keyframes einblenden {
     from {
@@ -92,6 +94,19 @@
     30% {
       opacity: 1;
       transform: translateY(-3px);
+    }
+  }
+  @keyframes clip {
+    to {
+      transform: scale(var(--clip-bis));
+    }
+  }
+  @keyframes clip-laufzeile {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
     }
   }
   @keyframes blatt {
