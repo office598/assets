@@ -1,0 +1,46 @@
+{
+  "hero-wald": {
+    "breiten": [
+      480,
+      720,
+      960
+    ],
+    "breite": 960,
+    "hoehe": 960
+  },
+  "avatar-milo": {
+    "breiten": [
+      96,
+      192
+    ],
+    "breite": 192,
+    "hoehe": 192
+  },
+  "gruppe": {
+    "breiten": [
+      480,
+      800,
+      1200
+    ],
+    "breite": 1200,
+    "hoehe": 800
+  },
+  "welpe": {
+    "breiten": [
+      480,
+      800,
+      1000
+    ],
+    "breite": 1000,
+    "hoehe": 1250
+  },
+  "leine": {
+    "breiten": [
+      480,
+      800,
+      1200
+    ],
+    "breite": 1200,
+    "hoehe": 800
+  }
+}

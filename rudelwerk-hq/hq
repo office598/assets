@@ -1,0 +1,3 @@
+#!/bin/sh
+# Werkzeuge für die Agenten. Aufruf: ./hq <befehl> [optionen], Hilfe mit ./hq hilfe
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/werkzeuge/hq.ts" "$@"

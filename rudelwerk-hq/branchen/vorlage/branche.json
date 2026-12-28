@@ -1,0 +1,20 @@
+{
+  "markenname": "",
+  "farben": {
+    "primaer": "#2a4d3a",
+    "akzent": "#b0935f",
+    "hintergrund": "#fbf9f5"
+  },
+  "zielgruppe": "",
+  "laender": [],
+  "suchbegriffe": [],
+  "prioritaet_regeln": {
+    "A": "",
+    "B": "",
+    "C": ""
+  },
+  "absender_adresse": "",
+  "termin_link": "",
+  "stufen": [],
+  "umsatzanteil_partner_prozent": null
+}

@@ -1,0 +1,31 @@
+/* Nur für die Vorschau: der Hinweisstreifen oben und was hier nicht geht. */
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+#app {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.vorschau-leiste {
+  flex: none;
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 16px 6px;
+  background: var(--sand-kraeftig);
+  color: var(--tinte);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  text-align: center;
+}
+
+/* Der Streifen hält schon den Abstand zur Statusleiste. */
+.kopf {
+  padding-top: 10px;
+}
+
+/* Herunterladen geht in dieser Ansicht nicht. */
+p:has(> a[download]) {
+  display: none;
+}

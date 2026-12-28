@@ -1,0 +1,36 @@
+{
+  "markenname": "Rudelwerk",
+  "farben": {
+    "primaer": "#2a4d3a",
+    "akzent": "#b0935f",
+    "hintergrund": "#fbf9f5"
+  },
+  "zielgruppe": "Hundetrainer und Hundeschulen in Österreich, Deutschland und der Schweiz, die schon online aktiv sind: mit Online-Kursen, YouTube, Instagram oder Podcast. Belohnungsbasiertes, tierschutzkonformes Training.",
+  "laender": [
+    "Österreich",
+    "Deutschland",
+    "Schweiz"
+  ],
+  "suchbegriffe": [
+    "Online-Hundeschule",
+    "Hundetraining Online-Kurs",
+    "Hundeschule Mitgliederbereich",
+    "Hundetrainer YouTube",
+    "Hundetrainer Podcast",
+    "Hundetrainerin Instagram",
+    "Sachkundenachweis Hund Kurs online",
+    "Hundeschule Welpenkurs online"
+  ],
+  "prioritaet_regeln": {
+    "A": "Hat schon ein eigenes Online-Angebot (Kurse, Abo, Mitgliederbereich oder Shop) und eine eigene Community, entscheidet selbst und ist gut erreichbar.",
+    "B": "Online sichtbar (YouTube, Podcast, Instagram oder Akademie), aber kleiner, mit anderem Schwerpunkt (z. B. Trainerausbildung) oder noch ohne klares Online-Angebot.",
+    "C": "Sehr groß, an ein Franchise gebunden oder eng mit einem Wettbewerber verbunden. Erst später ansprechen."
+  },
+  "absender_adresse": "",
+  "termin_link": "",
+  "stufen": [
+    "Basis",
+    "Club",
+    "Coaching"
+  ]
+}
