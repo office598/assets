@@ -10,7 +10,7 @@ import type { Profil } from "../typen";
 import { datei } from "../umgebung";
 import { Knopf } from "../ui/basis";
 import { Feier, PartnerLogo } from "../ui/marke";
-import { Schrittfolge } from "../ui/schritte";
+import { Uebungsvideos } from "../ui/videos";
 import { Dauer, Hintergrund } from "./Uebung";
 
 /** Bildschirm 1: Willkommen. */
@@ -240,16 +240,11 @@ export function ErsterErfolg() {
         <Dauer uebung={uebung} />
       </div>
 
-      <Schrittfolge uebung={uebung} profil={profil} trainer={schule.trainer}>
-        {(zurueck) => (
-          <div className="flex gap-3">
-            {zurueck}
-            <Knopf className="flex-1" onClick={() => setGefeiert(true)}>
-              Erledigt
-            </Knopf>
-          </div>
-        )}
-      </Schrittfolge>
+      <Uebungsvideos uebung={uebung} profil={profil} trainer={schule.trainer}>
+        <Knopf className="w-full" onClick={() => setGefeiert(true)}>
+          Erledigt
+        </Knopf>
+      </Uebungsvideos>
 
       <Hintergrund uebung={uebung} profil={profil} />
     </main>

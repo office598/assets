@@ -1,7 +1,7 @@
 import { Check, ChevronRight, CloudRain, Flame, PartyPopper } from "lucide-react";
 import { heuteErledigt, serie } from "../auswertung";
 import { namen } from "../inhalte/profil";
-import { tagesplan } from "../inhalte/uebungen";
+import { tagesplan, videos } from "../inhalte/uebungen";
 import { useDemo } from "../speicher";
 import { genitiv, gruss } from "../sprache";
 import { AppLink, Etikett, Schalter } from "../ui/basis";
@@ -114,7 +114,8 @@ export function Heute() {
                     </span>
                     <span className="mt-0.5 block text-[0.875rem] text-ink-soft">
                       {uebung.minuten} Min ·{" "}
-                      {uebung.ort === "draussen" ? "draußen" : "drinnen"} · mit Video
+                      {uebung.ort === "draussen" ? "draußen" : "drinnen"} ·{" "}
+                      {videos(uebung).length} Videos
                     </span>
                   </span>
                   <ChevronRight className="size-5 shrink-0 text-ink-soft" aria-hidden />

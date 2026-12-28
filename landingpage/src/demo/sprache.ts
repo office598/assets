@@ -1,14 +1,20 @@
 import type { Partner } from "@/config/partner";
-import type { Profil } from "./typen";
+import type { Liebt, Profil } from "./typen";
 
 /** "Milo" wird "Milos", "Max" wird "Max’". */
 export function genitiv(name: string): string {
   return /[sßxz]$/i.test(name) ? `${name}’` : `${name}s`;
 }
 
+const belohnung: Record<Liebt, string> = {
+  futter: "kleine Futterstücke",
+  spielzeug: "ein Lieblingsspielzeug",
+  lob: "viel ruhiges Lob",
+};
+
 /**
- * Setzt Hundename, Trainer und Hundeschule in einen Text ein:
- * `{name}`, `{names}` (Genitiv), `{trainer}`, `{schule}`.
+ * Setzt Hundename, Belohnung, Trainer und Hundeschule in einen Text ein:
+ * `{name}`, `{names}` (Genitiv), `{belohnung}`, `{trainer}`, `{schule}`.
  */
 export function fuelle(
   text: string,
@@ -19,6 +25,7 @@ export function fuelle(
   return text
     .replaceAll("{names}", profil.name?.trim() ? genitiv(name) : "deines Hundes")
     .replaceAll("{name}", name)
+    .replaceAll("{belohnung}", profil.liebt ? belohnung[profil.liebt] : "eine Belohnung")
     .replaceAll("{trainer}", schule?.trainer ?? "")
     .replaceAll("{schule}", schule?.name ?? "");
 }

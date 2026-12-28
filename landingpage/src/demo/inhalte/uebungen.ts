@@ -4,7 +4,8 @@ import type { Alter, Liebt, Problem, Profil, Temperament } from "../typen";
  * Beispielübungen der Demo. In der echten App kommen sie aus dem Material der
  * Hundeschule. Alle Übungen arbeiten mit Belohnung, nie mit Strafe.
  *
- * In den Texten steht `{name}` für den Hundenamen und `{names}` für den Genitiv.
+ * In den Texten steht `{name}` für den Hundenamen, `{names}` für den Genitiv und
+ * `{belohnung}` für das, was der Hund laut Profil am meisten liebt.
  */
 export type Uebung = {
   /** Steht in der Adresse (#uebung-…): nur Kleinbuchstaben, Ziffern, Bindestriche. */
@@ -12,11 +13,15 @@ export type Uebung = {
   titel: string;
   minuten: number;
   ort: "draussen" | "drinnen";
-  /** Foto aus `public/bilder/`, aus dem die Clip-Platzhalter der Schritte entstehen. */
+  /** Foto aus `public/bilder/`, aus dem die Video-Platzhalter entstehen. */
   bild: "leine" | "hero-wald" | "gruppe" | "welpe";
   ziel: string;
-  /** Drei bis vier kurze Schritte. Jeder bekommt eine Karte mit eigenem Clip. */
+  /** Erstes Video: was man braucht, wo man übt, wie man sich hinstellt. */
+  vorbereitung: { brauchst: string; ort: string; position: string };
+  /** Zweites Video: die eigentliche Übung in drei bis vier Schritten. */
   schritte: string[];
+  /** Drittes Video, wenn es eines gibt: wie es schwieriger wird. */
+  steigern?: string[];
 };
 
 const liste: Uebung[] = [
@@ -28,6 +33,11 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "leine",
     ziel: "{name} merkt: An straffer Leine geht es nicht weiter, an lockerer schon.",
+    vorbereitung: {
+      brauchst: "Leine, gut sitzendes Geschirr und {belohnung}.",
+      ort: "Draußen auf einem ruhigen Weg, am Anfang ohne andere Hunde und Menschen.",
+      position: "Stell dich neben {name}. Die Leine hängt locker durch.",
+    },
     schritte: [
       "Geh los. Sobald die Leine straff wird, bleib ruhig stehen.",
       "Warte, bis {name} sich zu dir umdreht oder die Leine locker wird.",
@@ -42,11 +52,21 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "leine",
     ziel: "{name} achtet darauf, wohin du gehst.",
+    vorbereitung: {
+      brauchst: "Leine, gut sitzendes Geschirr und {belohnung}.",
+      ort: "Draußen auf einer freien Fläche mit Platz in alle Richtungen.",
+      position: "{name} steht neben dir, ihr schaut in dieselbe Richtung.",
+    },
     schritte: [
       "Geh in ruhigem Tempo los.",
       "Bevor die Leine straff wird, sprich {name} freundlich an und dreh ab.",
       "Folgt {name} dir, belohne an deiner Seite.",
       "Wechsle fünfmal die Richtung, dann macht ihr Pause.",
+    ],
+    steigern: [
+      "Wechsle die Richtung öfter und in engeren Bögen.",
+      "Übe dort, wo etwas mehr los ist.",
+      "Wird die Leine oft straff, geh zurück auf die ruhige Fläche.",
     ],
   },
   {
@@ -56,8 +76,13 @@ const liste: Uebung[] = [
     ort: "drinnen",
     bild: "leine",
     ziel: "Lockere Leine ohne Ablenkung üben.",
+    vorbereitung: {
+      brauchst: "Leine, Geschirr und {belohnung}.",
+      ort: "Drinnen im Flur, ohne Besuch und ohne Spielzeug am Boden.",
+      position: "Leg {name} die Leine an. Ihr steht nebeneinander am Ende des Flurs.",
+    },
     schritte: [
-      "Leg {name} die Leine an und geh im Flur drei Schritte.",
+      "Geh mit {name} drei Schritte.",
       "Bleibt die Leine locker, belohne an deinem Bein.",
       "Dreh um und wiederhole das.",
       "Steigere langsam auf zehn Schritte.",
@@ -72,8 +97,12 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "welpe",
     ziel: "{name} schaut von sich aus zu dir, auch wenn draußen viel los ist.",
+    vorbereitung: {
+      brauchst: "Leine und {belohnung}.",
+      ort: "Draußen an einem ruhigen Ort, andere Menschen nur in der Ferne.",
+      position: "Bleib stehen, halte die Leine locker und sag noch nichts.",
+    },
     schritte: [
-      "Bleib an einem ruhigen Ort stehen.",
       "Warte, bis {name} dich von sich aus ansieht.",
       "Sag in diesem Moment „Fein“ und belohne.",
       "Zehn Wiederholungen, dann geht ihr weiter.",
@@ -86,6 +115,11 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "hero-wald",
     ziel: "Schnüffeln wird zur Belohnung, die du vergibst.",
+    vorbereitung: {
+      brauchst: "Leine, Geschirr und ein wenig Zeit.",
+      ort: "Draußen am Wegrand oder auf einer Wiese, wo es viel zu schnüffeln gibt.",
+      position: "{name} geht neben dir, die Leine hängt locker.",
+    },
     schritte: [
       "Geh ein paar Schritte an lockerer Leine.",
       "Sag „Geh schnüffeln“ und geh mit {name} zu einer interessanten Stelle.",
@@ -100,8 +134,13 @@ const liste: Uebung[] = [
     ort: "drinnen",
     bild: "welpe",
     ziel: "{name} berührt mit der Nase deine Hand. Damit kannst du später lenken.",
+    vorbereitung: {
+      brauchst: "Nur deine Hand und {belohnung}.",
+      ort: "Drinnen in einem ruhigen Raum, in dem {name} sich wohlfühlt.",
+      position: "Geh in die Hocke, mit etwas Abstand zu {name}.",
+    },
     schritte: [
-      "Halte {name} die flache Hand hin.",
+      "Halte {name} die flache Hand auf Nasenhöhe hin.",
       "Berührt die Nase deine Hand, sag „Fein“ und belohne.",
       "Wechsle die Hand und die Höhe.",
       "Fünf bis acht Wiederholungen reichen.",
@@ -114,6 +153,11 @@ const liste: Uebung[] = [
     ort: "drinnen",
     bild: "hero-wald",
     ziel: "Nasenarbeit lastet aus und macht ruhig.",
+    vorbereitung: {
+      brauchst: "Etwas, das {name} gern sucht: Futterstücke oder ein Spielzeug.",
+      ort: "Drinnen im Wohnzimmer. Räum weg, was umfallen kann.",
+      position: "{name} wartet neben dir oder bei einer zweiten Person.",
+    },
     schritte: [
       "Zeig {name}, was es zu finden gibt.",
       "Verstecke es leicht auffindbar im Raum.",
@@ -128,10 +172,14 @@ const liste: Uebung[] = [
     ort: "drinnen",
     bild: "hero-wald",
     ziel: "Die Decke wird {names} Ort zum Entspannen.",
+    vorbereitung: {
+      brauchst: "Eine weiche Decke und {belohnung}.",
+      ort: "Drinnen an einem ruhigen Platz, nicht im Durchgang.",
+      position: "Leg die Decke hin und stell dich einen Schritt daneben.",
+    },
     schritte: [
-      "Leg die Decke an einen ruhigen Platz.",
       "Belohne jeden Schritt auf die Decke.",
-      "Legt {name} sich hin, gib die Belohnung zwischen die Vorderpfoten.",
+      "Legt {name} sich hin, belohne ruhig direkt auf der Decke.",
       "Beende die Übung, solange {name} noch ruhig ist.",
     ],
   },
@@ -144,8 +192,12 @@ const liste: Uebung[] = [
     ort: "drinnen",
     bild: "welpe",
     ziel: "{name} verknüpft dein Rückrufsignal mit der besten Belohnung.",
+    vorbereitung: {
+      brauchst: "Was {name} am meisten liebt: {belohnung}.",
+      ort: "Drinnen in einem ruhigen Raum, ohne andere Menschen und Tiere.",
+      position: "Stell dich zwei Meter von {name} entfernt hin, leicht seitlich.",
+    },
     schritte: [
-      "Stell dich zwei Meter von {name} entfernt hin.",
       "Ruf einmal freundlich dein Signal, zum Beispiel „Hier“.",
       "Kommt {name}, feiere mit der besten Belohnung.",
       "Fünf Wiederholungen, dann ist Schluss.",
@@ -158,11 +210,20 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "leine",
     ziel: "Der Rückruf klappt auch draußen, und nichts kann schiefgehen.",
+    vorbereitung: {
+      brauchst: "Geschirr, Schleppleine und {belohnung}.",
+      ort: "Draußen auf einer übersichtlichen Wiese, ohne andere Hunde in der Nähe.",
+      position: "Leg {name} Geschirr und Schleppleine an. Das Ende behältst du in der Hand.",
+    },
     schritte: [
-      "Leg {name} Geschirr und Schleppleine an.",
       "Warte auf einen Moment ohne Ablenkung und ruf einmal.",
       "Geh ein paar Schritte rückwärts. Das macht dich interessant.",
       "Belohne großzügig. Danach darf {name} wieder los.",
+    ],
+    steigern: [
+      "Ruf aus etwas größerer Entfernung.",
+      "Such eine Wiese mit etwas mehr Ablenkung.",
+      "Kommt {name} zweimal nicht, mach es wieder leichter.",
     ],
   },
   {
@@ -172,8 +233,12 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "gruppe",
     ziel: "Viele gelungene Rückrufe in kurzer Zeit.",
+    vorbereitung: {
+      brauchst: "Eine zweite Person und genug Belohnung für beide.",
+      ort: "Draußen auf einer eingezäunten Fläche, ohne andere Hunde.",
+      position: "Stellt euch zehn Meter auseinander. {name} ist in der Mitte.",
+    },
     schritte: [
-      "Stellt euch zu zweit zehn Meter auseinander.",
       "Abwechselnd ruft einer {name} und belohnt.",
       "Wer gerade nicht ruft, bleibt still.",
       "Sechs Durchgänge, dann macht ihr Pause.",
@@ -186,8 +251,12 @@ const liste: Uebung[] = [
     ort: "drinnen",
     bild: "welpe",
     ziel: "Kommen wird zum Spiel.",
+    vorbereitung: {
+      brauchst: "Ein gutes Versteck und {belohnung}.",
+      ort: "Drinnen, mit offenen Türen zwischen den Zimmern.",
+      position: "Versteck dich hinter einer Tür, wenn {name} gerade nicht hinsieht.",
+    },
     schritte: [
-      "Versteck dich hinter einer Tür.",
       "Ruf {name} einmal.",
       "Findet {name} dich, freu dich und belohne.",
       "Wähle beim nächsten Mal ein anderes Zimmer.",
@@ -202,8 +271,12 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "gruppe",
     ziel: "{name} sieht andere Hunde und bleibt dabei ansprechbar.",
+    vorbereitung: {
+      brauchst: "Leine, gut sitzendes Geschirr und {belohnung}.",
+      ort: "Draußen, wo ihr andere Hunde nur aus großer Entfernung seht.",
+      position: "Stell dich neben {name}. Hinter euch ist Platz zum Ausweichen.",
+    },
     schritte: [
-      "Such einen Platz, an dem ihr andere Hunde aus großer Entfernung seht.",
       "Schaut {name} zum anderen Hund, sag „Fein“ und belohne.",
       "Wird {name} unruhig, vergrößere den Abstand.",
       "Nach drei ruhigen Blicken geht ihr weiter.",
@@ -216,11 +289,20 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "leine",
     ziel: "Ihr kommt entspannt an anderen Hunden vorbei.",
+    vorbereitung: {
+      brauchst: "Leine, gut sitzendes Geschirr und {belohnung}.",
+      ort: "Draußen auf einem breiten Weg mit Platz zum Ausweichen.",
+      position: "Führe {name} auf der Seite, die vom anderen Hund abgewandt ist.",
+    },
     schritte: [
       "Siehst du einen Hund, wechsle früh die Straßenseite oder geh einen Bogen.",
-      "Führe {name} auf der Seite, die vom anderen Hund abgewandt ist.",
       "Belohne jeden ruhigen Schritt.",
       "Lobe ausgiebig, wenn ihr vorbei seid.",
+    ],
+    steigern: [
+      "Klappt der große Bogen, mach ihn beim nächsten Mal etwas kleiner.",
+      "Bleib immer so weit weg, dass {name} ruhig bleiben kann.",
+      "War es zu eng, nimm wieder mehr Abstand.",
     ],
   },
 
@@ -232,6 +314,11 @@ const liste: Uebung[] = [
     ort: "drinnen",
     bild: "hero-wald",
     ziel: "{name} lernt: Du gehst und kommst gleich wieder.",
+    vorbereitung: {
+      brauchst: "Etwas zum Kauen oder Schlecken.",
+      ort: "Drinnen in einem Zimmer mit Tür, in dem {name} gern liegt.",
+      position: "{name} liegt entspannt am Platz, du stehst nahe der Tür.",
+    },
     schritte: [
       "Gib {name} etwas zu kauen oder zu schlecken.",
       "Geh ruhig aus dem Zimmer und schließ die Tür für fünf Sekunden.",
@@ -246,11 +333,21 @@ const liste: Uebung[] = [
     ort: "drinnen",
     bild: "hero-wald",
     ziel: "Die Zeichen fürs Weggehen verlieren ihre Aufregung.",
+    vorbereitung: {
+      brauchst: "Schlüssel, Jacke und einen Platz zum Sitzen.",
+      ort: "Drinnen, dort wo du dich sonst zum Gehen fertig machst.",
+      position: "{name} liegt am gewohnten Platz. Du bist ruhig und sagst nichts.",
+    },
     schritte: [
       "Nimm Schlüssel und Jacke, ohne zu gehen.",
       "Setz dich wieder hin.",
       "Wiederhole das, bis {name} gelassen liegen bleibt.",
       "Belohne die Ruhe beiläufig.",
+    ],
+    steigern: [
+      "Zieh die Jacke ganz an und setz dich wieder.",
+      "Geh bis zur Tür und dreh dort um.",
+      "Wird {name} unruhig, mach es wieder leichter.",
     ],
   },
   {
@@ -260,8 +357,12 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "hero-wald",
     ziel: "Ein ausgeglichener Hund bleibt leichter allein.",
+    vorbereitung: {
+      brauchst: "Leine, Geschirr und ein paar Futterstücke.",
+      ort: "Draußen an einem ruhigen Ort, zum Beispiel am Waldrand.",
+      position: "Lass die Leine lang und bleib einen Schritt hinter {name}.",
+    },
     schritte: [
-      "Geh an einen ruhigen Ort.",
       "Lass {name} das Tempo bestimmen.",
       "Streue ein paar Futterstücke ins Gras.",
       "Geht danach entspannt nach Hause.",
@@ -276,6 +377,11 @@ const liste: Uebung[] = [
     ort: "drinnen",
     bild: "welpe",
     ziel: "{name} lernt, dass sich ruhiges Begrüßen lohnt.",
+    vorbereitung: {
+      brauchst: "Halte {belohnung} bereit.",
+      ort: "Drinnen an der Wohnungstür, ohne Besuch.",
+      position: "Geh kurz hinaus. {name} wartet drinnen.",
+    },
     schritte: [
       "Komm zur Tür herein und bleib ruhig.",
       "Sind alle vier Pfoten am Boden, lobe sofort und belohne tief am Boden.",
@@ -290,14 +396,48 @@ const liste: Uebung[] = [
     ort: "draussen",
     bild: "gruppe",
     ziel: "Ruhig bleiben, auch wenn jemand Bekanntes kommt.",
+    vorbereitung: {
+      brauchst: "Leine, {belohnung} und eine bekannte Person, die euch hilft.",
+      ort: "Draußen an einem ruhigen Ort, ohne andere Hunde.",
+      position: "Bleib mit {name} stehen. Die Person wartet ein paar Meter entfernt.",
+    },
     schritte: [
-      "Bitte eine bekannte Person um Hilfe.",
-      "Sie kommt nur näher, solange {names} Pfoten am Boden bleiben.",
+      "Die Person kommt nur näher, solange {names} Pfoten am Boden bleiben.",
       "Bleiben die Pfoten unten, begrüßt sie {name} ruhig.",
       "Drei kurze Begrüßungen, dann macht ihr Pause.",
     ],
+    steigern: [
+      "Übe mit jemandem, den {name} weniger gut kennt.",
+      "Die Person darf etwas fröhlicher grüßen.",
+      "Springt {name} hoch, geht die Person wortlos einen Schritt zurück.",
+    ],
   },
 ];
+
+/** Ein Punkt, den das Video erklärt. */
+export type Schritt = { titel?: string; text: string };
+export type Video = { titel: string; schritte: Schritt[] };
+
+const nurText = (texte: string[]): Schritt[] => texte.map((text) => ({ text }));
+
+/** Die zwei bis drei Videos einer Übung, in der Reihenfolge zum Ansehen. */
+export function videos(uebung: Uebung): Video[] {
+  const { brauchst, ort, position } = uebung.vorbereitung;
+  return [
+    {
+      titel: "Vorbereitung",
+      schritte: [
+        { titel: "Das brauchst du", text: brauchst },
+        { titel: "Der richtige Ort", text: ort },
+        { titel: "Deine Position", text: position },
+      ],
+    },
+    { titel: "Übung", schritte: nurText(uebung.schritte) },
+    ...(uebung.steigern
+      ? [{ titel: "Steigern", schritte: nurText(uebung.steigern) }]
+      : []),
+  ];
+}
 
 export const uebungen: Record<string, Uebung> = Object.fromEntries(
   liste.map((u) => [u.id, u]),

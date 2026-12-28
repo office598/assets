@@ -9,7 +9,7 @@ import type { Profil } from "../typen";
 import { AppLink, Knopf, knopfKlassen } from "../ui/basis";
 import { KopfZurueck } from "../ui/leisten";
 import { Feier } from "../ui/marke";
-import { Schrittfolge } from "../ui/schritte";
+import { Uebungsvideos } from "../ui/videos";
 
 export function Dauer({ uebung }: { uebung: UebungTyp }) {
   const draussen = uebung.ort === "draussen";
@@ -28,7 +28,7 @@ export function Dauer({ uebung }: { uebung: UebungTyp }) {
   );
 }
 
-/** Unter den Schritten: wozu die Übung gut ist und die Variante für diesen Hund. */
+/** Unter den Videos: wozu die Übung gut ist und die Variante für diesen Hund. */
 export function Hintergrund({ uebung, profil }: { uebung: UebungTyp; profil: Profil }) {
   return (
     <>
@@ -61,7 +61,7 @@ function Variante({ profil }: { profil: Profil }) {
   );
 }
 
-/** Bildschirm 5: eine Übung aus dem Tagesplan, Schritt für Schritt. */
+/** Bildschirm 5: eine Übung aus dem Tagesplan mit ihren Videos. */
 export function Uebung({ id }: { id: string }) {
   const { zustand, profil, schule, tag, aktionen } = useDemo();
   const uebung = uebungen[id];
@@ -98,68 +98,66 @@ export function Uebung({ id }: { id: string }) {
           <Dauer uebung={uebung} />
         </div>
 
-        <Schrittfolge uebung={uebung} profil={profil} trainer={schule.trainer}>
-          {(zurueck) =>
-            bewertung === null ? (
-              <div className="grid gap-3">
-                {eintrag && (
-                  <p className="text-center text-[0.9375rem] text-ink-soft">
-                    Heute schon abgehakt. Wie lief es?
+        <Uebungsvideos
+          uebung={uebung}
+          profil={profil}
+          trainer={schule.trainer}
+          unterKopfzeile
+        >
+          {bewertung === null ? (
+            <div className="grid gap-3">
+              {eintrag && (
+                <p className="text-center text-[0.9375rem] text-ink-soft">
+                  Heute schon abgehakt. Wie lief es?
+                </p>
+              )}
+              <Knopf onClick={() => bewerte(true)}>Hat geklappt</Knopf>
+              <Knopf art="rand" onClick={() => bewerte(false)}>
+                Hat nicht geklappt
+              </Knopf>
+            </div>
+          ) : (
+            <div
+              ref={ergebnis}
+              role="status"
+              className="animate-einblenden scroll-mb-28 pt-2"
+            >
+              {bewertung ? (
+                <div className="text-center">
+                  <Feier />
+                  <p className="mt-4 text-xl font-bold tracking-tight">
+                    Stark, {profil.name}!
                   </p>
-                )}
-                <div className="flex gap-3">
-                  {zurueck}
-                  <Knopf className="flex-1" onClick={() => bewerte(true)}>
-                    Hat geklappt
-                  </Knopf>
+                  <p className="mt-1.5 text-ink-soft">
+                    Die Übung ist für heute abgehakt.
+                  </p>
                 </div>
-                <Knopf art="rand" onClick={() => bewerte(false)}>
-                  Hat nicht geklappt
+              ) : (
+                <div className="rounded-2xl border border-sand-200 bg-white p-5">
+                  <p className="text-lg font-bold tracking-tight">
+                    Kein Problem, das gehört dazu.
+                  </p>
+                  <p className="mt-2 leading-relaxed text-ink-soft">
+                    Geübt habt ihr trotzdem, also zählt der Tag. Morgen bekommt{" "}
+                    {profil.name} einen kleineren Schritt.
+                  </p>
+                </div>
+              )}
+              <div className="mt-5 grid gap-3">
+                {!bewertung && (
+                  <AppLink ziel="coach" className={knopfKlassen("hell")}>
+                    <MessageCircle className="size-5" aria-hidden />
+                    Coach fragen
+                  </AppLink>
+                )}
+                <Knopf onClick={() => hoch("heute")}>Zurück zum Plan</Knopf>
+                <Knopf art="still" gross={false} onClick={() => setBewertung(null)}>
+                  Anders bewerten
                 </Knopf>
               </div>
-            ) : (
-              <div
-                ref={ergebnis}
-                role="status"
-                className="animate-einblenden scroll-mb-28 pt-2"
-              >
-                {bewertung ? (
-                  <div className="text-center">
-                    <Feier />
-                    <p className="mt-4 text-xl font-bold tracking-tight">
-                      Stark, {profil.name}!
-                    </p>
-                    <p className="mt-1.5 text-ink-soft">
-                      Die Übung ist für heute abgehakt.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-sand-200 bg-white p-5">
-                    <p className="text-lg font-bold tracking-tight">
-                      Kein Problem, das gehört dazu.
-                    </p>
-                    <p className="mt-2 leading-relaxed text-ink-soft">
-                      Geübt habt ihr trotzdem, also zählt der Tag. Morgen bekommt{" "}
-                      {profil.name} einen kleineren Schritt.
-                    </p>
-                  </div>
-                )}
-                <div className="mt-5 grid gap-3">
-                  {!bewertung && (
-                    <AppLink ziel="coach" className={knopfKlassen("hell")}>
-                      <MessageCircle className="size-5" aria-hidden />
-                      Coach fragen
-                    </AppLink>
-                  )}
-                  <Knopf onClick={() => hoch("heute")}>Zurück zum Plan</Knopf>
-                  <Knopf art="still" gross={false} onClick={() => setBewertung(null)}>
-                    Anders bewerten
-                  </Knopf>
-                </div>
-              </div>
-            )
-          }
-        </Schrittfolge>
+            </div>
+          )}
+        </Uebungsvideos>
 
         <Hintergrund uebung={uebung} profil={profil} />
       </main>
