@@ -66,6 +66,22 @@ await t('helpKey', () => {
   eq(M.helpKey(' Birken-Straße  4 ', '5201'), M.helpKey('Birkenstraße 4', '5201'));
   ok(/^[a-z0-9]+$/.test(M.helpKey('Äußere Gasse 1/2', '5020')));
 });
+await t('navStreet: Navigation bekommt nur Straße und Hausnummer, Zusätze getrennt', () => {
+  const n = (a) => { const r = M.navStreet(a); return [r.street, r.base, r.extra, r.hasNumber]; };
+  eq(n('Musterweg 3'), ['Musterweg 3', 'Musterweg 3', '', true]);
+  eq(n('Musterweg 3, hinter dem Haus links'), ['Musterweg 3', 'Musterweg 3', 'hinter dem Haus links', true]);
+  eq(n('Am Hof 12a Zufahrt über Feldweg, 2. Haus'), ['Am Hof 12a', 'Am Hof 12a', 'Zufahrt über Feldweg, 2. Haus', true]);
+  eq(n('Lindenallee 5/2/7 Glocke defekt'), ['Lindenallee 5/2/7', 'Lindenallee 5', 'Glocke defekt', true]);
+  eq(n('Lindenallee 5 / 2 Top 7 Sackerl Garage'), ['Lindenallee 5 / 2 Top 7', 'Lindenallee 5', 'Sackerl Garage', true]);
+  eq(n('Bergstraße 14 Stiege 2 Tür 5 bitte leise'), ['Bergstraße 14 Stiege 2 Tür 5', 'Bergstraße 14', 'bitte leise', true]);
+  eq(n('Feldgasse 7-9 Hintereingang'), ['Feldgasse 7-9', 'Feldgasse 7-9', 'Hintereingang', true]);
+  eq(n('Kirchenplatz 2 2 Sackerl vor Tür'), ['Kirchenplatz 2', 'Kirchenplatz 2', '2 Sackerl vor Tür', true]);
+  eq(n('Sonnhang'), ['Sonnhang', 'Sonnhang', '', false], 'ohne Hausnummer bleibt alles');
+  eq(n('  '), ['', '', '', false]);
+  eq(M.fullAddress({ address: 'Musterweg 3 Hund im Garten, bitte klopfen', plz: '5999', city: 'Musterdorf' }), 'Musterweg 3, 5999 Musterdorf, Österreich');
+  eq(M.fullAddress({ address: 'Lindenallee 5/2/7', plz: '5999', city: 'Musterdorf' }), 'Lindenallee 5, 5999 Musterdorf, Österreich');
+  ok(MAPS.navUrl('google', { address: 'Musterweg 3 Zufahrt über Hof', plz: '5999', city: 'Musterdorf' }, null).indexOf('Zufahrt') < 0, 'kein Zusatz im Link');
+});
 await t('fullAddress', () => {
   eq(M.fullAddress({ address: 'Birkenstraße 4', plz: '5201', city: 'Seekirchen' }), 'Birkenstraße 4, 5201 Seekirchen, Österreich');
 });
@@ -1778,7 +1794,7 @@ await t('Tourenliste: ohne Datenbank nur lokal, in der Führung kein Schreiben',
 
 // ----- Admin liest den Tag -----
 await t('Tagesübersicht: ein Listener auf den Tag, erst beim Öffnen, neu nur bei Datumswechsel', async () => {
-  const D0 = '2026-12-07';
+  const D0 = M.addDays(M.todayISO(), -3); // innerhalb der 14 Tage, die Tagesstände aufgehoben werden
   const seed = {
     ['status/' + TODAY + '_tournord']: stat('Tour Nord', 'unterwegs', { date: TODAY }),
     ['status/' + D0 + '_tournord']: stat('Tour Nord', 'fertig', { date: D0 }),
@@ -2639,7 +2655,8 @@ await t('Fehlende Tage, Nachtragen, Reklamation, Korrektur, Löschen (Admin)', a
   const missing0 = bill0.missing.filter((m) => m.date === LD1);
   eq(missing0, [], 'am Tag mit Daten fehlt nichts');
   const today = M.todayISO();
-  if (M.monthOf(today) === YM) ok(bill0.missing.some((m) => m.date === today), 'heute fehlt noch: keine Daten');
+  // (die Liste ist auf 100 Einträge begrenzt; spät im Monat ist sie vor heute voll)
+  if (M.monthOf(today) === YM && bill0.missing.length < 100) ok(bill0.missing.some((m) => m.date === today), 'heute fehlt noch: keine Daten');
   // Nachtragen: eine Tour an einem anderen Tag des Monats
   const other = M.daysOfMonth(YM).find((d) => d !== LD1 && d <= today) || LD1;
   const nt = await a.saveLedgerRow(YM, { date: other, tourKey: 'tourost', title: 'Tour Ost', driver: 'f3', pieces: 100, source: 'hand' });

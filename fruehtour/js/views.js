@@ -325,6 +325,7 @@
         ${st.cut ? html`<${Note} tone="warn" icon="alert">${tr('Am Rand abgeschnitten. Bitte Artikel prüfen.')}</${Note}>` : null}
         <div class="row"><div style="width:96px"><${Field} id="edit-no" label=${tr('Nr.')}><input class="input" id="edit-no" inputmode="numeric" value=${st.no == null ? '' : st.no} onInput=${e => set('no', e.target.value.replace(/\D/g, '') === '' ? '' : Number(e.target.value.replace(/\D/g, '')))} /></${Field}></div>
           <div class="grow"><${Field} id="edit-address" label=${tr('Straße und Hausnummer')}><input class="input" id="edit-address" autocomplete="off" placeholder=${tr('z. B. Musterweg 3')} value=${st.address || ''} onInput=${e => set('address', e.target.value)} /></${Field}></div></div>
+        ${st.address ? html`<p class="muted" id="edit-navtarget" style="margin:-4px 0 0;font-size:15px"><${Icon} n="nav" size=${18} /> ${tr('Navi bekommt: {address}', { address: App.model.fullAddress(st).replace(/, Österreich$/, '') })}</p>` : null}
         <div class="row"><div style="width:110px"><${Field} id="edit-plz" label=${tr('PLZ')}><input class="input" id="edit-plz" inputmode="numeric" value=${st.plz || ''} onInput=${e => set('plz', e.target.value)} /></${Field}></div>
           <div class="grow"><${Field} id="edit-city" label=${tr('Ort')}><input class="input" id="edit-city" value=${st.city || ''} onInput=${e => set('city', e.target.value)} /></${Field}></div></div>
         <${Field} id="edit-name" label=${tr('Name')}><input class="input" id="edit-name" value=${st.name || ''} onInput=${e => set('name', e.target.value)} /></${Field}>
@@ -386,7 +387,7 @@
       const id = A.addStop(afterId);
       if (id) U.showSheet(StopEdit, { stopId: id });
     };
-    const flags = st => html`${V.MarkChips({ stop: st })}${(st.unsure || st.cut) ? html`<${Chip} tone="warn" icon="alert">${st.cut ? tr('abgeschnitten') : tr('prüfen')}</${Chip}>` : null}`;
+    const flags = st => html`${V.MarkChips({ stop: st })}${(st.unsure || st.cut) ? html`<${Chip} tone="warn" icon="alert">${st.cut ? tr('abgeschnitten') : tr('prüfen')}</${Chip}>` : null}${st.address && !App.model.navStreet(st.address).hasNumber ? html`<${Chip} tone="warn" icon="alert">${tr('Hausnummer fehlt')}</${Chip}>` : null}`;
     return html`<div class="wrap page has-bar stack">
       <div>
         <h2 class="h2">${tour.title || tr('Tour##Titel')}</h2>
@@ -415,7 +416,8 @@
       <ol class="list" aria-label=${tr('Stopps')}>${tour.stops.map((st, i) => html`<li key=${st.id} data-guide=${i < 3 ? 'stops-first' : undefined}>
         <button type="button" class="item" onClick=${() => U.showSheet(StopEdit, { stopId: st.id })} aria-label=${tr('Stopp {no} bearbeiten', { no: st.no })}>
           <span class="sign plain">${st.no}</span>
-          <span class="grow"><span class="t" style="display:block">${st.address || tr('Ohne Adresse')}</span>
+          <span class="grow"><span class="t" style="display:block">${App.model.navStreet(st.address).street || tr('Ohne Adresse')}</span>
+            ${App.model.navStreet(st.address).extra ? html`<span class="s addrx" style="display:block">${App.model.navStreet(st.address).extra}</span>` : null}
             <span class="s" style="display:block">${[[st.plz, st.city].filter(Boolean).join(' '), st.name].filter(Boolean).join(' · ')}</span>
             <span class="row wrapr" style="gap:6px;margin-top:2px"><span class="s">${tr('{n} Stück', { n: SEL.pieces(st) })}</span>${flags(st)}</span></span>
           ${moving ? null : html`<${Icon} n="chevR" />`}

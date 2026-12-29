@@ -725,3 +725,11 @@ Fahrer tragen ihre Vergütung nicht mehr selbst ein. Sie kommt ausschließlich v
 ### 11.17 Aufgeräumte Startseite
 
 - Nach der Führung (angesehen oder „Später“, `settings.guideSeen`) zeigt Start weder „Beispiel-Tour laden“ noch „Führung ansehen“. Beides steht im Menü: „Beispiel-Tour laden“ `#menu-sample` (neu, `V.loadSample(tour)` mit Rückfrage bei laufender Tour) und „Führung“ `#menu-guide`. Neue Geräte sehen weiter die Karte „Führung starten“ und „Beispiel-Tour laden“.
+
+### 11.18 Saubere Adresse für die Navigation
+
+- Problem: Auf der Liste steht neben der Adresse oft eine Beschreibung oder ein Weghinweis; landet das mit in der Adresszeile, findet Google Maps die Adresse nicht oder rät einen falschen Ort.
+- `M.navStreet(address)` → `{ street, base, extra, hasNumber }`: schneidet nach der ersten Hausnummer ab (mit Buchstabe, `/`- und `-`-Teilen, „Stiege/Top/Tür n“). `street` (mit Stiege/Top) wird angezeigt, `base` (nur Straße und Hausnummer, „5/2/7“ → „5“) geht mit PLZ und Ort an Google Maps, Apple Karten und Waze (`fullAddress`). Ohne erkennbare Hausnummer bleibt der Text, wie er ist.
+- Die gespeicherte Adresse bleibt unverändert (der Schlüssel der Kundenkartei hängt daran). Der Zusatz steht auf der Stoppkarte und beim Prüfen in einer eigenen kleinen Zeile.
+- Prüfen: Chip „Hausnummer fehlt“; Stopp bearbeiten zeigt „Navi bekommt: …“. Ein gespeicherter genauer Navigationspunkt in der Kundenkartei geht weiterhin vor.
+- Claude-Auftrag: „adresse“ nur Straße und Hausnummer, Zusätze in „hinweis“.

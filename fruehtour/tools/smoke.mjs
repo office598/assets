@@ -543,6 +543,42 @@ function stepper(page, errs) {
   await ctx.close();
 }
 
+// ---- Adresse mit Zusatz: Google Maps bekommt nur Straße und Hausnummer ----
+{
+  const errs = [];
+  const { ctx, page } = await open(390, 844, errs, true, mock ? { seed: SEED } : {});
+  const { step } = stepper(page, errs);
+  const txt = (sel) => page.locator(sel).first().innerText();
+  await page.evaluate(() => App.actions.loadSampleTour()); await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    const t = JSON.parse(JSON.stringify(App.store.getState().tour));
+    Object.assign(t.stops[0], { address: 'Musterweg 3 Zufahrt über den Hof, bitte klopfen', plz: '5999', city: 'Musterdorf' });
+    t.stops[1].address = 'Sonnhang';
+    App.store.setState({ tour: t }); App.actions.go('pruefen');
+  }); await page.waitForTimeout(400);
+  await step('Prüfen: Straße und Zusatz getrennt, „Hausnummer fehlt“', async () => {
+    const r0 = await txt('ol.list > li:nth-child(1)'), r1 = await txt('ol.list > li:nth-child(2)');
+    if (!/^.*Musterweg 3\n/m.test(r0) || !/Zufahrt über den Hof, bitte klopfen/.test(r0)) throw new Error(r0);
+    if (/Hausnummer fehlt/.test(r0) || !/Hausnummer fehlt/.test(r1)) throw new Error('Chip: ' + r0 + ' | ' + r1);
+  });
+  await step('Bearbeiten zeigt, was das Navi bekommt', async () => {
+    await page.locator('ol.list > li:nth-child(1) .item').click(); await page.waitForSelector('#edit-navtarget', { timeout: 3000 });
+    const t = await txt('#edit-navtarget');
+    if (!/Navi bekommt: Musterweg 3, 5999 Musterdorf$/.test(t.trim())) throw new Error(t);
+    await page.locator('[role=dialog] button[aria-label="Schließen"]').first().click(); await page.waitForTimeout(300);
+  });
+  await step('Fahren: Stoppkarte trennt den Zusatz, Link ohne Zusatz', async () => {
+    await page.evaluate(() => { const A = App.actions; A.setPhase('packen'); A.startDriving(); A.go('fahren'); }); await page.waitForTimeout(500);
+    const a = (await txt('#stop-address')).trim(), x = (await txt('#stop-addr-extra')).trim();
+    if (a !== 'Musterweg 3' || x !== 'Zufahrt über den Hof, bitte klopfen') throw new Error(a + ' | ' + x);
+    const href = await page.evaluate(() => App.sel.navUrl(App.store.getState(), App.sel.currentStop(App.store.getState().tour)));
+    if (!/Musterweg%203%2C%205999%20Musterdorf/.test(href) || /Zufahrt|klopfen/.test(href)) throw new Error(href);
+  });
+  failures += errs.length;
+  console.log(`${errs.length ? 'FEHLER' : 'ok    '} Adresse mit Zusatz: Navigation nur Straße und Hausnummer` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
+  await ctx.close();
+}
+
 // ---- PDF direkt lesen: echte Dateieingabe, ohne Claude-Aufruf ----
 {
   const errs = [];

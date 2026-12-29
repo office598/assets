@@ -91,6 +91,8 @@
     'Ort': 'Town',
     'Name': 'Name',
     'Ablage- oder Weghinweis': 'Drop-off or route note',
+    'Hausnummer fehlt': 'House number missing',
+    'Navi bekommt: {address}': 'Navigation gets: {address}',
     'Vermerke': 'Markers',
     'Artikel': 'Items',
     'Menge {n}': 'Quantity {n}',

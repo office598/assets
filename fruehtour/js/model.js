@@ -250,10 +250,37 @@
     return ((stop && stop.items) || []).filter(function (it) { return it.name; })
       .map(function (it) { return it.qty + ' × ' + it.name; }).join(', ');
   }
+  // Adresse für die Navigation. Aus der Adresszeile der Liste:
+  //   street = Straße, Hausnummer, Stiege/Top (zum Anzeigen), base = nur Straße und Hausnummer (an Google Maps & Co.),
+  //   extra = alles danach (Beschreibung, Weghinweis). Ohne erkennbare Hausnummer bleibt alles stehen (hasNumber false).
+  var HOUSE_NO = /^\d{1,4}[a-zA-Z]?(?:[\/-]\d{1,4}[a-zA-Z]?)*[,;]?$/;
+  var UNIT_WORD = /^(?:stiege|stg\.?|top|tür|tuer|whg\.?|wohnung|haus|block|objekt|obj\.?)$/i;
+  function navStreet(address) {
+    var a = String(address == null ? '' : address).replace(/\s+/g, ' ').trim();
+    if (!a) return { street: '', base: '', extra: '', hasNumber: false };
+    var w = a.split(' '), n = -1, i;
+    for (i = 1; i < w.length; i++) {
+      if (HOUSE_NO.test(w[i]) && /[A-Za-zÄÖÜäöüß]/.test(w.slice(0, i).join(' '))) { n = i; break; }
+    }
+    if (n < 0) return { street: a, base: a, extra: '', hasNumber: false };
+    var end = n + 1;
+    while (end < w.length) {
+      var t = w[end].replace(/[,;]$/, ''), nx = w[end + 1];
+      if (/^[\/-]$/.test(t) && nx && HOUSE_NO.test(nx)) { end += 2; continue; }
+      if (/^[\/-]\d{1,4}[a-zA-Z]?$/.test(t)) { end += 1; continue; }
+      if (UNIT_WORD.test(t) && nx && HOUSE_NO.test(nx)) { end += 2; continue; }
+      break;
+    }
+    var street = w.slice(0, end).join(' ').replace(/[,;]$/, '');
+    var extra = w.slice(end).join(' ').replace(/^[\s,;:\-–]+/, '').trim();
+    // "5/2/7" = Haus 5, Stiege 2, Top 7: Google Maps bekommt nur die 5
+    var base = w.slice(0, n).concat([w[n].replace(/[,;]$/, '').replace(/\/.*$/, '')]).join(' ');
+    return { street: street, base: base, extra: extra, hasNumber: true };
+  }
   function fullAddress(stop) {
     if (!stop) return '';
     var place = [stop.plz, stop.city].filter(Boolean).join(' ');
-    var parts = [stop.address, place].filter(Boolean);
+    var parts = [navStreet(stop.address).base, place].filter(Boolean);
     if (!parts.length) return '';
     parts.push('Österreich');
     return parts.join(', ');
@@ -927,7 +954,7 @@
     parseMoney: parseMoney, fmtMoney: fmtMoney, fmtKm: fmtKm, pad2: pad2,
     defaultSettings: defaultSettings, defaultCaps: defaultCaps, defaultState: defaultState,
     normReport: normReport, sameReport: sameReport, reportText: reportText, cleanText: cleanText, newStop: newStop, normBags: normBags, newTour: newTour, MARKS: MARKS, normMarks: normMarks, hasMark: hasMark, packNotes: packNotes, notPacked: notPacked, notPackedText: notPackedText, packSummary: packSummary,
-    pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress,
+    pieces: pieces, tourPieces: tourPieces, itemsText: itemsText, fullAddress: fullAddress, navStreet: navStreet,
     totalsCheck: totalsCheck, alignItemNames: alignItemNames, editDist: editDist, gaps: gaps, sampleTour: sampleTour, sampleHelps: sampleHelps,
     normTourList: normTourList, normStatus: normStatus, normAlarm: normAlarm, DEFAULT_ALARM: DEFAULT_ALARM,
     // Admin 1
