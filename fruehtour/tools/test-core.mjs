@@ -78,12 +78,16 @@ await t('navStreet: Navigation bekommt nur Straße und Hausnummer, Zusätze getr
   eq(n('Kirchenplatz 2 2 Sackerl vor Tür'), ['Kirchenplatz 2', 'Kirchenplatz 2', '2 Sackerl vor Tür', true]);
   eq(n('Sonnhang'), ['Sonnhang', 'Sonnhang', '', false], 'ohne Hausnummer bleibt alles');
   eq(n('  '), ['', '', '', false]);
-  eq(M.fullAddress({ address: 'Musterweg 3 Hund im Garten, bitte klopfen', plz: '5999', city: 'Musterdorf' }), 'Musterweg 3, 5999 Musterdorf, Österreich');
-  eq(M.fullAddress({ address: 'Lindenallee 5/2/7', plz: '5999', city: 'Musterdorf' }), 'Lindenallee 5, 5999 Musterdorf, Österreich');
+  eq(M.fullAddress({ address: 'Musterweg 3 Hund im Garten, bitte klopfen', plz: '5999', city: 'Musterdorf' }), 'Musterweg 3, 5999, Österreich');
+  eq(M.fullAddress({ address: 'Lindenallee 5/2/7', plz: '5999', city: 'Musterdorf' }), 'Lindenallee 5, 5999, Österreich');
   ok(MAPS.navUrl('google', { address: 'Musterweg 3 Zufahrt über Hof', plz: '5999', city: 'Musterdorf' }, null).indexOf('Zufahrt') < 0, 'kein Zusatz im Link');
 });
 await t('fullAddress', () => {
-  eq(M.fullAddress({ address: 'Birkenstraße 4', plz: '5201', city: 'Seekirchen' }), 'Birkenstraße 4, 5201 Seekirchen, Österreich');
+  // Der Ortsname von der Liste geht nicht ans Navi (oft ein Ortsteil, den Google falsch deutet), nur die PLZ
+  eq(M.fullAddress({ address: 'Birkenstraße 4', plz: '5201', city: 'Seekirchen' }), 'Birkenstraße 4, 5201, Österreich');
+  eq(M.fullAddress({ address: 'Sonnhang 140', plz: ' 5999 ', city: 'Sonnhangsiedlung' }), 'Sonnhang 140, 5999, Österreich');
+  eq(M.fullAddress({ address: 'Birkenstraße 4', plz: '', city: 'Musterdorf' }), 'Birkenstraße 4, Musterdorf, Österreich', 'ohne PLZ zählt der Ort');
+  eq(M.fullAddress({ address: 'Birkenstraße 4', plz: '59', city: 'Musterdorf' }), 'Birkenstraße 4, 59 Musterdorf, Österreich', 'unvollständige PLZ: Ort bleibt dabei');
 });
 await t('Abbildung der Antwort: tolerant', () => {
   const m = X.mapAnswer({ seite: '1', datum: '04.12.26', km: '63 km', summen: [{ menge: '15', artikel: ' Semmel ' }, { menge: 0, artikel: '' }],
@@ -201,7 +205,7 @@ console.log('Navigation');
 const sampleStop = { address: 'Musterstraße 1', plz: '5201', city: 'Seekirchen am Wallersee' };
 await t('Google Einzelziel', () => {
   eq(MAPS.navUrl('google', sampleStop, null),
-    'https://www.google.com/maps/dir/?api=1&destination=Musterstra%C3%9Fe%201%2C%205201%20Seekirchen%20am%20Wallersee%2C%20%C3%96sterreich&travelmode=driving&dir_action=navigate');
+    'https://www.google.com/maps/dir/?api=1&destination=Musterstra%C3%9Fe%201%2C%205201%2C%20%C3%96sterreich&travelmode=driving&dir_action=navigate');
 });
 await t('Navigationspunkt', () => {
   const u = MAPS.navUrl('google', sampleStop, { navPoint: { lat: 47.9172, lng: 13.1136 } });

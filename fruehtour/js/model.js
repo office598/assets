@@ -277,9 +277,12 @@
     var base = w.slice(0, n).concat([w[n].replace(/[,;]$/, '').replace(/\/.*$/, '')]).join(' ');
     return { street: street, base: base, extra: extra, hasNumber: true };
   }
+  // Ziel fürs Navi: "Straße Hausnummer, PLZ, Österreich". Der Ortsname von der Liste geht nicht mit,
+  // weil dort oft ein Ortsteil steht, den Google falsch deutet; die PLZ ist eindeutig. Ohne PLZ zählt der Ort.
   function fullAddress(stop) {
     if (!stop) return '';
-    var place = [stop.plz, stop.city].filter(Boolean).join(' ');
+    var plz = String(stop.plz == null ? '' : stop.plz).trim();
+    var place = /^\d{4}$/.test(plz) ? plz : [plz, stop.city].filter(Boolean).join(' ');
     var parts = [navStreet(stop.address).base, place].filter(Boolean);
     if (!parts.length) return '';
     parts.push('Österreich');

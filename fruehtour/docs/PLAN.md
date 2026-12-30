@@ -733,3 +733,4 @@ Fahrer tragen ihre Vergütung nicht mehr selbst ein. Sie kommt ausschließlich v
 - Die gespeicherte Adresse bleibt unverändert (der Schlüssel der Kundenkartei hängt daran). Der Zusatz steht auf der Stoppkarte und beim Prüfen in einer eigenen kleinen Zeile.
 - Prüfen: Chip „Hausnummer fehlt“; Stopp bearbeiten zeigt „Navi bekommt: …“. Ein gespeicherter genauer Navigationspunkt in der Kundenkartei geht weiterhin vor.
 - Claude-Auftrag: „adresse“ nur Straße und Hausnummer, Zusätze in „hinweis“.
+- Ortsname: Ans Navi geht „Straße Hausnummer, PLZ, Österreich“ ohne den Ort von der Liste. Dort steht oft ein Ortsteil statt des Postorts, und Google hat dann einen gleichnamigen Betrieb angesteuert. Die PLZ ist eindeutig. Ohne vollständige PLZ (4 Ziffern) geht wie bisher der Ort mit.

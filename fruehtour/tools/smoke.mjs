@@ -564,7 +564,7 @@ function stepper(page, errs) {
   await step('Bearbeiten zeigt, was das Navi bekommt', async () => {
     await page.locator('ol.list > li:nth-child(1) .item').click(); await page.waitForSelector('#edit-navtarget', { timeout: 3000 });
     const t = await txt('#edit-navtarget');
-    if (!/Navi bekommt: Musterweg 3, 5999 Musterdorf$/.test(t.trim())) throw new Error(t);
+    if (!/Navi bekommt: Musterweg 3, 5999$/.test(t.trim())) throw new Error(t);
     await page.locator('[role=dialog] button[aria-label="Schließen"]').first().click(); await page.waitForTimeout(300);
   });
   await step('Fahren: Stoppkarte trennt den Zusatz, Link ohne Zusatz', async () => {
@@ -572,7 +572,7 @@ function stepper(page, errs) {
     const a = (await txt('#stop-address')).trim(), x = (await txt('#stop-addr-extra')).trim();
     if (a !== 'Musterweg 3' || x !== 'Zufahrt über den Hof, bitte klopfen') throw new Error(a + ' | ' + x);
     const href = await page.evaluate(() => App.sel.navUrl(App.store.getState(), App.sel.currentStop(App.store.getState().tour)));
-    if (!/Musterweg%203%2C%205999%20Musterdorf/.test(href) || /Zufahrt|klopfen/.test(href)) throw new Error(href);
+    if (!/Musterweg%203%2C%205999%2C%20%C3%96sterreich/.test(href) || /Zufahrt|klopfen|Musterdorf/.test(href)) throw new Error(href);
   });
   failures += errs.length;
   console.log(`${errs.length ? 'FEHLER' : 'ok    '} Adresse mit Zusatz: Navigation nur Straße und Hausnummer` + (errs.length ? '\n   ' + errs.join('\n   ') : ''));
